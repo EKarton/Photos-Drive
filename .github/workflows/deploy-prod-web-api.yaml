@@ -10,8 +10,8 @@ on:
       - completed
 
 jobs:
-  deploy:
-    name: Deploy to Prod Environment
+  deploy-to-azure:
+    name: Deploy to Azure Prod Environment
     if: ${{ github.event.workflow_run.conclusion == 'success' }}
     permissions:
       contents: read
@@ -22,3 +22,13 @@ jobs:
         with:
           publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
           images: "docker.io/ekarton/photos-drive-webapi:latest"
+  deploy-to-render:
+    name: Deploy to Render Environment
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy web app to Render.com 
+        run: |
+          curl -f -X POST "${{ secrets.RENDER_DEPLOY_PROD_APP_HOOK_URL }}"
