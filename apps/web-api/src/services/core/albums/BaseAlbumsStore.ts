@@ -50,6 +50,16 @@ export interface AlbumsStore {
     req: ListAlbumsRequest,
     options?: { abortController?: AbortController }
   ): Promise<ListAlbumsResponse>;
+
+  findChildAlbumIds(
+    parentAlbumIds: AlbumId[],
+    options?: { abortController?: AbortController }
+  ): Promise<AlbumId[]>;
+
+  listDescendantAlbumIds(
+    albumId: AlbumId,
+    options?: { abortController?: AbortController }
+  ): Promise<AlbumId[]>;
 }
 
 /** Represents an error for when an album is not found. */

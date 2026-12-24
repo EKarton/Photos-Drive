@@ -625,4 +625,77 @@ describe('MongoDbAlbumsStore', () => {
       });
     });
   });
+
+  describe('findChildAlbumIds and listDescendantAlbumIds', () => {
+    const rootId: AlbumId = {
+      clientId: 'client1',
+      objectId: '507f1f77bcf86cd799439010'
+    };
+    const childId: AlbumId = {
+      clientId: 'client1',
+      objectId: '507f1f77bcf86cd799439011'
+    };
+    const grandChildId1: AlbumId = {
+      clientId: 'client1',
+      objectId: '507f1f77bcf86cd799439012'
+    };
+    const grandChildId2: AlbumId = {
+      clientId: 'client1',
+      objectId: '507f1f77bcf86cd799439013'
+    };
+
+    beforeEach(async () => {
+      await mongoClient1
+        .db('photos_drive')
+        .collection('albums')
+        .insertMany([
+          {
+            _id: new ObjectId(rootId.objectId),
+            name: 'Root',
+            parent_album_id: null
+          },
+          {
+            _id: new ObjectId(childId.objectId),
+            name: 'Child',
+            parent_album_id: `client1:${rootId.objectId}`
+          },
+          {
+            _id: new ObjectId(grandChildId1.objectId),
+            name: 'Grandchild 1',
+            parent_album_id: `client1:${childId.objectId}`
+          },
+          {
+            _id: new ObjectId(grandChildId2.objectId),
+            name: 'Grandchild 2',
+            parent_album_id: `client1:${childId.objectId}`
+          }
+        ]);
+    });
+
+    it('findChildAlbumIds returns empty array when given empty input', async () => {
+      expect(await albumsRepo.findChildAlbumIds([])).toEqual([]);
+    });
+
+    it('findChildAlbumIds returns direct children for multiple parent IDs', async () => {
+      const children = await albumsRepo.findChildAlbumIds([rootId, childId]);
+      expect(children).toHaveLength(3);
+      expect(children).toEqual(
+        expect.arrayContaining([childId, grandChildId1, grandChildId2])
+      );
+    });
+
+    it('listDescendantAlbumIds returns album and all nested descendants', async () => {
+      const descendants = await albumsRepo.listDescendantAlbumIds(rootId);
+      expect(descendants).toHaveLength(4);
+      expect(descendants).toEqual(
+        expect.arrayContaining([rootId, childId, grandChildId1, grandChildId2])
+      );
+    });
+
+    it('listDescendantAlbumIds returns only the album itself for a leaf', async () => {
+      const descendants =
+        await albumsRepo.listDescendantAlbumIds(grandChildId1);
+      expect(descendants).toEqual([grandChildId1]);
+    });
+  });
 });

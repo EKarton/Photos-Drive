@@ -56,17 +56,20 @@ describe('MapCellsRepositoryImpl', () => {
           {
             cell_id: 'A1',
             album_id: 'client1:album1',
-            media_item_id: 'client1:mid11'
+            media_item_id: 'client1:mid11',
+            date_taken: new Date('2024-01-15T00:00:00.000Z')
           },
           {
             cell_id: 'A1',
             album_id: 'client1:album1',
-            media_item_id: 'client1:mid12'
+            media_item_id: 'client1:mid12',
+            date_taken: new Date('2025-06-15T00:00:00.000Z')
           },
           {
             cell_id: 'B2',
             album_id: 'client1:album2',
-            media_item_id: 'client1:mid13'
+            media_item_id: 'client1:mid13',
+            date_taken: new Date('2025-08-01T00:00:00.000Z')
           }
         ]);
 
@@ -77,12 +80,14 @@ describe('MapCellsRepositoryImpl', () => {
           {
             cell_id: 'A1',
             album_id: 'client2:album1',
-            media_item_id: 'client2:mid21'
+            media_item_id: 'client2:mid21',
+            date_taken: new Date('2025-07-01T00:00:00.000Z')
           },
           {
             cell_id: 'C3',
             album_id: 'client2:album3',
-            media_item_id: 'client2:mid22'
+            media_item_id: 'client2:mid22',
+            date_taken: new Date('2023-03-01T00:00:00.000Z')
           }
         ]);
     });
@@ -93,18 +98,10 @@ describe('MapCellsRepositoryImpl', () => {
         undefined
       );
 
-      // Only A1 should be present since others aren't queried
-      expect(results.length).toBe(1);
-
-      // Combines counts from both clients for A1
-      const matchA1 = results.find((h) => h.cellId === 'A1');
-      expect(matchA1?.count).toBe(3);
-      expect(matchA1?.cellId).toBe('A1');
-      expect(matchA1?.sampledMediaItemId).toBeDefined();
-
       expect(results.length).toBe(1);
       expect(results[0].cellId).toBe('A1');
       expect(results[0].count).toBe(3);
+      expect(results[0].sampledMediaItemId).toBeDefined();
     });
 
     it('should return correct heatmap for multiple cells', async () => {
@@ -134,12 +131,40 @@ describe('MapCellsRepositoryImpl', () => {
 
     it('should filter by albumId correctly', async () => {
       const albumId = { clientId: 'client1', objectId: 'album1' };
-      const results = await mapCellsRepo.getHeatmapPointsInCells(
-        ['A1', 'B2'],
+      const results = await mapCellsRepo.getHeatmapPointsInCells(['A1', 'B2'], {
         albumId
+      });
+
+      expect(results.length).toBe(1);
+      expect(results[0].cellId).toBe('A1');
+      expect(results[0].count).toBe(2);
+    });
+
+    it('should filter by multiple albumIds across shards correctly', async () => {
+      const results = await mapCellsRepo.getHeatmapPointsInCells(
+        ['A1', 'B2', 'C3'],
+        {
+          albumIds: [
+            { clientId: 'client1', objectId: 'album1' },
+            { clientId: 'client2', objectId: 'album3' }
+          ]
+        }
       );
 
-      // Only cell A1 documents from client1:album1, and no B2 in album1
+      expect(results.length).toBe(2);
+      expect(results.find((r) => r.cellId === 'A1')?.count).toBe(2);
+      expect(results.find((r) => r.cellId === 'C3')?.count).toBe(1);
+    });
+
+    it('should filter by earliestDateTaken and latestDateTaken correctly', async () => {
+      const results = await mapCellsRepo.getHeatmapPointsInCells(
+        ['A1', 'B2', 'C3'],
+        {
+          earliestDateTaken: new Date('2025-01-01T00:00:00.000Z'),
+          latestDateTaken: new Date('2025-07-15T00:00:00.000Z')
+        }
+      );
+
       expect(results.length).toBe(1);
       expect(results[0].cellId).toBe('A1');
       expect(results[0].count).toBe(2);

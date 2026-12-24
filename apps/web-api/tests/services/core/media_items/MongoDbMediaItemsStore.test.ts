@@ -792,7 +792,7 @@ describe('MongoDbMediaItemsStore', () => {
       });
     });
 
-    it('should return no media items given withinLocation filter is set', async () => {
+    it('should return no media items given withinLocation filter does not match', async () => {
       const res = await mediaItemsRepo.listMediaItems({
         withinLocation: {
           latitude: -49,
@@ -810,6 +810,49 @@ describe('MongoDbMediaItemsStore', () => {
         mediaItems: [],
         nextPageToken: undefined
       });
+    });
+
+    it('should return matching media items given withinLocation filter matches', async () => {
+      const res = await mediaItemsRepo.listMediaItems({
+        withinLocation: {
+          latitude: -70,
+          longitude: 40,
+          range: 1000
+        },
+        pageSize: 100,
+        sortBy: {
+          field: SortByField.DATE_TAKEN,
+          direction: SortByDirection.DESCENDING
+        }
+      });
+
+      expect(res.mediaItems.map((m) => m.file_name)).toEqual(['image1.jpg']);
+    });
+
+    it('should return media items across multiple albums when albumIds is provided', async () => {
+      const res = await mediaItemsRepo.listMediaItems({
+        albumIds: [albumId1, albumId2],
+        pageSize: 10,
+        sortBy: {
+          field: SortByField.ID,
+          direction: SortByDirection.ASCENDING
+        }
+      });
+
+      expect(res.mediaItems).toHaveLength(5);
+    });
+
+    it('should return empty response when albumIds is empty', async () => {
+      const res = await mediaItemsRepo.listMediaItems({
+        albumIds: [],
+        pageSize: 10,
+        sortBy: {
+          field: SortByField.ID,
+          direction: SortByDirection.ASCENDING
+        }
+      });
+
+      expect(res).toEqual({ mediaItems: [], nextPageToken: undefined });
     });
 
     it('should return media items with correct date_taken fields given earliestDateTaken and latestDateTaken filter is set', async () => {
@@ -929,9 +972,8 @@ describe('MongoDbMediaItemsStore', () => {
                 $lte: new Date(2024, 4, 3)
               },
               location: {
-                $near: {
-                  $geometry: { coordinates: [-49, 90], type: 'Point' },
-                  $maxDistance: 100
+                $geoWithin: {
+                  $centerSphere: [[-49, 90], 100 / 6378137]
                 }
               }
             }

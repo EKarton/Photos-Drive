@@ -73,24 +73,26 @@ describe('HeatmapGenerator', () => {
   }, 20000);
 
   it('returns heatmap points given data exists in the region', async () => {
-    // Insert some data to the db
     await insertMediaItemToDatabase(
       MEDIA_ITEM_ID_1,
       40.714236894670336,
       -74.00616064667702,
-      ALBUM_ID_1
+      ALBUM_ID_1,
+      new Date('2024-01-01T00:00:00.000Z')
     );
     await insertMediaItemToDatabase(
       MEDIA_ITEM_ID_2,
       40.74434432061207,
       -74.00057852268219,
-      ALBUM_ID_1
+      ALBUM_ID_1,
+      new Date('2024-06-01T00:00:00.000Z')
     );
     await insertMediaItemToDatabase(
       MEDIA_ITEM_ID_3,
       40.77004083960827,
       -74.02383582932607,
-      ALBUM_ID_2
+      ALBUM_ID_2,
+      new Date('2025-01-01T00:00:00.000Z')
     );
 
     const tile: Tile = { x: 602, y: 769, z: 11 };
@@ -120,7 +122,6 @@ describe('HeatmapGenerator', () => {
   });
 
   it('returns points that belong to an album if albumId is passed', async () => {
-    // Insert some data to the db
     await insertMediaItemToDatabase(
       MEDIA_ITEM_ID_1,
       40.714236894670336,
@@ -141,7 +142,9 @@ describe('HeatmapGenerator', () => {
     );
 
     const tile: Tile = { x: 602, y: 769, z: 11 };
-    const result = await heatmapGenerator.getHeatmapForTile(tile, ALBUM_ID_2);
+    const result = await heatmapGenerator.getHeatmapForTile(tile, {
+      albumId: ALBUM_ID_2
+    });
 
     expect(result.points.length).toEqual(1);
     expect(result.points[0]).toEqual({
@@ -153,25 +156,61 @@ describe('HeatmapGenerator', () => {
     });
   });
 
+  it('filters heatmap points by date range and withinLocation', async () => {
+    await insertMediaItemToDatabase(
+      MEDIA_ITEM_ID_1,
+      40.714236894670336,
+      -74.00616064667702,
+      ALBUM_ID_1,
+      new Date('2024-01-01T00:00:00.000Z')
+    );
+    await insertMediaItemToDatabase(
+      MEDIA_ITEM_ID_3,
+      40.77004083960827,
+      -74.02383582932607,
+      ALBUM_ID_2,
+      new Date('2025-05-01T00:00:00.000Z')
+    );
+
+    const tile: Tile = { x: 602, y: 769, z: 11 };
+
+    // Date filter matches only MEDIA_ITEM_ID_3
+    const dateFiltered = await heatmapGenerator.getHeatmapForTile(tile, {
+      earliestDateTaken: new Date('2025-01-01T00:00:00.000Z')
+    });
+    expect(dateFiltered.points).toHaveLength(1);
+    expect(dateFiltered.points[0].sampledMediaItemId).toEqual(MEDIA_ITEM_ID_3);
+
+    // Location filter centered near MEDIA_ITEM_ID_1 (500m radius) excludes MEDIA_ITEM_ID_3 (~6km away)
+    const locationFiltered = await heatmapGenerator.getHeatmapForTile(tile, {
+      withinLocation: {
+        latitude: 40.7142,
+        longitude: -74.0062,
+        range: 500
+      }
+    });
+    expect(locationFiltered.points).toHaveLength(1);
+    expect(locationFiltered.points[0].sampledMediaItemId).toEqual(
+      MEDIA_ITEM_ID_1
+    );
+
+    // Location filter far away short-circuits to empty
+    const farAway = await heatmapGenerator.getHeatmapForTile(tile, {
+      withinLocation: {
+        latitude: 35.6895,
+        longitude: 139.6917,
+        range: 1000
+      }
+    });
+    expect(farAway).toEqual({ points: [] });
+  });
+
   it('returns empty heatmap if no cells returned', async () => {
-    // Insert some data to the db
     await insertMediaItemToDatabase(
       MEDIA_ITEM_ID_1,
       40.714236894670336,
       -74.00616064667702,
       ALBUM_ID_1
-    );
-    await insertMediaItemToDatabase(
-      MEDIA_ITEM_ID_1,
-      40.74434432061207,
-      -74.00057852268219,
-      ALBUM_ID_1
-    );
-    await insertMediaItemToDatabase(
-      MEDIA_ITEM_ID_1,
-      40.77004083960827,
-      -74.02383582932607,
-      ALBUM_ID_2
     );
 
     const tile: Tile = { x: 1, y: 2, z: 3 };
@@ -181,24 +220,11 @@ describe('HeatmapGenerator', () => {
   });
 
   it('returns empty heatmap if no cells returned and it is zoomed in', async () => {
-    // Insert some data to the db
     await insertMediaItemToDatabase(
       MEDIA_ITEM_ID_1,
       40.714236894670336,
       -74.00616064667702,
       ALBUM_ID_1
-    );
-    await insertMediaItemToDatabase(
-      MEDIA_ITEM_ID_1,
-      40.74434432061207,
-      -74.00057852268219,
-      ALBUM_ID_1
-    );
-    await insertMediaItemToDatabase(
-      MEDIA_ITEM_ID_1,
-      40.77004083960827,
-      -74.02383582932607,
-      ALBUM_ID_2
     );
 
     const tile: Tile = { x: 1, y: 2, z: 20 };
@@ -207,15 +233,12 @@ describe('HeatmapGenerator', () => {
     expect(result).toEqual({ points: [] });
   });
 
-  /**
-   * Inserts an image to the db.
-   * It mimics the same behavior as {@code apps/cli-client/photos_drive/shared/maps/mongodb/map_cells_repository_impl.py}
-   */
   async function insertMediaItemToDatabase(
     mediaItemId: MediaItemId,
     latitude: number,
     longitude: number,
-    albumId: AlbumId
+    albumId: AlbumId,
+    dateTaken: Date = new Date('2024-05-01T00:00:00.000Z')
   ) {
     for (let zoom = 0; zoom <= 15; zoom++) {
       await mongoClient1
@@ -224,7 +247,8 @@ describe('HeatmapGenerator', () => {
         .insertOne({
           cell_id: latLngToCell(latitude, longitude, zoom),
           album_id: albumIdToString(albumId),
-          media_item_id: mediaIdToString(mediaItemId)
+          media_item_id: mediaIdToString(mediaItemId),
+          date_taken: dateTaken
         });
     }
   }

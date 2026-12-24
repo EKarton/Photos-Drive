@@ -29,6 +29,8 @@ import {
   MediaItemId
 } from './MediaItems';
 
+const EARTH_RADIUS_METERS = 6378137;
+
 /** Implementation of {@code MediaItemsRepository} */
 export class MongoDbMediaItemsStore implements MediaItemsStore {
   private clientId: string;
@@ -108,7 +110,15 @@ export class MongoDbMediaItemsStore implements MediaItemsStore {
 
     const filterObj: Filter<MongoDbDocument> = {};
 
-    if (req.albumId) {
+    if (req.albumIds !== undefined) {
+      if (req.albumIds.length === 0) {
+        return { mediaItems: [], nextPageToken: undefined };
+      }
+      filterObj['album_id'] =
+        req.albumIds.length === 1
+          ? albumIdToString(req.albumIds[0])
+          : { $in: req.albumIds.map(albumIdToString) };
+    } else if (req.albumId) {
       filterObj['album_id'] = albumIdToString(req.albumId);
     }
     if (req.earliestDateTaken || req.latestDateTaken) {
@@ -122,15 +132,11 @@ export class MongoDbMediaItemsStore implements MediaItemsStore {
     }
     if (req.withinLocation) {
       filterObj['location'] = {
-        $near: {
-          $geometry: {
-            type: 'Point',
-            coordinates: [
-              req.withinLocation.longitude,
-              req.withinLocation.latitude
-            ]
-          },
-          $maxDistance: req.withinLocation.range
+        $geoWithin: {
+          $centerSphere: [
+            [req.withinLocation.longitude, req.withinLocation.latitude],
+            req.withinLocation.range / EARTH_RADIUS_METERS
+          ]
         }
       };
     }
@@ -218,7 +224,15 @@ export class MongoDbMediaItemsStore implements MediaItemsStore {
   ): Promise<SampleMediaItemsResponse> {
     const filterObj: Filter<MongoDbDocument> = {};
 
-    if (req.albumId) {
+    if (req.albumIds !== undefined) {
+      if (req.albumIds.length === 0) {
+        return { mediaItems: [] };
+      }
+      filterObj['album_id'] =
+        req.albumIds.length === 1
+          ? albumIdToString(req.albumIds[0])
+          : { $in: req.albumIds.map(albumIdToString) };
+    } else if (req.albumId) {
       filterObj['album_id'] = albumIdToString(req.albumId);
     }
     if (req.earliestDateTaken || req.latestDateTaken) {
@@ -232,15 +246,11 @@ export class MongoDbMediaItemsStore implements MediaItemsStore {
     }
     if (req.withinLocation) {
       filterObj['location'] = {
-        $near: {
-          $geometry: {
-            type: 'Point',
-            coordinates: [
-              req.withinLocation.longitude,
-              req.withinLocation.latitude
-            ]
-          },
-          $maxDistance: req.withinLocation.range
+        $geoWithin: {
+          $centerSphere: [
+            [req.withinLocation.longitude, req.withinLocation.latitude],
+            req.withinLocation.range / EARTH_RADIUS_METERS
+          ]
         }
       };
     }

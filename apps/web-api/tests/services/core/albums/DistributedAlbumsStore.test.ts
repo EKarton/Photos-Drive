@@ -36,6 +36,7 @@ describe('DistributedAlbumsStore', () => {
   }, 10000);
 
   afterEach(async () => {
+    albumsRepo.clearDescendantCache();
     if (mongoClient1) {
       await mongoClient1.db('photos_drive').dropDatabase();
     }
@@ -673,6 +674,104 @@ describe('DistributedAlbumsStore', () => {
         nextPageToken:
           'client1:507f1f77bcf86cd799439012,client2:507f1f77bcf86cd799439013'
       });
+    });
+  });
+
+  describe('listDescendantAlbumIds (cross-shard)', () => {
+    const archivesId: AlbumId = {
+      clientId: 'client1',
+      objectId: '507f1f77bcf86cd799439010'
+    };
+    const photosId: AlbumId = {
+      clientId: 'client2',
+      objectId: '507f1f77bcf86cd799439011'
+    };
+    const year2024Id: AlbumId = {
+      clientId: 'client1',
+      objectId: '507f1f77bcf86cd799439012'
+    };
+    const year2025Id: AlbumId = {
+      clientId: 'client2',
+      objectId: '507f1f77bcf86cd799439013'
+    };
+    const tokyoId: AlbumId = {
+      clientId: 'client1',
+      objectId: '507f1f77bcf86cd799439014'
+    };
+
+    beforeEach(async () => {
+      // client1: Archives -> client2: Photos -> client1: 2024, client2: 2025 -> client1: Tokyo
+      await mongoClient1
+        .db('photos_drive')
+        .collection('albums')
+        .insertMany([
+          {
+            _id: new ObjectId(archivesId.objectId),
+            name: 'Archives',
+            parent_album_id: null
+          },
+          {
+            _id: new ObjectId(year2024Id.objectId),
+            name: '2024',
+            parent_album_id: `client2:${photosId.objectId}`
+          },
+          {
+            _id: new ObjectId(tokyoId.objectId),
+            name: 'Tokyo',
+            parent_album_id: `client2:${year2025Id.objectId}`
+          }
+        ]);
+
+      await mongoClient2
+        .db('photos_drive')
+        .collection('albums')
+        .insertMany([
+          {
+            _id: new ObjectId(photosId.objectId),
+            name: 'Photos',
+            parent_album_id: `client1:${archivesId.objectId}`
+          },
+          {
+            _id: new ObjectId(year2025Id.objectId),
+            name: '2025',
+            parent_album_id: `client2:${photosId.objectId}`
+          }
+        ]);
+    });
+
+    it('recursively resolves descendant albums across different database shards', async () => {
+      const descendants = await albumsRepo.listDescendantAlbumIds(archivesId);
+      expect(descendants).toHaveLength(5);
+      expect(descendants).toEqual(
+        expect.arrayContaining([
+          archivesId,
+          photosId,
+          year2024Id,
+          year2025Id,
+          tokyoId
+        ])
+      );
+    });
+
+    it('resolves subtree starting from a non-root album on client2', async () => {
+      const descendants = await albumsRepo.listDescendantAlbumIds(photosId);
+      expect(descendants).toHaveLength(4);
+      expect(descendants).toEqual(
+        expect.arrayContaining([photosId, year2024Id, year2025Id, tokyoId])
+      );
+    });
+
+    it('handles cycles safely without infinite looping', async () => {
+      await mongoClient1
+        .db('photos_drive')
+        .collection('albums')
+        .updateOne(
+          { _id: new ObjectId(archivesId.objectId) },
+          { $set: { parent_album_id: `client1:${tokyoId.objectId}` } }
+        );
+
+      const descendants = await albumsRepo.listDescendantAlbumIds(archivesId);
+      expect(descendants).toHaveLength(5);
     });
   });
 });

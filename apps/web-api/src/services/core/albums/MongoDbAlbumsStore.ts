@@ -166,6 +166,61 @@ export class MongoDbAlbumsStore implements AlbumsStore {
     };
   }
 
+  async findChildAlbumIds(
+    parentAlbumIds: AlbumId[],
+    options?: { abortController?: AbortController }
+  ): Promise<AlbumId[]> {
+    if (parentAlbumIds.length === 0) {
+      return [];
+    }
+
+    const rawDocs = await this.collection
+      .find(
+        {
+          parent_album_id: {
+            $in: parentAlbumIds.map(albumIdToString)
+          }
+        },
+        {
+          projection: { _id: 1 },
+          signal: options?.abortController?.signal
+        }
+      )
+      .toArray();
+
+    return rawDocs.map((rawDoc) => ({
+      clientId: this.getClientId(),
+      objectId: rawDoc._id.toString()
+    }));
+  }
+
+  async listDescendantAlbumIds(
+    albumId: AlbumId,
+    options?: { abortController?: AbortController }
+  ): Promise<AlbumId[]> {
+    const visited = new Set<string>([albumIdToString(albumId)]);
+    const results: AlbumId[] = [albumId];
+    let frontier: AlbumId[] = [albumId];
+
+    while (frontier.length > 0) {
+      const childIds = await this.findChildAlbumIds(frontier, options);
+      const nextFrontier: AlbumId[] = [];
+
+      for (const childId of childIds) {
+        const key = albumIdToString(childId);
+        if (!visited.has(key)) {
+          visited.add(key);
+          results.push(childId);
+          nextFrontier.push(childId);
+        }
+      }
+
+      frontier = nextFrontier;
+    }
+
+    return results;
+  }
+
   private convertMongoDbDocumentToAlbumInstance(
     id: AlbumId,
     doc: WithId<MongoDbDocument>
