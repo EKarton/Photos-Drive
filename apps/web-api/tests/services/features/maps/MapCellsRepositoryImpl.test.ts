@@ -156,6 +156,15 @@ describe('MapCellsRepositoryImpl', () => {
       expect(results.find((r) => r.cellId === 'C3')?.count).toBe(1);
     });
 
+    it('should return empty array when cellIds or albumIds is empty', async () => {
+      expect(await mapCellsRepo.getHeatmapPointsInCells([], undefined)).toEqual(
+        []
+      );
+      expect(
+        await mapCellsRepo.getHeatmapPointsInCells(['A1'], { albumIds: [] })
+      ).toEqual([]);
+    });
+
     it('should filter by earliestDateTaken and latestDateTaken correctly', async () => {
       const results = await mapCellsRepo.getHeatmapPointsInCells(
         ['A1', 'B2', 'C3'],

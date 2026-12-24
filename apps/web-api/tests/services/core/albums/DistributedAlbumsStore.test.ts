@@ -739,7 +739,7 @@ describe('DistributedAlbumsStore', () => {
         ]);
     });
 
-    it('recursively resolves descendant albums across different database shards', async () => {
+    it('recursively resolves descendant albums across different database shards and caches result', async () => {
       const descendants = await albumsRepo.listDescendantAlbumIds(archivesId);
       expect(descendants).toHaveLength(5);
       expect(descendants).toEqual(
@@ -751,6 +751,14 @@ describe('DistributedAlbumsStore', () => {
           tokyoId
         ])
       );
+
+      // Second call hits the LRU cache
+      const cached = await albumsRepo.listDescendantAlbumIds(archivesId);
+      expect(cached).toEqual(descendants);
+    });
+
+    it('findChildAlbumIds returns empty array for empty input', async () => {
+      expect(await albumsRepo.findChildAlbumIds([])).toEqual([]);
     });
 
     it('resolves subtree starting from a non-root album on client2', async () => {

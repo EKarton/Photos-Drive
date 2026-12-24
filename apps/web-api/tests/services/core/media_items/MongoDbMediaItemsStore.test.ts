@@ -983,5 +983,41 @@ describe('MongoDbMediaItemsStore', () => {
         { signal: undefined }
       );
     });
+
+    it('should support albumIds in sampleMediaItems and short-circuit on empty albumIds', async () => {
+      aggregateFn.mockClear();
+      const emptyRes = await mediaItemsRepo.sampleMediaItems({
+        albumIds: [],
+        pageSize: 2
+      });
+      expect(emptyRes).toEqual({ mediaItems: [] });
+      expect(aggregateFn).not.toHaveBeenCalled();
+
+      const albumId2: AlbumId = {
+        clientId: '407f1f77bcf86cd799439001',
+        objectId: '407f1f77bcf86cd799439003'
+      };
+      const multiRes = await mediaItemsRepo.sampleMediaItems({
+        albumIds: [albumId1, albumId2],
+        pageSize: 2
+      });
+      expect(multiRes.mediaItems.length).toBe(2);
+      expect(aggregateFn).toHaveBeenCalledWith(
+        [
+          {
+            $match: {
+              album_id: {
+                $in: [
+                  '407f1f77bcf86cd799439001:407f1f77bcf86cd799439002',
+                  '407f1f77bcf86cd799439001:407f1f77bcf86cd799439003'
+                ]
+              }
+            }
+          },
+          { $sample: { size: 2 } }
+        ],
+        { signal: undefined }
+      );
+    });
   });
 });
