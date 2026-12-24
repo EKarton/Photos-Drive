@@ -51,11 +51,19 @@ export interface AlbumsStore {
     options?: { abortController?: AbortController }
   ): Promise<ListAlbumsResponse>;
 
+  /**
+   * Returns direct child album IDs (non-recursive, one level deep) whose
+   * parent album is in {@code parentAlbumIds}.
+   */
   findChildAlbumIds(
     parentAlbumIds: AlbumId[],
     options?: { abortController?: AbortController }
   ): Promise<AlbumId[]>;
 
+  /**
+   * Recursively traverses all nested sub-albums and returns {@code albumId}
+   * together with every descendant album ID.
+   */
   listDescendantAlbumIds(
     albumId: AlbumId,
     options?: { abortController?: AbortController }

@@ -54,7 +54,7 @@ export default async function (mediaItemsRepo: MediaItemsStore) {
       } = query.data;
 
       const sampleMediaItemsRequest: SampleMediaItemsRequest = {
-        albumId: albumId ? convertStringToAlbumId(albumId) : undefined,
+        albumIds: albumId ? [convertStringToAlbumId(albumId)] : undefined,
         earliestDateTaken: earliest ? new Date(earliest) : undefined,
         latestDateTaken: latest ? new Date(latest) : undefined,
         withinLocation:

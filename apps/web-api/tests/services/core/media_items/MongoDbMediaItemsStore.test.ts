@@ -426,7 +426,7 @@ describe('MongoDbMediaItemsStore', () => {
 
     it('should return all correct albums given album 2', async () => {
       const res = await mediaItemsRepo.listMediaItems({
-        albumId: albumId2,
+        albumIds: [albumId2],
         pageSize: 10,
         sortBy: {
           field: SortByField.ID,
@@ -454,7 +454,7 @@ describe('MongoDbMediaItemsStore', () => {
 
     it('should return response correctly given no media items found', async () => {
       const res = await mediaItemsRepo.listMediaItems({
-        albumId: album3,
+        albumIds: [album3],
         pageSize: 10,
         sortBy: {
           field: SortByField.ID,
@@ -467,7 +467,7 @@ describe('MongoDbMediaItemsStore', () => {
 
     it('should return response correctly given album1 and pageSize=1', async () => {
       const res = await mediaItemsRepo.listMediaItems({
-        albumId: albumId1,
+        albumIds: [albumId1],
         pageSize: 1,
         sortBy: {
           field: SortByField.ID,
@@ -496,7 +496,7 @@ describe('MongoDbMediaItemsStore', () => {
 
     it('should return next media item and page token correctly given album1 and pageSize=1 and sortBy=id and sortDir=ascending and a page token', async () => {
       const res = await mediaItemsRepo.listMediaItems({
-        albumId: albumId1,
+        albumIds: [albumId1],
         pageSize: 1,
         pageToken: 'client1:507f1f77bcf86cd799439010',
         sortBy: {
@@ -525,7 +525,7 @@ describe('MongoDbMediaItemsStore', () => {
 
     it('should return nothing given album1 and pageSize=1 and sortBy=id and sortDir=descending and the last page token', async () => {
       const res = await mediaItemsRepo.listMediaItems({
-        albumId: albumId1,
+        albumIds: [albumId1],
         pageSize: 1,
         pageToken: 'client1:507f1f77bcf86cd799439010',
         sortBy: {
@@ -542,7 +542,7 @@ describe('MongoDbMediaItemsStore', () => {
 
     it('should return last media item and page token correctly given album1 and pageSize=1 and sortBy=date-taken and sortDir=ascending and a page token', async () => {
       const res = await mediaItemsRepo.listMediaItems({
-        albumId: albumId1,
+        albumIds: [albumId1],
         pageSize: 1,
         pageToken: 'client1:507f1f77bcf86cd799439010',
         sortBy: {
@@ -577,7 +577,7 @@ describe('MongoDbMediaItemsStore', () => {
 
     it('should return last media item and page token correctly given album1 and pageSize=1 and sortBy=date-taken and sortDir=descending and the last media item ID', async () => {
       const res = await mediaItemsRepo.listMediaItems({
-        albumId: albumId1,
+        albumIds: [albumId1],
         pageSize: 1,
         pageToken: 'client1:507f1f77bcf86cd799439010',
         sortBy: {
@@ -594,7 +594,7 @@ describe('MongoDbMediaItemsStore', () => {
 
     it('should return no media items given album1 and pageSize=1 and page token is at the last media item IDs', async () => {
       const res = await mediaItemsRepo.listMediaItems({
-        albumId: albumId1,
+        albumIds: [albumId1],
         pageSize: 1,
         pageToken: 'client1:507f1f77bcf86cd799439013',
         sortBy: {
@@ -608,7 +608,7 @@ describe('MongoDbMediaItemsStore', () => {
 
     it('should return media items in reverse order given album1 and pageSize=10 and sortBy=id and sortOrder=descending', async () => {
       const res = await mediaItemsRepo.listMediaItems({
-        albumId: albumId1,
+        albumIds: [albumId1],
         pageSize: 10,
         sortBy: {
           field: SortByField.ID,
@@ -670,7 +670,7 @@ describe('MongoDbMediaItemsStore', () => {
 
     it('should return media items in order given album1 and pageSize=10 and sortBy=date-taken and sortOrder=ascending', async () => {
       const res = await mediaItemsRepo.listMediaItems({
-        albumId: albumId1,
+        albumIds: [albumId1],
         pageSize: 10,
         sortBy: {
           field: SortByField.DATE_TAKEN,
@@ -732,7 +732,7 @@ describe('MongoDbMediaItemsStore', () => {
 
     it('should return media items in order given album1 and pageSize=10 and sortBy=date-taken and sortOrder=descending', async () => {
       const res = await mediaItemsRepo.listMediaItems({
-        albumId: albumId1,
+        albumIds: [albumId1],
         pageSize: 10,
         sortBy: {
           field: SortByField.DATE_TAKEN,
@@ -954,7 +954,7 @@ describe('MongoDbMediaItemsStore', () => {
 
     it('should call aggregation pipeline and returns media items given query fields are all populated', async () => {
       const res = await mediaItemsRepo.sampleMediaItems({
-        albumId: albumId1,
+        albumIds: [albumId1],
         earliestDateTaken: new Date(2024, 4, 3),
         latestDateTaken: new Date(2024, 4, 3),
         withinLocation: { latitude: 90, longitude: -49, range: 100 },

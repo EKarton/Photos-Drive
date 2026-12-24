@@ -129,7 +129,6 @@ describe('GET api/v1/media-items/search', () => {
     });
     expect(repo.listMediaItems).toHaveBeenCalledWith(
       {
-        albumId: undefined,
         albumIds: undefined,
         earliestDateTaken: undefined,
         latestDateTaken: undefined,
@@ -169,11 +168,12 @@ describe('GET api/v1/media-items/search', () => {
     });
     expect(repo.listMediaItems).toHaveBeenCalledWith(
       {
-        albumId: {
-          clientId: 'albumClient1',
-          objectId: 'albumObject1'
-        },
-        albumIds: undefined,
+        albumIds: [
+          {
+            clientId: 'albumClient1',
+            objectId: 'albumObject1'
+          }
+        ],
         earliestDateTaken: new Date('2025-01-01T00:00:00Z'),
         latestDateTaken: new Date('2025-04-01T00:00:00Z'),
         withinLocation: {
@@ -219,7 +219,6 @@ describe('GET api/v1/media-items/search', () => {
     );
     expect(repo.listMediaItems).toHaveBeenCalledWith(
       expect.objectContaining({
-        albumId: undefined,
         albumIds: descendantIds
       }),
       { abortController: expect.any(AbortController) }
@@ -242,7 +241,6 @@ describe('GET api/v1/media-items/search', () => {
     expect(albumsRepo.listDescendantAlbumIds).not.toHaveBeenCalled();
     expect(repo.listMediaItems).toHaveBeenCalledWith(
       expect.objectContaining({
-        albumId: undefined,
         albumIds: undefined
       }),
       { abortController: expect.any(AbortController) }

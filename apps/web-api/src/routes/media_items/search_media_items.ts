@@ -88,7 +88,6 @@ export default async function (
         range
       } = query.data;
 
-      let albumId: AlbumId | undefined;
       let albumIds: AlbumId[] | undefined;
 
       if (rawAlbumId) {
@@ -109,12 +108,11 @@ export default async function (
             );
           }
         } else {
-          albumId = resolvedAlbumId;
+          albumIds = [resolvedAlbumId];
         }
       }
 
       const listMediaItemsRequest: ListMediaItemsRequest = {
-        albumId,
         albumIds,
         earliestDateTaken: earliest ? new Date(earliest) : undefined,
         latestDateTaken: latest ? new Date(latest) : undefined,

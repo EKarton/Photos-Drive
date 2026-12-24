@@ -34,7 +34,6 @@ export interface Tile {
 
 /** Filter parameters for generating a heatmap tile. */
 export interface HeatmapFilter {
-  albumId?: AlbumId;
   albumIds?: AlbumId[];
   earliestDateTaken?: Date;
   latestDateTaken?: Date;
@@ -86,7 +85,6 @@ export class HeatmapGenerator {
       cellIds,
       filter
         ? {
-            albumId: filter.albumId,
             albumIds: filter.albumIds,
             earliestDateTaken: filter.earliestDateTaken,
             latestDateTaken: filter.latestDateTaken

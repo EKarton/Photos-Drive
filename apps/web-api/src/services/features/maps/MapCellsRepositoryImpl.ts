@@ -46,8 +46,6 @@ export class MapCellsRepositoryImpl implements MapCellsRepository {
             filter.albumIds.length === 1
               ? albumIdToString(filter.albumIds[0])
               : { $in: filter.albumIds.map(albumIdToString) };
-        } else if (filter?.albumId) {
-          query['album_id'] = albumIdToString(filter.albumId);
         }
 
         if (filter?.earliestDateTaken || filter?.latestDateTaken) {

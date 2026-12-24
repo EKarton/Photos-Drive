@@ -129,10 +129,10 @@ describe('MapCellsRepositoryImpl', () => {
       expect(results).toEqual([]);
     });
 
-    it('should filter by albumId correctly', async () => {
+    it('should filter by a single albumId in albumIds correctly', async () => {
       const albumId = { clientId: 'client1', objectId: 'album1' };
       const results = await mapCellsRepo.getHeatmapPointsInCells(['A1', 'B2'], {
-        albumId
+        albumIds: [albumId]
       });
 
       expect(results.length).toBe(1);

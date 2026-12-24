@@ -5,7 +5,6 @@ export type CellId = string;
 
 /** Filter parameters for querying map cells. */
 export interface MapCellsFilter {
-  albumId?: AlbumId;
   albumIds?: AlbumId[];
   earliestDateTaken?: Date;
   latestDateTaken?: Date;

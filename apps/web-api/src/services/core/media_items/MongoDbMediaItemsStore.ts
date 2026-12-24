@@ -118,8 +118,6 @@ export class MongoDbMediaItemsStore implements MediaItemsStore {
         req.albumIds.length === 1
           ? albumIdToString(req.albumIds[0])
           : { $in: req.albumIds.map(albumIdToString) };
-    } else if (req.albumId) {
-      filterObj['album_id'] = albumIdToString(req.albumId);
     }
     if (req.earliestDateTaken || req.latestDateTaken) {
       filterObj['date_taken'] = {};
@@ -232,8 +230,6 @@ export class MongoDbMediaItemsStore implements MediaItemsStore {
         req.albumIds.length === 1
           ? albumIdToString(req.albumIds[0])
           : { $in: req.albumIds.map(albumIdToString) };
-    } else if (req.albumId) {
-      filterObj['album_id'] = albumIdToString(req.albumId);
     }
     if (req.earliestDateTaken || req.latestDateTaken) {
       filterObj['date_taken'] = {};

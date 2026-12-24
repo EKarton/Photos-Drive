@@ -124,7 +124,6 @@ describe('Heatmap Router', () => {
     expect(mockHeatmapGenerator.getHeatmapForTile).toHaveBeenCalledWith(
       { x: 1, y: 2, z: 3 },
       {
-        albumId: undefined,
         albumIds: descendantIds,
         earliestDateTaken: new Date('2025-01-01T00:00:00Z'),
         latestDateTaken: new Date('2025-12-31T23:59:59Z'),

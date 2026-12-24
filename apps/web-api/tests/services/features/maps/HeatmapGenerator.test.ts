@@ -121,7 +121,7 @@ describe('HeatmapGenerator', () => {
     });
   });
 
-  it('returns points that belong to an album if albumId is passed', async () => {
+  it('returns points that belong to an album if albumIds is passed', async () => {
     await insertMediaItemToDatabase(
       MEDIA_ITEM_ID_1,
       40.714236894670336,
@@ -143,7 +143,7 @@ describe('HeatmapGenerator', () => {
 
     const tile: Tile = { x: 602, y: 769, z: 11 };
     const result = await heatmapGenerator.getHeatmapForTile(tile, {
-      albumId: ALBUM_ID_2
+      albumIds: [ALBUM_ID_2]
     });
 
     expect(result.points.length).toEqual(1);

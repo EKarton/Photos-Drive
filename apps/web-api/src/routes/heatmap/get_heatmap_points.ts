@@ -85,7 +85,6 @@ export default async function (
       } = query.data;
       const tile: Tile = { x, y, z };
 
-      let albumId: AlbumId | undefined = undefined;
       let albumIds: AlbumId[] | undefined = undefined;
 
       if (inputAlbumId) {
@@ -106,12 +105,11 @@ export default async function (
             );
           }
         } else {
-          albumId = resolvedAlbumId;
+          albumIds = [resolvedAlbumId];
         }
       }
 
       const filter: HeatmapFilter = {
-        albumId,
         albumIds,
         earliestDateTaken: earliest ? new Date(earliest) : undefined,
         latestDateTaken: latest ? new Date(latest) : undefined,
@@ -128,7 +126,6 @@ export default async function (
       };
 
       const hasFilter =
-        filter.albumId !== undefined ||
         filter.albumIds !== undefined ||
         filter.earliestDateTaken !== undefined ||
         filter.latestDateTaken !== undefined ||

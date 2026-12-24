@@ -28,7 +28,6 @@ export interface WithinLocation {
 
 /** Request params for {@code MediaItemsRepository.listMediaItems} */
 export interface ListMediaItemsRequest {
-  albumId?: AlbumId;
   albumIds?: AlbumId[];
   earliestDateTaken?: Date;
   latestDateTaken?: Date;
@@ -46,7 +45,6 @@ export type ListMediaItemsResponse = {
 
 /** Request params for {@code MediaItemsRepository.sampleMediaItems} */
 export type SampleMediaItemsRequest = {
-  albumId?: AlbumId;
   albumIds?: AlbumId[];
   earliestDateTaken?: Date;
   latestDateTaken?: Date;
