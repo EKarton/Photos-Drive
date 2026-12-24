@@ -1,39 +1,21 @@
-import { CommonModule } from '@angular/common';
-import { Component, input, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { DateFilter } from '../../photos-filter.model';
 import { DateFilterPanelComponent } from '../date-filter-panel.component';
 
-@Component({
-  standalone: true,
-  selector: 'app-date-filter-panel-test-host',
-  imports: [CommonModule, DateFilterPanelComponent],
-  template: `
-    <app-date-filter-panel
-      [selectedFilter]="selectedFilter()"
-      (applyFilter)="appliedFilter.set($event)"
-      (clearFilter)="clearedCount.set(clearedCount() + 1)"
-    />
-    <div data-testid="applied-filter">{{ appliedFilter() | json }}</div>
-    <div data-testid="cleared-count">{{ clearedCount() }}</div>
-  `,
-})
-class DateFilterPanelTestHostComponent {
-  readonly selectedFilter = input<DateFilter | undefined>();
-  readonly appliedFilter = signal<DateFilter | null>(null);
-  readonly clearedCount = signal(0);
-}
-
 describe('DateFilterPanelComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [DateFilterPanelTestHostComponent],
+      imports: [DateFilterPanelComponent],
     }).compileComponents();
   });
 
   it('defaults to After operator and applies single date filter via DOM', async () => {
-    const fixture = TestBed.createComponent(DateFilterPanelTestHostComponent);
+    const fixture = TestBed.createComponent(DateFilterPanelComponent);
+    const appliedFilters: DateFilter[] = [];
+    fixture.componentInstance.applyFilter.subscribe((filter) => {
+      appliedFilters.push(filter);
+    });
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -67,19 +49,20 @@ describe('DateFilterPanelComponent', () => {
     applyBtn.click();
     fixture.detectChanges();
 
-    expect(
-      JSON.parse(
-        fixture.nativeElement.querySelector('[data-testid="applied-filter"]')
-          .textContent,
-      ),
-    ).toEqual({
-      operator: 'after',
-      startDate: '2025-03-10',
-    });
+    expect(appliedFilters).toEqual([
+      {
+        operator: 'after',
+        startDate: '2025-03-10',
+      },
+    ]);
   });
 
   it('supports Before operator and restores selected Before filter in DOM', async () => {
-    const fixture = TestBed.createComponent(DateFilterPanelTestHostComponent);
+    const fixture = TestBed.createComponent(DateFilterPanelComponent);
+    const appliedFilters: DateFilter[] = [];
+    fixture.componentInstance.applyFilter.subscribe((filter) => {
+      appliedFilters.push(filter);
+    });
     fixture.componentRef.setInput('selectedFilter', {
       operator: 'before',
       endDate: '2025-08-20',
@@ -103,15 +86,12 @@ describe('DateFilterPanelComponent', () => {
 
     applyBtn.click();
     fixture.detectChanges();
-    expect(
-      JSON.parse(
-        fixture.nativeElement.querySelector('[data-testid="applied-filter"]')
-          .textContent,
-      ),
-    ).toEqual({
-      operator: 'before',
-      endDate: '2025-08-20',
-    });
+    expect(appliedFilters).toEqual([
+      {
+        operator: 'before',
+        endDate: '2025-08-20',
+      },
+    ]);
 
     // Handles before filter with undefined endDate
     fixture.componentRef.setInput('selectedFilter', { operator: 'before' });
@@ -123,7 +103,15 @@ describe('DateFilterPanelComponent', () => {
   });
 
   it('supports Between operator, calendar range change, validation error, and Clear via DOM', async () => {
-    const fixture = TestBed.createComponent(DateFilterPanelTestHostComponent);
+    const fixture = TestBed.createComponent(DateFilterPanelComponent);
+    const appliedFilters: DateFilter[] = [];
+    let clearedCount = 0;
+    fixture.componentInstance.applyFilter.subscribe((filter) => {
+      appliedFilters.push(filter);
+    });
+    fixture.componentInstance.clearFilter.subscribe(() => {
+      clearedCount++;
+    });
     fixture.detectChanges();
     await fixture.whenStable();
 
@@ -178,16 +166,13 @@ describe('DateFilterPanelComponent', () => {
 
     applyBtn.click();
     fixture.detectChanges();
-    expect(
-      JSON.parse(
-        fixture.nativeElement.querySelector('[data-testid="applied-filter"]')
-          .textContent,
-      ),
-    ).toEqual({
-      operator: 'between',
-      startDate: '2025-01-01',
-      endDate: '2025-05-01',
-    });
+    expect(appliedFilters).toEqual([
+      {
+        operator: 'between',
+        startDate: '2025-01-01',
+        endDate: '2025-05-01',
+      },
+    ]);
 
     // Empty calendar range clears dates
     rangeCalendar.value = '';
@@ -224,9 +209,6 @@ describe('DateFilterPanelComponent', () => {
       ) as HTMLButtonElement
     ).click();
     fixture.detectChanges();
-    expect(
-      fixture.nativeElement.querySelector('[data-testid="cleared-count"]')
-        .textContent,
-    ).toBe('1');
+    expect(clearedCount).toBe(1);
   });
 });

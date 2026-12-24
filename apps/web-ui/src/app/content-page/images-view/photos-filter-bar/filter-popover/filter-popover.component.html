@@ -138,7 +138,6 @@
   <!-- Mobile: DaisyUI bottom-sheet modal -->
   @if (isMobile() && isOpen()) {
     <dialog
-      #mobileDialog
       open
       [attr.aria-label]="panelTitle()"
       [attr.data-testid]="testIdPrefix() + '-filter-mobile-modal'"

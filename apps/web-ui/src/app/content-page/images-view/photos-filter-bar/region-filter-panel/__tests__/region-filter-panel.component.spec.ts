@@ -1,39 +1,25 @@
-import { CommonModule } from '@angular/common';
-import { Component, input, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { RegionFilter } from '../../photos-filter.model';
 import { RegionFilterPanelComponent } from '../region-filter-panel.component';
 
-@Component({
-  standalone: true,
-  selector: 'app-region-filter-panel-test-host',
-  imports: [CommonModule, RegionFilterPanelComponent],
-  template: `
-    <app-region-filter-panel
-      [selectedFilter]="selectedFilter()"
-      (applyFilter)="appliedFilter.set($event)"
-      (clearFilter)="clearedCount.set(clearedCount() + 1)"
-    />
-    <div data-testid="applied-filter">{{ appliedFilter() | json }}</div>
-    <div data-testid="cleared-count">{{ clearedCount() }}</div>
-  `,
-})
-class RegionFilterPanelTestHostComponent {
-  readonly selectedFilter = input<RegionFilter | undefined>();
-  readonly appliedFilter = signal<RegionFilter | null>(null);
-  readonly clearedCount = signal(0);
-}
-
 describe('RegionFilterPanelComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [RegionFilterPanelTestHostComponent],
+      imports: [RegionFilterPanelComponent],
     }).compileComponents();
   });
 
   it('validates coordinates and radius, applies region filter, and clears via DOM', async () => {
-    const fixture = TestBed.createComponent(RegionFilterPanelTestHostComponent);
+    const fixture = TestBed.createComponent(RegionFilterPanelComponent);
+    const appliedFilters: RegionFilter[] = [];
+    let clearedCount = 0;
+    fixture.componentInstance.applyFilter.subscribe((filter) => {
+      appliedFilters.push(filter);
+    });
+    fixture.componentInstance.clearFilter.subscribe(() => {
+      clearedCount++;
+    });
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -110,18 +96,15 @@ describe('RegionFilterPanelComponent', () => {
     applyBtn.click();
     fixture.detectChanges();
 
-    expect(
-      JSON.parse(
-        fixture.nativeElement.querySelector('[data-testid="applied-filter"]')
-          .textContent,
-      ),
-    ).toEqual({
-      mode: 'coordinates',
-      latitude: 37.7749,
-      longitude: -122.4194,
-      radius: 12.5,
-      unit: 'mi',
-    });
+    expect(appliedFilters).toEqual([
+      {
+        mode: 'coordinates',
+        latitude: 37.7749,
+        longitude: -122.4194,
+        radius: 12.5,
+        unit: 'mi',
+      },
+    ]);
 
     // Clear resets fields in DOM
     (
@@ -133,16 +116,13 @@ describe('RegionFilterPanelComponent', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect(
-      fixture.nativeElement.querySelector('[data-testid="cleared-count"]')
-        .textContent,
-    ).toBe('1');
+    expect(clearedCount).toBe(1);
     expect(latInput.value).toBe('');
     expect(unitSelect.value).toBe('km');
   });
 
   it('hydrates inputs from selectedFilter input in DOM', async () => {
-    const fixture = TestBed.createComponent(RegionFilterPanelTestHostComponent);
+    const fixture = TestBed.createComponent(RegionFilterPanelComponent);
     fixture.componentRef.setInput('selectedFilter', {
       mode: 'coordinates',
       latitude: 35.6895,

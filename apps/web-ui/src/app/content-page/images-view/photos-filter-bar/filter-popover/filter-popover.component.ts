@@ -1,15 +1,7 @@
 import { BreakpointObserver } from '@angular/cdk/layout';
 import { ConnectedPosition, OverlayModule } from '@angular/cdk/overlay';
 import { CommonModule } from '@angular/common';
-import {
-  Component,
-  ElementRef,
-  inject,
-  input,
-  model,
-  output,
-  ViewChild,
-} from '@angular/core';
+import { Component, inject, input, model, output } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { map } from 'rxjs';
 
@@ -32,9 +24,6 @@ export class FilterPopoverComponent {
 
   readonly isOpen = model<boolean>(false);
   readonly cleared = output<void>();
-
-  @ViewChild('mobileDialog')
-  mobileDialog?: ElementRef<HTMLDialogElement>;
 
   private readonly breakpointObserver = inject(BreakpointObserver);
 

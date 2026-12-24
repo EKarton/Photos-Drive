@@ -1,4 +1,3 @@
-import { Component, input, linkedSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideMockStore } from '@ngrx/store/testing';
 import { of } from 'rxjs';
@@ -7,7 +6,6 @@ import { authState } from '../../../../auth/store';
 import { toSuccess } from '../../../../shared/results/results';
 import { Album } from '../../../services/web-api/types/album';
 import { WebApiService } from '../../../services/web-api/web-api.service';
-import { PhotosFilterState } from '../photos-filter.model';
 import { PhotosFilterBarComponent } from '../photos-filter-bar.component';
 
 const ROOT_ALBUM: Album = {
@@ -25,22 +23,6 @@ const TRIPS_ALBUM: Album = {
   numMediaItems: 5,
 };
 
-@Component({
-  standalone: true,
-  selector: 'app-photos-filter-bar-test-host',
-  imports: [PhotosFilterBarComponent],
-  template: `
-    <app-photos-filter-bar
-      [filters]="filters()"
-      (filtersChange)="filters.set($event)"
-    />
-  `,
-})
-class PhotosFilterBarTestHostComponent {
-  readonly initialFilters = input<PhotosFilterState>({});
-  readonly filters = linkedSignal(() => this.initialFilters());
-}
-
 describe('PhotosFilterBarComponent', () => {
   let mockWebApiService: jasmine.SpyObj<WebApiService>;
 
@@ -55,7 +37,7 @@ describe('PhotosFilterBarComponent', () => {
     );
 
     await TestBed.configureTestingModule({
-      imports: [PhotosFilterBarTestHostComponent],
+      imports: [PhotosFilterBarComponent],
       providers: [
         { provide: WebApiService, useValue: mockWebApiService },
         provideMockStore({
@@ -68,7 +50,11 @@ describe('PhotosFilterBarComponent', () => {
   });
 
   it('opens and closes popovers, applies folder/date/region filters, and clears them via DOM', () => {
-    const fixture = TestBed.createComponent(PhotosFilterBarTestHostComponent);
+    const fixture = TestBed.createComponent(PhotosFilterBarComponent);
+    fixture.componentRef.setInput('filters', {});
+    fixture.componentInstance.filtersChange.subscribe((nextFilters) => {
+      fixture.componentRef.setInput('filters', nextFilters);
+    });
     fixture.detectChanges();
 
     expect(
@@ -233,10 +219,13 @@ describe('PhotosFilterBarComponent', () => {
   });
 
   it('displays albumName fallback when path is omitted and clears all filters on Clear Filters click', () => {
-    const fixture = TestBed.createComponent(PhotosFilterBarTestHostComponent);
-    fixture.componentRef.setInput('initialFilters', {
+    const fixture = TestBed.createComponent(PhotosFilterBarComponent);
+    fixture.componentRef.setInput('filters', {
       folder: { albumId: 'c1:trips', albumName: 'Trips' },
       date: { operator: 'after', startDate: '2025-01-01' },
+    });
+    fixture.componentInstance.filtersChange.subscribe((nextFilters) => {
+      fixture.componentRef.setInput('filters', nextFilters);
     });
     fixture.detectChanges();
 

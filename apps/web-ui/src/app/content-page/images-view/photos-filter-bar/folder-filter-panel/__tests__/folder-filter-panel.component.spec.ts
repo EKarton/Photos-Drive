@@ -1,5 +1,3 @@
-import { CommonModule } from '@angular/common';
-import { Component, input, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideMockStore } from '@ngrx/store/testing';
 import { of, Subject } from 'rxjs';
@@ -41,26 +39,6 @@ const JAPAN_ALBUM: Album = {
   numMediaItems: 10,
 };
 
-@Component({
-  standalone: true,
-  selector: 'app-folder-filter-panel-test-host',
-  imports: [CommonModule, FolderFilterPanelComponent],
-  template: `
-    <app-folder-filter-panel
-      [selectedFilter]="selectedFilter()"
-      (applyFilter)="appliedFilter.set($event)"
-      (clearFilter)="clearedCount.set(clearedCount() + 1)"
-    />
-    <div data-testid="applied-filter">{{ appliedFilter() | json }}</div>
-    <div data-testid="cleared-count">{{ clearedCount() }}</div>
-  `,
-})
-class FolderFilterPanelTestHostComponent {
-  readonly selectedFilter = input<FolderFilter | undefined>();
-  readonly appliedFilter = signal<FolderFilter | null>(null);
-  readonly clearedCount = signal(0);
-}
-
 describe('FolderFilterPanelComponent', () => {
   let mockWebApiService: jasmine.SpyObj<WebApiService>;
 
@@ -71,7 +49,7 @@ describe('FolderFilterPanelComponent', () => {
     ]);
 
     await TestBed.configureTestingModule({
-      imports: [FolderFilterPanelTestHostComponent],
+      imports: [FolderFilterPanelComponent],
       providers: [
         FolderTreeStore,
         { provide: WebApiService, useValue: mockWebApiService },
@@ -93,7 +71,15 @@ describe('FolderFilterPanelComponent', () => {
       return of(toSuccess({ albums: [JAPAN_ALBUM] }));
     });
 
-    const fixture = TestBed.createComponent(FolderFilterPanelTestHostComponent);
+    const fixture = TestBed.createComponent(FolderFilterPanelComponent);
+    const appliedFilters: FolderFilter[] = [];
+    let clearedCount = 0;
+    fixture.componentInstance.applyFilter.subscribe((filter) => {
+      appliedFilters.push(filter);
+    });
+    fixture.componentInstance.clearFilter.subscribe(() => {
+      clearedCount++;
+    });
     fixture.detectChanges();
 
     const applyBtn = fixture.nativeElement.querySelector(
@@ -134,16 +120,13 @@ describe('FolderFilterPanelComponent', () => {
     applyBtn.click();
     fixture.detectChanges();
 
-    expect(
-      JSON.parse(
-        fixture.nativeElement.querySelector('[data-testid="applied-filter"]')
-          .textContent,
-      ),
-    ).toEqual({
-      albumId: 'c1:japan',
-      albumName: 'Japan',
-      path: 'All Photos / Trips / Japan',
-    });
+    expect(appliedFilters).toEqual([
+      {
+        albumId: 'c1:japan',
+        albumName: 'Japan',
+        path: 'All Photos / Trips / Japan',
+      },
+    ]);
 
     // Selecting root uses 'All Photos' fallback name
     (
@@ -161,10 +144,7 @@ describe('FolderFilterPanelComponent', () => {
       ) as HTMLButtonElement
     ).click();
     fixture.detectChanges();
-    expect(
-      fixture.nativeElement.querySelector('[data-testid="cleared-count"]')
-        .textContent,
-    ).toBe('1');
+    expect(clearedCount).toBe(1);
     expect(applyBtn.disabled).toBeTrue();
   });
 
@@ -172,7 +152,7 @@ describe('FolderFilterPanelComponent', () => {
     const rootSubject = new Subject<Result<Album>>();
     mockWebApiService.getAlbum.and.returnValue(rootSubject.asObservable());
 
-    const fixture = TestBed.createComponent(FolderFilterPanelTestHostComponent);
+    const fixture = TestBed.createComponent(FolderFilterPanelComponent);
     fixture.detectChanges();
 
     rootSubject.next(toPending<Album>());

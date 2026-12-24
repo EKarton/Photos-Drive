@@ -1,40 +1,8 @@
 import { BreakpointObserver, BreakpointState } from '@angular/cdk/layout';
-import { Component, input, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { BehaviorSubject } from 'rxjs';
 
 import { FilterPopoverComponent } from '../filter-popover.component';
-
-@Component({
-  standalone: true,
-  selector: 'app-filter-popover-test-host',
-  imports: [FilterPopoverComponent],
-  template: `
-    <app-filter-popover
-      [label]="label()"
-      [panelTitle]="panelTitle()"
-      [testIdPrefix]="testIdPrefix()"
-      [isActive]="isActive()"
-      [overlay]="overlay()"
-      [operatorLabel]="operatorLabel()"
-      [valueLabel]="valueLabel()"
-      (cleared)="clearedCount.set(clearedCount() + 1)"
-    >
-      <div data-testid="popover-body-content">Filter body</div>
-    </app-filter-popover>
-    <span data-testid="cleared-count">{{ clearedCount() }}</span>
-  `,
-})
-class FilterPopoverTestHostComponent {
-  readonly label = input<string>('Date');
-  readonly panelTitle = input<string>('Filter by Date');
-  readonly testIdPrefix = input<string>('date');
-  readonly isActive = input<boolean>(false);
-  readonly overlay = input<boolean>(false);
-  readonly operatorLabel = input<string>('');
-  readonly valueLabel = input<string>('');
-  readonly clearedCount = signal(0);
-}
 
 describe('FilterPopoverComponent', () => {
   let breakpoint$: BehaviorSubject<BreakpointState>;
@@ -46,7 +14,7 @@ describe('FilterPopoverComponent', () => {
     });
 
     await TestBed.configureTestingModule({
-      imports: [FilterPopoverTestHostComponent],
+      imports: [FilterPopoverComponent],
       providers: [
         {
           provide: BreakpointObserver,
@@ -59,7 +27,14 @@ describe('FilterPopoverComponent', () => {
   });
 
   it('opens and closes desktop popover on trigger/close click and emits cleared via DOM', () => {
-    const fixture = TestBed.createComponent(FilterPopoverTestHostComponent);
+    const fixture = TestBed.createComponent(FilterPopoverComponent);
+    fixture.componentRef.setInput('label', 'Date');
+    fixture.componentRef.setInput('panelTitle', 'Filter by Date');
+    fixture.componentRef.setInput('testIdPrefix', 'date');
+    let clearedCount = 0;
+    fixture.componentInstance.cleared.subscribe(() => {
+      clearedCount++;
+    });
     fixture.detectChanges();
 
     const trigger: HTMLButtonElement = fixture.nativeElement.querySelector(
@@ -100,17 +75,14 @@ describe('FilterPopoverComponent', () => {
     clearBtn.click();
     fixture.detectChanges();
 
-    expect(
-      fixture.nativeElement.querySelector('[data-testid="cleared-count"]')
-        .textContent,
-    ).toBe('1');
+    expect(clearedCount).toBe(1);
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('renders and closes mobile modal bottom sheet when viewport matches mobile breakpoint', () => {
     breakpoint$.next({ matches: true, breakpoints: {} });
 
-    const fixture = TestBed.createComponent(FilterPopoverTestHostComponent);
+    const fixture = TestBed.createComponent(FilterPopoverComponent);
     fixture.componentRef.setInput('label', 'Folder');
     fixture.componentRef.setInput('panelTitle', 'Filter by Folder');
     fixture.componentRef.setInput('testIdPrefix', 'folder');
@@ -143,7 +115,7 @@ describe('FilterPopoverComponent', () => {
   });
 
   it('applies map overlay styling when overlay input is true', () => {
-    const fixture = TestBed.createComponent(FilterPopoverTestHostComponent);
+    const fixture = TestBed.createComponent(FilterPopoverComponent);
     fixture.componentRef.setInput('label', 'Region');
     fixture.componentRef.setInput('panelTitle', 'Filter by Region');
     fixture.componentRef.setInput('testIdPrefix', 'region');

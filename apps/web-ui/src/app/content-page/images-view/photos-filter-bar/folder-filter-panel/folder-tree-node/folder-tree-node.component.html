@@ -16,7 +16,7 @@
         "
         [attr.aria-expanded]="isExpanded()"
         class="btn btn-ghost btn-xs btn-square shrink-0"
-        (click)="clickExpand($event)"
+        (click)="expand($event)"
       >
         <svg
           xmlns="http://www.w3.org/2000/svg"
@@ -40,7 +40,7 @@
       type="button"
       [attr.data-testid]="'select-folder-' + album().id"
       class="flex flex-1 items-center gap-2 text-left text-sm py-0.5 min-w-0 cursor-pointer"
-      (click)="clickSelect()"
+      (click)="select()"
     >
       <svg
         xmlns="http://www.w3.org/2000/svg"
@@ -80,7 +80,7 @@
             type="button"
             class="link link-error"
             [attr.data-testid]="'retry-folder-' + album().id"
-            (click)="clickRetry()"
+            (click)="retry()"
           >
             Retry
           </button>

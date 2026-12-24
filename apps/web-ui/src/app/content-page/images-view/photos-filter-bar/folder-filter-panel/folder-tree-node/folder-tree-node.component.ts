@@ -50,19 +50,19 @@ export class FolderTreeNodeComponent {
     () => this.childrenByParentId()[this.album().id],
   );
 
-  clickExpand(event: MouseEvent): void {
+  expand(event: MouseEvent): void {
     event.stopPropagation();
     this.toggleExpand.emit(this.album().id);
   }
 
-  clickSelect(): void {
+  select(): void {
     this.selectFolder.emit({
       album: this.album(),
       path: this.currentPath(),
     });
   }
 
-  clickRetry(): void {
+  retry(): void {
     this.retryLoad.emit(this.album().id);
   }
 }
