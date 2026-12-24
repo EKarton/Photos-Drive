@@ -8,10 +8,34 @@
     <app-content-images-view-dropdown [(imagesViewOption)]="imagesViewOption" />
   </div>
 </div>
+
+@if (isAllPhotosTab()) {
+  <app-photos-filter-bar
+    [filters]="filters()"
+    (filtersChange)="onFiltersChange($event)"
+  />
+}
+
 @if (imagesViewOption() === ImagesViewOptions.LIST) {
   <div class="mb-4xl mt-6">
-    <app-content-images-list [albumId]="albumId()" [sortBy]="imagesSortBy()" />
+    <app-content-images-list
+      [albumId]="effectiveApiFilters().albumId"
+      [includeSubAlbums]="effectiveApiFilters().includeSubAlbums"
+      [earliestDateTaken]="effectiveApiFilters().earliestDateTaken"
+      [latestDateTaken]="effectiveApiFilters().latestDateTaken"
+      [locationRange]="effectiveApiFilters().locationRange"
+      [hasActiveFilters]="anyFilterActive()"
+      [sortBy]="imagesSortBy()"
+      (clearFilters)="onClearFilters()"
+    />
   </div>
 } @else {
-  <app-content-images-map #mapView [albumId]="albumId()" />
+  <app-content-images-map
+    #mapView
+    [albumId]="effectiveApiFilters().albumId"
+    [includeSubAlbums]="effectiveApiFilters().includeSubAlbums"
+    [earliestDateTaken]="effectiveApiFilters().earliestDateTaken"
+    [latestDateTaken]="effectiveApiFilters().latestDateTaken"
+    [locationRange]="effectiveApiFilters().locationRange"
+  />
 }

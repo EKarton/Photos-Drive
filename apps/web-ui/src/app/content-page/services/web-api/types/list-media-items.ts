@@ -23,6 +23,7 @@ export interface ListMediaItemsLocationRange {
 
 export interface ListMediaItemsRequest {
   albumId?: string;
+  includeSubAlbums?: boolean;
   earliestDateTaken?: Date;
   latestDateTaken?: Date;
   locationRange?: ListMediaItemsLocationRange;

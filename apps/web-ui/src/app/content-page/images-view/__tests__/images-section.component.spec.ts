@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { ActivatedRoute, provideRouter, Router } from '@angular/router';
 import { MockStore, provideMockStore } from '@ngrx/store/testing';
 import { of } from 'rxjs';
 
@@ -44,10 +45,14 @@ describe('ImagesViewComponent', () => {
   let store: MockStore;
   let mockWebApiService: jasmine.SpyObj<WebApiService>;
   let mockMapboxFactory: MockMapboxFactory<ImageMapMarkerComponent>;
+  let router: Router;
 
   beforeEach(async () => {
     mockWebApiService = jasmine.createSpyObj('WebApiService', [
       'listMediaItems',
+      'getAlbum',
+      'listAlbums',
+      'getHeatmap',
     ]);
     mockMapboxFactory = new MockMapboxFactory();
 
@@ -55,6 +60,7 @@ describe('ImagesViewComponent', () => {
       imports: [ImagesViewComponent],
       providers: [
         provideNoopAnimations(),
+        provideRouter([]),
         provideMockStore({
           initialState: {
             [albumsState.FEATURE_KEY]: albumsState.buildInitialState(),
@@ -81,10 +87,12 @@ describe('ImagesViewComponent', () => {
     }).compileComponents();
 
     store = TestBed.inject(MockStore);
+    router = TestBed.inject(Router);
     spyOn(store, 'dispatch');
+    spyOn(router, 'navigate').and.returnValue(Promise.resolve(true));
   });
 
-  it('should render list of images given album, media items, and gphotos media items have loaded yet', () => {
+  it('should render list of images and hide filter bar when albumId is set', () => {
     mockWebApiService.listMediaItems.and.returnValue(of(toSuccess(PAGE_1)));
 
     const fixture = TestBed.createComponent(ImagesViewComponent);
@@ -99,6 +107,40 @@ describe('ImagesViewComponent', () => {
 
     const elements = fixture.nativeElement.querySelectorAll('app-image');
     expect(elements.length).toEqual(2);
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="photos-filter-bar"]'),
+    ).toBeNull();
+  });
+
+  it('should render filter bar on All Photos tab, hydrate from URL, and clear filters', () => {
+    mockWebApiService.listMediaItems.and.returnValue(
+      of(toSuccess({ mediaItems: [] })),
+    );
+    const route = TestBed.inject(ActivatedRoute);
+    Object.defineProperty(route.snapshot, 'queryParams', {
+      value: {
+        dateOp: 'after',
+        dateStart: '2025-01-01',
+      },
+      configurable: true,
+    });
+
+    const fixture = TestBed.createComponent(ImagesViewComponent);
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="photos-filter-bar"]'),
+    ).toBeTruthy();
+    expect(fixture.componentInstance.filters().date).toEqual({
+      operator: 'after',
+      startDate: '2025-01-01',
+    });
+
+    // Clearing filters resets state and syncs URL
+    fixture.componentInstance.onClearFilters();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.filters()).toEqual({});
+    expect(router.navigate).toHaveBeenCalled();
   });
 
   it('should render map of images when user changes view to map view', () => {

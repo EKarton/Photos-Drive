@@ -1,0 +1,105 @@
+<div>
+  <div
+    class="flex items-center gap-1 rounded-lg px-1.5 py-1 transition-colors"
+    [style.padding-left.px]="depth() * 16 + 6"
+    [ngClass]="{
+      'bg-primary/15 text-primary font-semibold': isSelected(),
+      'hover:bg-base-200': !isSelected(),
+    }"
+  >
+    @if (album().numChildAlbums > 0) {
+      <button
+        type="button"
+        [attr.data-testid]="'expand-folder-' + album().id"
+        [attr.aria-label]="
+          (isExpanded() ? 'Collapse ' : 'Expand ') + displayName()
+        "
+        [attr.aria-expanded]="isExpanded()"
+        class="btn btn-ghost btn-xs btn-square shrink-0"
+        (click)="onToggleExpandClick($event)"
+      >
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 20 20"
+          fill="currentColor"
+          class="size-4 transition-transform"
+          [ngClass]="{ 'rotate-90': isExpanded() }"
+        >
+          <path
+            fill-rule="evenodd"
+            d="M8.22 5.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06-1.06L11.94 10 8.22 6.28a.75.75 0 0 1 0-1.06Z"
+            clip-rule="evenodd"
+          />
+        </svg>
+      </button>
+    } @else {
+      <span class="inline-block size-6 shrink-0"></span>
+    }
+
+    <button
+      type="button"
+      [attr.data-testid]="'select-folder-' + album().id"
+      class="flex flex-1 items-center gap-2 text-left text-sm py-0.5 min-w-0 cursor-pointer"
+      (click)="onSelectClick()"
+    >
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        fill="none"
+        viewBox="0 0 24 24"
+        stroke-width="1.5"
+        stroke="currentColor"
+        class="size-4 shrink-0 opacity-75"
+      >
+        <path
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          d="M2.25 12.75V12A2.25 2.25 0 0 1 4.5 9.75h15A2.25 2.25 0 0 1 21.75 12v.75m-8.69-6.44-2.12-2.12a1.5 1.5 0 0 0-1.061-.44H4.5A2.25 2.25 0 0 0 2.25 6v12a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9a2.25 2.25 0 0 0-2.25-2.25h-5.379a1.5 1.5 0 0 1-1.06-.44Z"
+        />
+      </svg>
+      <span class="truncate flex-1">{{ displayName() }}</span>
+    </button>
+  </div>
+
+  @if (isExpanded()) {
+    @if (childrenResult(); as result) {
+      @if (result | isPending) {
+        <div
+          class="flex items-center gap-2 py-1.5 text-xs text-base-content/60"
+          [style.padding-left.px]="(depth() + 1) * 16 + 24"
+        >
+          <span class="loading loading-spinner loading-xs"></span>
+          <span>Loading folders...</span>
+        </div>
+      } @else if (result | hasFailed) {
+        <div
+          class="flex items-center gap-2 py-1.5 text-xs text-error"
+          [style.padding-left.px]="(depth() + 1) * 16 + 24"
+        >
+          <span>Failed to load folders.</span>
+          <button
+            type="button"
+            class="link link-error"
+            [attr.data-testid]="'retry-folder-' + album().id"
+            (click)="onRetryClick()"
+          >
+            Retry
+          </button>
+        </div>
+      } @else {
+        @for (child of result.data!; track child.id) {
+          <app-folder-tree-node
+            [album]="child"
+            [depth]="depth() + 1"
+            [parentPath]="currentPath()"
+            [selectedAlbumId]="selectedAlbumId()"
+            [expandedIds]="expandedIds()"
+            [childrenByParentId]="childrenByParentId()"
+            (toggleExpand)="toggleExpand.emit($event)"
+            (selectFolder)="selectFolder.emit($event)"
+            (retryLoad)="retryLoad.emit($event)"
+          />
+        }
+      }
+    }
+  }
+</div>

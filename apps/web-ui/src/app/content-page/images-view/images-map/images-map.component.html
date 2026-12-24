@@ -145,6 +145,7 @@
     <app-images-map-viewer
       class="flex-grow"
       [heatmap]="heatmap()"
+      [locationRange]="locationRange()"
       (visibleTilesChanged)="fetchTiles($event, albumId())"
       [isDarkMode]="isDarkMode()"
       [showHeatmap]="isHeatmapVisible()"

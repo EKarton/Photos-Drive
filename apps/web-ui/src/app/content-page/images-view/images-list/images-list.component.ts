@@ -8,6 +8,7 @@ import {
   inject,
   input,
   OnDestroy,
+  output,
   signal,
   ViewChild,
 } from '@angular/core';
@@ -15,7 +16,10 @@ import { InfiniteScrollDirective } from 'ngx-infinite-scroll';
 import { NgxMasonryComponent, NgxMasonryModule } from 'ngx-masonry';
 
 import { RESIZE_OBSERVER_FACTORY_TOKEN } from '../../../app.tokens';
-import { ListMediaItemsSortBy } from '../../services/web-api/types/list-media-items';
+import {
+  ListMediaItemsLocationRange,
+  ListMediaItemsSortBy,
+} from '../../services/web-api/types/list-media-items';
 import { ImageComponent } from './image/image.component';
 import { ImagesListStore } from './images-list.store';
 
@@ -44,7 +48,13 @@ export interface Image {
 })
 export class ImagesListComponent implements AfterViewInit, OnDestroy {
   readonly albumId = input<string>();
+  readonly includeSubAlbums = input<boolean>();
+  readonly earliestDateTaken = input<Date>();
+  readonly latestDateTaken = input<Date>();
+  readonly locationRange = input<ListMediaItemsLocationRange>();
+  readonly hasActiveFilters = input<boolean>(false);
   readonly sortBy = input.required<ListMediaItemsSortBy>();
+  readonly clearFilters = output<void>();
 
   private readonly resizeObserverFactory = inject(
     RESIZE_OBSERVER_FACTORY_TOKEN,
@@ -59,6 +69,9 @@ export class ImagesListComponent implements AfterViewInit, OnDestroy {
   private readonly numColumns = signal(3);
   private readonly columnWidth = signal(200);
 
+  readonly isLoading = this.componentStore.isLoading;
+  readonly hasLoaded = this.componentStore.hasLoaded;
+
   readonly masonryOptions = computed(() => {
     return {
       itemSelector: '.masonry-item',
@@ -71,6 +84,10 @@ export class ImagesListComponent implements AfterViewInit, OnDestroy {
     effect(() => {
       this.componentStore.loadInitialPage({
         albumId: this.albumId(),
+        includeSubAlbums: this.includeSubAlbums(),
+        earliestDateTaken: this.earliestDateTaken(),
+        latestDateTaken: this.latestDateTaken(),
+        locationRange: this.locationRange(),
         sortBy: this.sortBy(),
         pageSize: DEFAULT_PAGE_SIZE,
       });

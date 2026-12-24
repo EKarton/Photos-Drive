@@ -19,6 +19,7 @@ import {
   GetHeatmapRequest,
   Heatmap,
 } from '../../services/web-api/types/heatmap';
+import { ListMediaItemsLocationRange } from '../../services/web-api/types/list-media-items';
 import { WebApiService } from '../../services/web-api/web-api.service';
 import { TileId } from './images-map-viewer/images-map-viewer.component';
 
@@ -35,6 +36,10 @@ export const INITIAL_STATE: ImagesMapState = {
 export interface LoadTilesRequest {
   tileIds: TileId[];
   albumId?: string;
+  includeSubAlbums?: boolean;
+  earliestDateTaken?: Date;
+  latestDateTaken?: Date;
+  locationRange?: ListMediaItemsLocationRange;
 }
 
 export const DEFAULT_DELAY_BETWEEN_PAGES = 150;
@@ -71,6 +76,10 @@ export class ImagesMapStore extends ComponentStore<ImagesMapState> {
                 y: tileId.y,
                 z: tileId.z,
                 albumId: request.albumId,
+                includeSubAlbums: request.includeSubAlbums,
+                earliestDateTaken: request.earliestDateTaken,
+                latestDateTaken: request.latestDateTaken,
+                locationRange: request.locationRange,
               }),
             );
 

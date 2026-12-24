@@ -5,32 +5,51 @@ import { EMPTY, switchMap, tap, withLatestFrom } from 'rxjs';
 
 import { authState } from '../../../auth/store';
 import { hasFailed, isPending, Result } from '../../../shared/results/results';
-import { ListMediaItemsResponse } from '../../services/web-api/types/list-media-items';
-import { ListMediaItemsRequest } from '../../services/web-api/types/list-media-items';
-import { ListMediaItemsSortBy } from '../../services/web-api/types/list-media-items';
+import {
+  ListMediaItemsLocationRange,
+  ListMediaItemsRequest,
+  ListMediaItemsResponse,
+  ListMediaItemsSortBy,
+} from '../../services/web-api/types/list-media-items';
 import { MediaItem } from '../../services/web-api/types/media-item';
 import { WebApiService } from '../../services/web-api/web-api.service';
 
 export interface ImagesListState {
   albumId?: string;
+  includeSubAlbums?: boolean;
+  earliestDateTaken?: Date;
+  latestDateTaken?: Date;
+  locationRange?: ListMediaItemsLocationRange;
   mediaItems: MediaItem[];
   nextPageToken?: string;
   isAtEndOfList: boolean;
+  isLoading: boolean;
+  hasLoaded: boolean;
   pageSize?: number;
   sortBy?: ListMediaItemsSortBy;
 }
 
 export const INITIAL_STATE: ImagesListState = {
   albumId: undefined,
+  includeSubAlbums: undefined,
+  earliestDateTaken: undefined,
+  latestDateTaken: undefined,
+  locationRange: undefined,
   mediaItems: [],
   nextPageToken: undefined,
   isAtEndOfList: false,
+  isLoading: false,
+  hasLoaded: false,
   pageSize: undefined,
   sortBy: undefined,
 };
 
 export interface LoadInitialPageRequest {
   albumId?: string;
+  includeSubAlbums?: boolean;
+  earliestDateTaken?: Date;
+  latestDateTaken?: Date;
+  locationRange?: ListMediaItemsLocationRange;
   pageSize?: number;
   sortBy?: ListMediaItemsSortBy;
 }
@@ -45,6 +64,8 @@ export class ImagesListStore extends ComponentStore<ImagesListState> {
   }
 
   readonly mediaItems = this.selectSignal((state) => state.mediaItems);
+  readonly isLoading = this.selectSignal((state) => state.isLoading);
+  readonly hasLoaded = this.selectSignal((state) => state.hasLoaded);
 
   private readonly setNewPage = this.updater(
     (
@@ -57,26 +78,55 @@ export class ImagesListStore extends ComponentStore<ImagesListState> {
         response: Result<ListMediaItemsResponse>;
       },
     ): ImagesListState => {
-      if (isPending(response) || hasFailed(response)) {
+      if (isPending(response)) {
         return {
           albumId: request.albumId,
+          includeSubAlbums: request.includeSubAlbums,
+          earliestDateTaken: request.earliestDateTaken,
+          latestDateTaken: request.latestDateTaken,
+          locationRange: request.locationRange,
           mediaItems: [],
           nextPageToken: undefined,
           isAtEndOfList: false,
-          pageSize: request.pageSize,
-          sortBy: request.sortBy,
-        };
-      } else {
-        const newPage = response.data!;
-        return {
-          albumId: request.albumId,
-          mediaItems: newPage.mediaItems,
-          nextPageToken: newPage.nextPageToken,
-          isAtEndOfList: newPage.nextPageToken === undefined,
+          isLoading: true,
+          hasLoaded: false,
           pageSize: request.pageSize,
           sortBy: request.sortBy,
         };
       }
+
+      if (hasFailed(response)) {
+        return {
+          albumId: request.albumId,
+          includeSubAlbums: request.includeSubAlbums,
+          earliestDateTaken: request.earliestDateTaken,
+          latestDateTaken: request.latestDateTaken,
+          locationRange: request.locationRange,
+          mediaItems: [],
+          nextPageToken: undefined,
+          isAtEndOfList: true,
+          isLoading: false,
+          hasLoaded: true,
+          pageSize: request.pageSize,
+          sortBy: request.sortBy,
+        };
+      }
+
+      const newPage = response.data!;
+      return {
+        albumId: request.albumId,
+        includeSubAlbums: request.includeSubAlbums,
+        earliestDateTaken: request.earliestDateTaken,
+        latestDateTaken: request.latestDateTaken,
+        locationRange: request.locationRange,
+        mediaItems: newPage.mediaItems,
+        nextPageToken: newPage.nextPageToken,
+        isAtEndOfList: newPage.nextPageToken === undefined,
+        isLoading: false,
+        hasLoaded: true,
+        pageSize: request.pageSize,
+        sortBy: request.sortBy,
+      };
     },
   );
 
@@ -106,6 +156,10 @@ export class ImagesListStore extends ComponentStore<ImagesListState> {
           switchMap((accessToken) => {
             const apiRequest: ListMediaItemsRequest = {
               albumId: request.albumId,
+              includeSubAlbums: request.includeSubAlbums,
+              earliestDateTaken: request.earliestDateTaken,
+              latestDateTaken: request.latestDateTaken,
+              locationRange: request.locationRange,
               pageSize: request.pageSize,
               sortBy: request.sortBy,
               pageToken: undefined,
@@ -135,6 +189,10 @@ export class ImagesListStore extends ComponentStore<ImagesListState> {
           switchMap((accessToken) => {
             const apiRequest: ListMediaItemsRequest = {
               albumId: state.albumId,
+              includeSubAlbums: state.includeSubAlbums,
+              earliestDateTaken: state.earliestDateTaken,
+              latestDateTaken: state.latestDateTaken,
+              locationRange: state.locationRange,
               pageSize: state.pageSize,
               sortBy: state.sortBy,
               pageToken: state.nextPageToken,
