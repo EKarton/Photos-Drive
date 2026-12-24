@@ -121,6 +121,8 @@ class TestBackfillMapCellsDates(unittest.TestCase):
         cell_b = self.mongo_client_2["photos_drive"]["map_cells"].find_one(
             {"cell_id": "cell_b"}
         )
+        assert cell_a is not None
+        assert cell_b is not None
         self.assertEqual(cell_a["date_taken"], self.date_1)
         # Unchanged without --rewrite
         self.assertEqual(cell_b["date_taken"], datetime(2020, 1, 1, 0, 0, 0))
@@ -156,5 +158,7 @@ class TestBackfillMapCellsDates(unittest.TestCase):
         cell_b = self.mongo_client_2["photos_drive"]["map_cells"].find_one(
             {"cell_id": "cell_b"}
         )
+        assert cell_a is not None
+        assert cell_b is not None
         self.assertEqual(cell_a["date_taken"], self.date_1)
         self.assertEqual(cell_b["date_taken"], self.date_2)
