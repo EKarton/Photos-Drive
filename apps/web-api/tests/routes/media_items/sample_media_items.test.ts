@@ -170,10 +170,12 @@ describe('GET api/v1/media-items/sample', () => {
     });
     expect(repo.sampleMediaItems).toHaveBeenCalledWith(
       {
-        albumId: {
-          clientId: 'albumClient1',
-          objectId: 'albumObject1'
-        },
+        albumIds: [
+          {
+            clientId: 'albumClient1',
+            objectId: 'albumObject1'
+          }
+        ],
         earliestDateTaken: new Date('2025-01-01T00:00:00Z'),
         latestDateTaken: new Date('2025-04-01T00:00:00Z'),
         withinLocation: {

@@ -2,6 +2,8 @@ import express from 'express';
 import { mock } from 'jest-mock-extended';
 import request from 'supertest';
 import searchMediaItemsRouter from '../../../src/routes/media_items/search_media_items';
+import { AlbumId } from '../../../src/services/core/albums/Albums';
+import { AlbumsStore } from '../../../src/services/core/albums/BaseAlbumsStore';
 import {
   MediaItemsStore,
   SortByDirection,
@@ -10,6 +12,11 @@ import {
 import { MediaItem } from '../../../src/services/core/media_items/MediaItems';
 import { fakeAuthEnv, generateTestToken } from '../utils/auth';
 import { setupTestEnv } from '../utils/env';
+
+const MOCK_ROOT_ALBUM_ID: AlbumId = {
+  clientId: 'albumClient1',
+  objectId: 'rootAlbumObject'
+};
 
 const MOCK_MEDIA_ITEMS: MediaItem[] = [
   {
@@ -73,13 +80,14 @@ describe('GET api/v1/media-items/search', () => {
   });
 
   it('should return 200 with default params when query params are missing', async () => {
+    const albumsRepo = mock<AlbumsStore>();
     const repo = mock<MediaItemsStore>();
     repo.listMediaItems.mockResolvedValue({
       mediaItems: MOCK_MEDIA_ITEMS,
       nextPageToken: undefined
     });
     const app = express();
-    app.use(await searchMediaItemsRouter(repo));
+    app.use(await searchMediaItemsRouter(MOCK_ROOT_ALBUM_ID, albumsRepo, repo));
 
     const res = await request(app)
       .get('/api/v1/media-items/search')
@@ -121,6 +129,10 @@ describe('GET api/v1/media-items/search', () => {
     });
     expect(repo.listMediaItems).toHaveBeenCalledWith(
       {
+        albumIds: undefined,
+        earliestDateTaken: undefined,
+        latestDateTaken: undefined,
+        withinLocation: undefined,
         pageSize: 25,
         pageToken: undefined,
         sortBy: {
@@ -133,6 +145,7 @@ describe('GET api/v1/media-items/search', () => {
   });
 
   it('should return 200 with query params populated', async () => {
+    const albumsRepo = mock<AlbumsStore>();
     const repo = mock<MediaItemsStore>();
     repo.listMediaItems.mockResolvedValue({
       mediaItems: [],
@@ -140,7 +153,7 @@ describe('GET api/v1/media-items/search', () => {
     });
 
     const app = express();
-    app.use(await searchMediaItemsRouter(repo));
+    app.use(await searchMediaItemsRouter(MOCK_ROOT_ALBUM_ID, albumsRepo, repo));
 
     const res = await request(app)
       .get(
@@ -155,10 +168,12 @@ describe('GET api/v1/media-items/search', () => {
     });
     expect(repo.listMediaItems).toHaveBeenCalledWith(
       {
-        albumId: {
-          clientId: 'albumClient1',
-          objectId: 'albumObject1'
-        },
+        albumIds: [
+          {
+            clientId: 'albumClient1',
+            objectId: 'albumObject1'
+          }
+        ],
         earliestDateTaken: new Date('2025-01-01T00:00:00Z'),
         latestDateTaken: new Date('2025-04-01T00:00:00Z'),
         withinLocation: {
@@ -177,15 +192,66 @@ describe('GET api/v1/media-items/search', () => {
     );
   });
 
-  it('should return 400 when request is not valid', async () => {
+  it('should resolve descendant albumIds when includeSubAlbums=true for a non-root album', async () => {
+    const albumsRepo = mock<AlbumsStore>();
+    const descendantIds: AlbumId[] = [
+      { clientId: 'albumClient1', objectId: 'albumObject1' },
+      { clientId: 'albumClient2', objectId: 'childObject1' }
+    ];
+    albumsRepo.listDescendantAlbumIds.mockResolvedValue(descendantIds);
+
     const repo = mock<MediaItemsStore>();
-    repo.listMediaItems.mockResolvedValue({
-      mediaItems: [],
-      nextPageToken: 'next-token'
-    });
+    repo.listMediaItems.mockResolvedValue({ mediaItems: [] });
 
     const app = express();
-    app.use(await searchMediaItemsRouter(repo));
+    app.use(await searchMediaItemsRouter(MOCK_ROOT_ALBUM_ID, albumsRepo, repo));
+
+    const res = await request(app)
+      .get(
+        '/api/v1/media-items/search?albumId=albumClient1:albumObject1&includeSubAlbums=true'
+      )
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(res.statusCode).toBe(200);
+    expect(albumsRepo.listDescendantAlbumIds).toHaveBeenCalledWith(
+      { clientId: 'albumClient1', objectId: 'albumObject1' },
+      { abortController: expect.any(AbortController) }
+    );
+    expect(repo.listMediaItems).toHaveBeenCalledWith(
+      expect.objectContaining({
+        albumIds: descendantIds
+      }),
+      { abortController: expect.any(AbortController) }
+    );
+  });
+
+  it('should skip album filtering when albumId=root and includeSubAlbums=true', async () => {
+    const albumsRepo = mock<AlbumsStore>();
+    const repo = mock<MediaItemsStore>();
+    repo.listMediaItems.mockResolvedValue({ mediaItems: [] });
+
+    const app = express();
+    app.use(await searchMediaItemsRouter(MOCK_ROOT_ALBUM_ID, albumsRepo, repo));
+
+    const res = await request(app)
+      .get('/api/v1/media-items/search?albumId=root&includeSubAlbums=true')
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(res.statusCode).toBe(200);
+    expect(albumsRepo.listDescendantAlbumIds).not.toHaveBeenCalled();
+    expect(repo.listMediaItems).toHaveBeenCalledWith(
+      expect.objectContaining({
+        albumIds: undefined
+      }),
+      { abortController: expect.any(AbortController) }
+    );
+  });
+
+  it('should return 400 when request is not valid', async () => {
+    const albumsRepo = mock<AlbumsStore>();
+    const repo = mock<MediaItemsStore>();
+    const app = express();
+    app.use(await searchMediaItemsRouter(MOCK_ROOT_ALBUM_ID, albumsRepo, repo));
 
     const res = await request(app)
       .get('/api/v1/media-items/search?pageSize=1000')
@@ -195,11 +261,38 @@ describe('GET api/v1/media-items/search', () => {
     expect(res.body).toEqual({ error: 'Invalid request' });
   });
 
+  it('should return 400 when partial geolocation params or invalid coordinates are provided', async () => {
+    const albumsRepo = mock<AlbumsStore>();
+    const repo = mock<MediaItemsStore>();
+    const app = express();
+    app.use(await searchMediaItemsRouter(MOCK_ROOT_ALBUM_ID, albumsRepo, repo));
+
+    const partialRes = await request(app)
+      .get('/api/v1/media-items/search?latitude=37.77&longitude=-122.41')
+      .set('Authorization', `Bearer ${token}`);
+    expect(partialRes.statusCode).toBe(400);
+
+    const outOfRangeRes = await request(app)
+      .get(
+        '/api/v1/media-items/search?latitude=95&longitude=-122.41&range=1000'
+      )
+      .set('Authorization', `Bearer ${token}`);
+    expect(outOfRangeRes.statusCode).toBe(400);
+
+    const negativeRangeRes = await request(app)
+      .get(
+        '/api/v1/media-items/search?latitude=37.77&longitude=-122.41&range=0'
+      )
+      .set('Authorization', `Bearer ${token}`);
+    expect(negativeRangeRes.statusCode).toBe(400);
+  });
+
   it('should return 500 when an unexpected error is thrown', async () => {
+    const albumsRepo = mock<AlbumsStore>();
     const repo = mock<MediaItemsStore>();
     repo.listMediaItems.mockRejectedValue(new Error('Something went wrong'));
     const app = express();
-    app.use(await searchMediaItemsRouter(repo));
+    app.use(await searchMediaItemsRouter(MOCK_ROOT_ALBUM_ID, albumsRepo, repo));
 
     const res = await request(app)
       .get('/api/v1/media-items/search')

@@ -1,10 +1,11 @@
 import { Filter, Document as MongoDbDocument } from 'mongodb';
-import { AlbumId, albumIdToString } from '../../core/albums/Albums';
+import { albumIdToString } from '../../core/albums/Albums';
 import { MongoDbClientsStore } from '../../core/databases/MongoDbClientsStore';
 import { convertStringToMediaItemId } from '../../core/media_items/MediaItems';
 import {
   CellId,
   HeatmapPoints,
+  MapCellsFilter,
   MapCellsRepository
 } from './MapCellsRepository';
 
@@ -24,16 +25,37 @@ export class MapCellsRepositoryImpl implements MapCellsRepository {
 
   async getHeatmapPointsInCells(
     cellIds: CellId[],
-    albumId: AlbumId | undefined,
+    filter?: MapCellsFilter,
     options?: { abortController?: AbortController }
   ): Promise<HeatmapPoints[]> {
+    if (cellIds.length === 0) {
+      return [];
+    }
+    if (filter?.albumIds !== undefined && filter.albumIds.length === 0) {
+      return [];
+    }
+
     const clientCounts = await Promise.all(
       this.mongoDbRepository.listClients().map(async ([_, client]) => {
         const query: Filter<MongoDbDocument> = {
           cell_id: { $in: cellIds }
         };
-        if (albumId) {
-          query['album_id'] = albumIdToString(albumId);
+
+        if (filter?.albumIds !== undefined) {
+          query['album_id'] =
+            filter.albumIds.length === 1
+              ? albumIdToString(filter.albumIds[0])
+              : { $in: filter.albumIds.map(albumIdToString) };
+        }
+
+        if (filter?.earliestDateTaken || filter?.latestDateTaken) {
+          query['date_taken'] = {};
+          if (filter.earliestDateTaken) {
+            query['date_taken']['$gte'] = filter.earliestDateTaken;
+          }
+          if (filter.latestDateTaken) {
+            query['date_taken']['$lte'] = filter.latestDateTaken;
+          }
         }
 
         const docs = await client

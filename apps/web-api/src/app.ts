@@ -119,13 +119,17 @@ export class App {
     );
     this.app.use(
       await mediaItemsRouter(
+        rootAlbumId,
+        this.albumsStore,
         this.mediaItemsStore,
         this.gPhotosClientsRepository,
         this.vectorStore
       )
     );
     this.app.use(await storageRouter(this.gPhotosClientsRepository));
-    this.app.use(await mapsRouter(rootAlbumId, this.heatmapGenerator));
+    this.app.use(
+      await mapsRouter(rootAlbumId, this.albumsStore, this.heatmapGenerator)
+    );
 
     this.app.use(
       (err: Error, _req: Request, res: Response, _next: NextFunction) => {

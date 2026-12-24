@@ -426,7 +426,7 @@ describe('MongoDbMediaItemsStore', () => {
 
     it('should return all correct albums given album 2', async () => {
       const res = await mediaItemsRepo.listMediaItems({
-        albumId: albumId2,
+        albumIds: [albumId2],
         pageSize: 10,
         sortBy: {
           field: SortByField.ID,
@@ -454,7 +454,7 @@ describe('MongoDbMediaItemsStore', () => {
 
     it('should return response correctly given no media items found', async () => {
       const res = await mediaItemsRepo.listMediaItems({
-        albumId: album3,
+        albumIds: [album3],
         pageSize: 10,
         sortBy: {
           field: SortByField.ID,
@@ -467,7 +467,7 @@ describe('MongoDbMediaItemsStore', () => {
 
     it('should return response correctly given album1 and pageSize=1', async () => {
       const res = await mediaItemsRepo.listMediaItems({
-        albumId: albumId1,
+        albumIds: [albumId1],
         pageSize: 1,
         sortBy: {
           field: SortByField.ID,
@@ -496,7 +496,7 @@ describe('MongoDbMediaItemsStore', () => {
 
     it('should return next media item and page token correctly given album1 and pageSize=1 and sortBy=id and sortDir=ascending and a page token', async () => {
       const res = await mediaItemsRepo.listMediaItems({
-        albumId: albumId1,
+        albumIds: [albumId1],
         pageSize: 1,
         pageToken: 'client1:507f1f77bcf86cd799439010',
         sortBy: {
@@ -525,7 +525,7 @@ describe('MongoDbMediaItemsStore', () => {
 
     it('should return nothing given album1 and pageSize=1 and sortBy=id and sortDir=descending and the last page token', async () => {
       const res = await mediaItemsRepo.listMediaItems({
-        albumId: albumId1,
+        albumIds: [albumId1],
         pageSize: 1,
         pageToken: 'client1:507f1f77bcf86cd799439010',
         sortBy: {
@@ -542,7 +542,7 @@ describe('MongoDbMediaItemsStore', () => {
 
     it('should return last media item and page token correctly given album1 and pageSize=1 and sortBy=date-taken and sortDir=ascending and a page token', async () => {
       const res = await mediaItemsRepo.listMediaItems({
-        albumId: albumId1,
+        albumIds: [albumId1],
         pageSize: 1,
         pageToken: 'client1:507f1f77bcf86cd799439010',
         sortBy: {
@@ -577,7 +577,7 @@ describe('MongoDbMediaItemsStore', () => {
 
     it('should return last media item and page token correctly given album1 and pageSize=1 and sortBy=date-taken and sortDir=descending and the last media item ID', async () => {
       const res = await mediaItemsRepo.listMediaItems({
-        albumId: albumId1,
+        albumIds: [albumId1],
         pageSize: 1,
         pageToken: 'client1:507f1f77bcf86cd799439010',
         sortBy: {
@@ -594,7 +594,7 @@ describe('MongoDbMediaItemsStore', () => {
 
     it('should return no media items given album1 and pageSize=1 and page token is at the last media item IDs', async () => {
       const res = await mediaItemsRepo.listMediaItems({
-        albumId: albumId1,
+        albumIds: [albumId1],
         pageSize: 1,
         pageToken: 'client1:507f1f77bcf86cd799439013',
         sortBy: {
@@ -608,7 +608,7 @@ describe('MongoDbMediaItemsStore', () => {
 
     it('should return media items in reverse order given album1 and pageSize=10 and sortBy=id and sortOrder=descending', async () => {
       const res = await mediaItemsRepo.listMediaItems({
-        albumId: albumId1,
+        albumIds: [albumId1],
         pageSize: 10,
         sortBy: {
           field: SortByField.ID,
@@ -670,7 +670,7 @@ describe('MongoDbMediaItemsStore', () => {
 
     it('should return media items in order given album1 and pageSize=10 and sortBy=date-taken and sortOrder=ascending', async () => {
       const res = await mediaItemsRepo.listMediaItems({
-        albumId: albumId1,
+        albumIds: [albumId1],
         pageSize: 10,
         sortBy: {
           field: SortByField.DATE_TAKEN,
@@ -732,7 +732,7 @@ describe('MongoDbMediaItemsStore', () => {
 
     it('should return media items in order given album1 and pageSize=10 and sortBy=date-taken and sortOrder=descending', async () => {
       const res = await mediaItemsRepo.listMediaItems({
-        albumId: albumId1,
+        albumIds: [albumId1],
         pageSize: 10,
         sortBy: {
           field: SortByField.DATE_TAKEN,
@@ -792,7 +792,7 @@ describe('MongoDbMediaItemsStore', () => {
       });
     });
 
-    it('should return no media items given withinLocation filter is set', async () => {
+    it('should return no media items given withinLocation filter does not match', async () => {
       const res = await mediaItemsRepo.listMediaItems({
         withinLocation: {
           latitude: -49,
@@ -810,6 +810,49 @@ describe('MongoDbMediaItemsStore', () => {
         mediaItems: [],
         nextPageToken: undefined
       });
+    });
+
+    it('should return matching media items given withinLocation filter matches', async () => {
+      const res = await mediaItemsRepo.listMediaItems({
+        withinLocation: {
+          latitude: -70,
+          longitude: 40,
+          range: 1000
+        },
+        pageSize: 100,
+        sortBy: {
+          field: SortByField.DATE_TAKEN,
+          direction: SortByDirection.DESCENDING
+        }
+      });
+
+      expect(res.mediaItems.map((m) => m.file_name)).toEqual(['image1.jpg']);
+    });
+
+    it('should return media items across multiple albums when albumIds is provided', async () => {
+      const res = await mediaItemsRepo.listMediaItems({
+        albumIds: [albumId1, albumId2],
+        pageSize: 10,
+        sortBy: {
+          field: SortByField.ID,
+          direction: SortByDirection.ASCENDING
+        }
+      });
+
+      expect(res.mediaItems).toHaveLength(5);
+    });
+
+    it('should return empty response when albumIds is empty', async () => {
+      const res = await mediaItemsRepo.listMediaItems({
+        albumIds: [],
+        pageSize: 10,
+        sortBy: {
+          field: SortByField.ID,
+          direction: SortByDirection.ASCENDING
+        }
+      });
+
+      expect(res).toEqual({ mediaItems: [], nextPageToken: undefined });
     });
 
     it('should return media items with correct date_taken fields given earliestDateTaken and latestDateTaken filter is set', async () => {
@@ -911,7 +954,7 @@ describe('MongoDbMediaItemsStore', () => {
 
     it('should call aggregation pipeline and returns media items given query fields are all populated', async () => {
       const res = await mediaItemsRepo.sampleMediaItems({
-        albumId: albumId1,
+        albumIds: [albumId1],
         earliestDateTaken: new Date(2024, 4, 3),
         latestDateTaken: new Date(2024, 4, 3),
         withinLocation: { latitude: 90, longitude: -49, range: 100 },
@@ -929,10 +972,45 @@ describe('MongoDbMediaItemsStore', () => {
                 $lte: new Date(2024, 4, 3)
               },
               location: {
-                $near: {
-                  $geometry: { coordinates: [-49, 90], type: 'Point' },
-                  $maxDistance: 100
+                $geoWithin: {
+                  $centerSphere: [[-49, 90], 100 / 6378137]
                 }
+              }
+            }
+          },
+          { $sample: { size: 2 } }
+        ],
+        { signal: undefined }
+      );
+    });
+
+    it('should support albumIds in sampleMediaItems and short-circuit on empty albumIds', async () => {
+      aggregateFn.mockClear();
+      const emptyRes = await mediaItemsRepo.sampleMediaItems({
+        albumIds: [],
+        pageSize: 2
+      });
+      expect(emptyRes).toEqual({ mediaItems: [] });
+      expect(aggregateFn).not.toHaveBeenCalled();
+
+      const albumId2: AlbumId = {
+        clientId: '407f1f77bcf86cd799439001',
+        objectId: '407f1f77bcf86cd799439003'
+      };
+      const multiRes = await mediaItemsRepo.sampleMediaItems({
+        albumIds: [albumId1, albumId2],
+        pageSize: 2
+      });
+      expect(multiRes.mediaItems.length).toBe(2);
+      expect(aggregateFn).toHaveBeenCalledWith(
+        [
+          {
+            $match: {
+              album_id: {
+                $in: [
+                  '407f1f77bcf86cd799439001:407f1f77bcf86cd799439002',
+                  '407f1f77bcf86cd799439001:407f1f77bcf86cd799439003'
+                ]
               }
             }
           },

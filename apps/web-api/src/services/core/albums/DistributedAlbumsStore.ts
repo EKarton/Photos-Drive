@@ -1,4 +1,5 @@
 import { sum } from 'lodash';
+import { LRUCache } from 'lru-cache';
 import {
   Album,
   AlbumId,
@@ -18,10 +19,18 @@ import {
 export class DistributedAlbumsStore implements AlbumsStore {
   private repos: AlbumsStore[];
   private clientIdToRepo: Map<string, AlbumsStore>;
+  private descendantAlbumIdsCache: LRUCache<string, AlbumId[]>;
 
-  constructor(repos: AlbumsStore[]) {
+  constructor(
+    repos: AlbumsStore[],
+    options?: { descendantCacheTtlMs?: number }
+  ) {
     this.repos = repos;
     this.clientIdToRepo = new Map();
+    this.descendantAlbumIdsCache = new LRUCache<string, AlbumId[]>({
+      max: 500,
+      ttl: options?.descendantCacheTtlMs ?? 60 * 1000
+    });
 
     for (const repo of repos) {
       this.clientIdToRepo.set(repo.getClientId(), repo);
@@ -107,6 +116,59 @@ export class DistributedAlbumsStore implements AlbumsStore {
       albums: sortedAlbums,
       nextPageToken: sortedAlbums.length > 0 ? nextPageToken : undefined
     };
+  }
+
+  async findChildAlbumIds(
+    parentAlbumIds: AlbumId[],
+    options?: { abortController?: AbortController }
+  ): Promise<AlbumId[]> {
+    if (parentAlbumIds.length === 0) {
+      return [];
+    }
+
+    const childIdLists = await Promise.all(
+      this.repos.map((repo) => repo.findChildAlbumIds(parentAlbumIds, options))
+    );
+
+    return childIdLists.flat();
+  }
+
+  async listDescendantAlbumIds(
+    albumId: AlbumId,
+    options?: { abortController?: AbortController }
+  ): Promise<AlbumId[]> {
+    const cacheKey = albumIdToString(albumId);
+    const cached = this.descendantAlbumIdsCache.get(cacheKey);
+    if (cached) {
+      return [...cached];
+    }
+
+    const visited = new Set<string>([cacheKey]);
+    const results: AlbumId[] = [albumId];
+    let frontier: AlbumId[] = [albumId];
+
+    while (frontier.length > 0) {
+      const childIds = await this.findChildAlbumIds(frontier, options);
+      const nextFrontier: AlbumId[] = [];
+
+      for (const childId of childIds) {
+        const key = albumIdToString(childId);
+        if (!visited.has(key)) {
+          visited.add(key);
+          results.push(childId);
+          nextFrontier.push(childId);
+        }
+      }
+
+      frontier = nextFrontier;
+    }
+
+    this.descendantAlbumIdsCache.set(cacheKey, results);
+    return [...results];
+  }
+
+  clearDescendantCache(): void {
+    this.descendantAlbumIdsCache.clear();
   }
 }
 
