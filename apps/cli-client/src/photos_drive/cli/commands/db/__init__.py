@@ -1,5 +1,8 @@
 import typer
 
+from photos_drive.cli.commands.db.backfill_map_cells_dates import (
+    backfill_map_cells_dates,
+)
 from photos_drive.cli.commands.db.delete_child_album_ids_from_albums_db import (
     delete_child_album_ids_from_albums_db,
 )
@@ -33,4 +36,5 @@ app.command()(set_media_item_mime_type_fields)
 app.command()(delete_child_album_ids_from_albums_db)
 app.command()(delete_media_items_without_album_id)
 app.command()(initialize_map_cells_db)
+app.command()(backfill_map_cells_dates)
 app.command()(generate_embeddings)

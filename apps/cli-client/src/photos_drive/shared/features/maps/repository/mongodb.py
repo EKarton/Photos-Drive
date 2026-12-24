@@ -70,6 +70,7 @@ class MongoDBMapCellsRepository(MapCellsRepository):
                 "cell_id": cid,
                 "album_id": album_id_to_string(media_item.album_id),
                 "media_item_id": media_item_id_to_string(media_item.id),
+                "date_taken": media_item.date_taken,
             }
             for cid in cell_ids
         ]
