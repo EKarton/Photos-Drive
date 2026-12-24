@@ -1,11 +1,20 @@
-<div class="inline-flex items-center">
+<div
+  class="inline-flex items-center"
+  [ngClass]="{ 'shrink-0 pointer-events-auto': overlay() }"
+>
   <div
     cdkOverlayOrigin
     #trigger="cdkOverlayOrigin"
     class="inline-flex items-center rounded-lg border transition-colors"
     [ngClass]="{
-      'border-primary bg-primary/10 text-base-content': isActive(),
-      'border-base-300 bg-base-100 hover:border-base-content/40': !isActive(),
+      'border-primary bg-primary/10 text-base-content':
+        isActive() && !overlay(),
+      'border-base-300 bg-base-100 hover:border-base-content/40':
+        !isActive() && !overlay(),
+      'border-primary bg-base-100/95 text-base-content shadow-md backdrop-blur-md ring-1 ring-primary/30':
+        isActive() && overlay(),
+      'border-base-content/15 bg-base-100/90 text-base-content shadow-md backdrop-blur-md hover:bg-base-100 hover:border-base-content/30':
+        !isActive() && overlay(),
     }"
   >
     <button
@@ -13,7 +22,11 @@
       [attr.data-testid]="testIdPrefix() + '-filter-trigger'"
       [attr.aria-expanded]="isOpen()"
       aria-haspopup="dialog"
-      class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm cursor-pointer rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      class="inline-flex items-center gap-1.5 cursor-pointer rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      [ngClass]="{
+        'px-3 py-1.5 text-sm': !overlay(),
+        'px-2.5 py-1 text-xs sm:px-3 sm:py-1.5 sm:text-sm': overlay(),
+      }"
       (click)="toggle()"
     >
       <ng-content select="[filter-icon]" />
@@ -28,7 +41,13 @@
         }
         @if (valueLabel()) {
           <span class="text-base-content/30 select-none">|</span>
-          <span class="font-semibold max-w-[160px] sm:max-w-[220px] truncate">
+          <span
+            class="font-semibold truncate"
+            [ngClass]="{
+              'max-w-[160px] sm:max-w-[220px]': !overlay(),
+              'max-w-[120px] sm:max-w-[200px]': overlay(),
+            }"
+          >
             {{ valueLabel() }}
           </span>
         }

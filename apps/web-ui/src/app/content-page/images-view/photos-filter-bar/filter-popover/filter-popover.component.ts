@@ -26,6 +26,7 @@ export class FilterPopoverComponent {
   readonly panelTitle = input.required<string>();
   readonly testIdPrefix = input.required<string>();
   readonly isActive = input<boolean>(false);
+  readonly overlay = input<boolean>(false);
   readonly operatorLabel = input<string>('');
   readonly valueLabel = input<string>('');
 

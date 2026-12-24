@@ -1,6 +1,11 @@
 <div
   data-testid="photos-filter-bar"
-  class="mt-4 flex flex-wrap items-center gap-2"
+  class="flex items-center"
+  [ngClass]="{
+    'mt-4 flex-wrap gap-2': !overlay(),
+    'pointer-events-auto sm:pointer-events-none w-fit max-w-full flex-nowrap sm:flex-wrap gap-1.5 sm:gap-2 overflow-x-auto sm:overflow-visible py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden':
+      overlay(),
+  }"
   role="region"
   aria-label="Photo filters"
 >
@@ -10,6 +15,7 @@
     panelTitle="Filter by Folder"
     testIdPrefix="folder"
     [isActive]="!!filters().folder"
+    [overlay]="overlay()"
     operatorLabel="IN"
     [valueLabel]="folderValueLabel()"
     [isOpen]="openPopover() === 'folder'"
@@ -45,6 +51,7 @@
     panelTitle="Filter by Date Taken"
     testIdPrefix="date"
     [isActive]="!!filters().date"
+    [overlay]="overlay()"
     [operatorLabel]="dateSummary().operatorLabel"
     [valueLabel]="dateSummary().valueLabel"
     [isOpen]="openPopover() === 'date'"
@@ -80,6 +87,7 @@
     panelTitle="Filter by Region"
     testIdPrefix="region"
     [isActive]="!!filters().region"
+    [overlay]="overlay()"
     [operatorLabel]="regionSummary().operatorLabel"
     [valueLabel]="regionSummary().valueLabel"
     [isOpen]="openPopover() === 'region'"
@@ -118,7 +126,12 @@
     <button
       type="button"
       data-testid="clear-all-filters-button"
-      class="btn btn-sm btn-error btn-soft rounded-lg gap-1"
+      class="btn rounded-lg gap-1"
+      [ngClass]="{
+        'btn-sm btn-error btn-soft': !overlay(),
+        'pointer-events-auto shrink-0 btn-xs sm:btn-sm bg-base-100/90 text-error border-error/40 shadow-md backdrop-blur-md hover:bg-error hover:text-error-content hover:border-error':
+          overlay(),
+      }"
       (click)="onClearAll()"
     >
       <svg

@@ -29,10 +29,14 @@ export type ActiveFilterPopoverKey = 'folder' | 'date' | 'region';
     RegionFilterPanelComponent,
   ],
   providers: [FolderTreeStore],
+  host: {
+    class: 'block max-w-full',
+  },
   templateUrl: './photos-filter-bar.component.html',
 })
 export class PhotosFilterBarComponent {
   readonly filters = input.required<PhotosFilterState>();
+  readonly overlay = input<boolean>(false);
   readonly filtersChange = output<PhotosFilterState>();
 
   readonly openPopover = signal<ActiveFilterPopoverKey | null>(null);

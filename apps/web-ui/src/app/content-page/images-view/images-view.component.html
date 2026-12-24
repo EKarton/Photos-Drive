@@ -9,14 +9,14 @@
   </div>
 </div>
 
-@if (isAllPhotosTab()) {
-  <app-photos-filter-bar
-    [filters]="filters()"
-    (filtersChange)="onFiltersChange($event)"
-  />
-}
-
 @if (imagesViewOption() === ImagesViewOptions.LIST) {
+  @if (isAllPhotosTab()) {
+    <app-photos-filter-bar
+      [filters]="filters()"
+      (filtersChange)="onFiltersChange($event)"
+    />
+  }
+
   <div class="mb-4xl mt-6">
     <app-content-images-list
       [albumId]="effectiveApiFilters().albumId"
@@ -37,5 +37,14 @@
     [earliestDateTaken]="effectiveApiFilters().earliestDateTaken"
     [latestDateTaken]="effectiveApiFilters().latestDateTaken"
     [locationRange]="effectiveApiFilters().locationRange"
-  />
+  >
+    @if (isAllPhotosTab()) {
+      <app-photos-filter-bar
+        map-filters
+        [overlay]="true"
+        [filters]="filters()"
+        (filtersChange)="onFiltersChange($event)"
+      />
+    }
+  </app-content-images-map>
 }

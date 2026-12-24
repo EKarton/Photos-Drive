@@ -88,4 +88,30 @@ describe('FilterPopoverComponent', () => {
       ),
     ).toBeNull();
   });
+
+  it('applies map overlay styling when overlay input is true', () => {
+    const fixture = TestBed.createComponent(FilterPopoverComponent);
+    fixture.componentRef.setInput('label', 'Region');
+    fixture.componentRef.setInput('panelTitle', 'Filter by Region');
+    fixture.componentRef.setInput('testIdPrefix', 'region');
+    fixture.componentRef.setInput('overlay', true);
+    fixture.componentRef.setInput('isActive', false);
+    fixture.detectChanges();
+
+    const trigger: HTMLButtonElement = fixture.nativeElement.querySelector(
+      '[data-testid="region-filter-trigger"]',
+    );
+    expect(trigger.className).toContain('text-xs');
+
+    fixture.componentRef.setInput('isActive', true);
+    fixture.componentRef.setInput('operatorLabel', 'WITHIN');
+    fixture.componentRef.setInput('valueLabel', '10 km');
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector(
+        '[data-testid="region-filter-clear"]',
+      ),
+    ).toBeTruthy();
+  });
 });

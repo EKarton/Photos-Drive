@@ -161,5 +161,31 @@ describe('ImagesViewComponent', () => {
     expect(
       fixture.nativeElement.querySelector('app-content-images-map'),
     ).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector(
+        '[data-testid="map-top-left-overlay"] [data-testid="photos-filter-bar"]',
+      ),
+    ).toBeNull();
+  });
+
+  it('should overlay filter bar inside the map when on All Photos tab in map view', () => {
+    mockWebApiService.listMediaItems.and.returnValue(of(toSuccess(PAGE_1)));
+    const fixture = TestBed.createComponent(ImagesViewComponent);
+    fixture.detectChanges();
+
+    fixture.nativeElement
+      .querySelector('app-content-images-view-dropdown')
+      .click();
+    fixture.detectChanges();
+    fixture.nativeElement
+      .querySelector('[data-testid="map-view-radio-button"]')
+      .click();
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector(
+        'app-content-images-map [data-testid="map-top-left-overlay"] [data-testid="photos-filter-bar"]',
+      ),
+    ).toBeTruthy();
   });
 });
