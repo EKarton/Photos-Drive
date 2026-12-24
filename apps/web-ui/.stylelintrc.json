@@ -9,7 +9,11 @@
           "apply",
           "variants",
           "responsive",
-          "screen"
+          "screen",
+          "plugin",
+          "custom-variant",
+          "theme",
+          "source"
         ]
       }
     ]
