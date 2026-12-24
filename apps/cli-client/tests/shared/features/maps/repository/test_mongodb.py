@@ -66,6 +66,7 @@ class TestMongoDBMapCellsRepository(unittest.TestCase):
             self.assertEqual(
                 cell["media_item_id"], media_item_id_to_string(MEDIA_ITEM_ID)
             )
+            self.assertEqual(cell["date_taken"], MEDIA_ITEM.date_taken)
             self.assertIsNotNone(cell["cell_id"])
 
     def test_add_media_item__raises_with_no_location(self):

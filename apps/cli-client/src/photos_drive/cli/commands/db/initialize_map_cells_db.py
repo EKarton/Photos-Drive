@@ -75,6 +75,9 @@ def initialize_map_cells_db(
         client['photos_drive']['map_cells'].create_index(
             [("cell_id", 1), ("album_id", 1), ("media_item_id", 1)]
         )
+        client['photos_drive']['map_cells'].create_index(
+            [("cell_id", 1), ("date_taken", 1), ("album_id", 1)]
+        )
 
     media_items_repo = UnionMediaItemsRepository(
         [
