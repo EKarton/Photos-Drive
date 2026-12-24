@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideMockStore } from '@ngrx/store/testing';
 import { of } from 'rxjs';
@@ -231,10 +232,18 @@ describe('ImagesListComponent', () => {
     });
     fixture.detectChanges();
 
-    fixture.componentInstance.loadMoreMediaItems();
+    expect(fixture.nativeElement.querySelectorAll('app-image').length).toEqual(
+      2,
+    );
+
+    fixture.debugElement
+      .query(By.css('[infiniteScroll]'))
+      .triggerEventHandler('scrolled', {});
     fixture.detectChanges();
 
-    expect(fixture.componentInstance.images().length).toEqual(3);
+    expect(fixture.nativeElement.querySelectorAll('app-image').length).toEqual(
+      3,
+    );
   });
 
   it('should render loading, error, and empty states in the DOM', () => {

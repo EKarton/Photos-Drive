@@ -229,4 +229,125 @@ describe('ImagesViewComponent', () => {
       ),
     ).toBeTruthy();
   });
+
+  it('should apply folder and region filters end-to-end via DOM and sync URL and API queries', async () => {
+    mockWebApiService.listMediaItems.and.returnValue(of(toSuccess(PAGE_1)));
+    mockWebApiService.getAlbum.and.returnValue(
+      of(
+        toSuccess({
+          id: 'c1:root',
+          albumName: '',
+          numChildAlbums: 1,
+          numMediaItems: 0,
+        }),
+      ),
+    );
+    mockWebApiService.listAlbums.and.returnValue(
+      of(
+        toSuccess({
+          albums: [
+            {
+              id: 'c1:trips',
+              albumName: 'Trips',
+              parentAlbumId: 'c1:root',
+              numChildAlbums: 0,
+              numMediaItems: 4,
+            },
+          ],
+        }),
+      ),
+    );
+
+    const harness = await RouterTestingHarness.create('/photos');
+    harness.detectChanges();
+    const rootEl = harness.routeNativeElement!;
+
+    // Apply Folder filter through DOM
+    (
+      rootEl.querySelector(
+        '[data-testid="folder-filter-trigger"]',
+      ) as HTMLButtonElement
+    ).click();
+    harness.detectChanges();
+    (
+      document.querySelector(
+        '[data-testid="expand-folder-c1:root"]',
+      ) as HTMLButtonElement
+    ).click();
+    harness.detectChanges();
+    (
+      document.querySelector(
+        '[data-testid="select-folder-c1:trips"]',
+      ) as HTMLButtonElement
+    ).click();
+    harness.detectChanges();
+    (
+      document.querySelector(
+        '[data-testid="folder-filter-panel-apply"]',
+      ) as HTMLButtonElement
+    ).click();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+
+    expect(router.url).toBe(
+      '/photos?albumId=c1:trips&albumName=All%20Photos%20%2F%20Trips',
+    );
+    expect(
+      rootEl.querySelector('[data-testid="folder-filter-trigger"]')
+        ?.textContent,
+    ).toContain('All Photos / Trips');
+
+    // Apply Region filter through DOM
+    (
+      rootEl.querySelector(
+        '[data-testid="region-filter-trigger"]',
+      ) as HTMLButtonElement
+    ).click();
+    harness.detectChanges();
+
+    const latInput = document.querySelector(
+      '[data-testid="region-filter-lat-input"]',
+    ) as HTMLInputElement;
+    latInput.value = '37.7749';
+    latInput.dispatchEvent(new Event('input'));
+    const lngInput = document.querySelector(
+      '[data-testid="region-filter-lng-input"]',
+    ) as HTMLInputElement;
+    lngInput.value = '-122.4194';
+    lngInput.dispatchEvent(new Event('input'));
+    const radiusInput = document.querySelector(
+      '[data-testid="region-filter-radius-input"]',
+    ) as HTMLInputElement;
+    radiusInput.value = '10';
+    radiusInput.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+
+    (
+      document.querySelector(
+        '[data-testid="region-filter-panel-apply"]',
+      ) as HTMLButtonElement
+    ).click();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+
+    expect(router.url).toBe(
+      '/photos?albumId=c1:trips&albumName=All%20Photos%20%2F%20Trips&regionMode=coordinates&lat=37.7749&lng=-122.4194&radius=10&unit=km',
+    );
+    expect(
+      rootEl.querySelector('[data-testid="region-filter-trigger"]')
+        ?.textContent,
+    ).toContain('10 km');
+    expect(mockWebApiService.listMediaItems).toHaveBeenCalledWith(
+      'mockAccessToken',
+      jasmine.objectContaining({
+        albumId: 'c1:trips',
+        includeSubAlbums: true,
+        locationRange: {
+          latitude: 37.7749,
+          longitude: -122.4194,
+          range: 10000,
+        },
+      }),
+    );
+  });
 });
