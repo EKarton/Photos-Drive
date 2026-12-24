@@ -71,6 +71,7 @@ export class ImagesListComponent implements AfterViewInit, OnDestroy {
 
   readonly isLoading = this.componentStore.isLoading;
   readonly hasLoaded = this.componentStore.hasLoaded;
+  readonly error = this.componentStore.error;
 
   readonly masonryOptions = computed(() => {
     return {

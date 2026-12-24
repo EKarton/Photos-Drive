@@ -8,7 +8,7 @@
       data-testid="date-filter-operator-select"
       class="select select-bordered select-sm w-full"
       [ngModel]="operator()"
-      (ngModelChange)="onOperatorChange($event)"
+      (ngModelChange)="changeOperator($event)"
     >
       <option value="after">After</option>
       <option value="before">Before</option>
@@ -51,7 +51,7 @@
         data-testid="date-filter-calendar-range"
         class="cally bg-base-100 border border-base-300 rounded-box w-full"
         [attr.value]="callyRangeValue()"
-        (change)="onRangeCalendarChange($event)"
+        (change)="selectRangeCalendarDate($event)"
       >
         <svg
           aria-label="Previous month"
@@ -94,7 +94,7 @@
         data-testid="date-filter-calendar-single"
         class="cally bg-base-100 border border-base-300 rounded-box w-full"
         [attr.value]="firstDate()"
-        (change)="onSingleCalendarChange($event)"
+        (change)="selectSingleCalendarDate($event)"
       >
         <svg
           aria-label="Previous month"
@@ -130,7 +130,7 @@
       type="button"
       data-testid="date-filter-panel-clear"
       class="btn btn-sm btn-ghost"
-      (click)="onClear()"
+      (click)="clear()"
     >
       Clear
     </button>
@@ -139,7 +139,7 @@
       data-testid="date-filter-panel-apply"
       class="btn btn-sm btn-primary"
       [disabled]="!canApply()"
-      (click)="onApply()"
+      (click)="apply()"
     >
       Apply
     </button>

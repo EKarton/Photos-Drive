@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { ActivatedRoute, provideRouter, Router } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 import { MockStore, provideMockStore } from '@ngrx/store/testing';
 import { of } from 'rxjs';
 
@@ -60,7 +61,7 @@ describe('ImagesViewComponent', () => {
       imports: [ImagesViewComponent],
       providers: [
         provideNoopAnimations(),
-        provideRouter([]),
+        provideRouter([{ path: 'photos', component: ImagesViewComponent }]),
         provideMockStore({
           initialState: {
             [albumsState.FEATURE_KEY]: albumsState.buildInitialState(),
@@ -89,7 +90,6 @@ describe('ImagesViewComponent', () => {
     store = TestBed.inject(MockStore);
     router = TestBed.inject(Router);
     spyOn(store, 'dispatch');
-    spyOn(router, 'navigate').and.returnValue(Promise.resolve(true));
   });
 
   it('should render list of images and hide filter bar when albumId is set', () => {
@@ -112,38 +112,76 @@ describe('ImagesViewComponent', () => {
     ).toBeNull();
   });
 
-  it('should render filter bar on All Photos tab, hydrate from URL, and clear filters', () => {
+  it('should hydrate filters from URL query params, update URL on apply, and clear filters via DOM', async () => {
     mockWebApiService.listMediaItems.and.returnValue(
       of(toSuccess({ mediaItems: [] })),
     );
-    const route = TestBed.inject(ActivatedRoute);
-    Object.defineProperty(route.snapshot, 'queryParams', {
-      value: {
-        dateOp: 'after',
-        dateStart: '2025-01-01',
-      },
-      configurable: true,
-    });
 
-    const fixture = TestBed.createComponent(ImagesViewComponent);
-    fixture.detectChanges();
+    const harness = await RouterTestingHarness.create(
+      '/photos?dateOp=after&dateStart=2025-01-01',
+    );
+    harness.detectChanges();
+    const rootEl = harness.routeNativeElement!;
 
+    expect(router.url).toBe('/photos?dateOp=after&dateStart=2025-01-01');
     expect(
-      fixture.nativeElement.querySelector('[data-testid="photos-filter-bar"]'),
+      rootEl.querySelector('[data-testid="photos-filter-bar"]'),
     ).toBeTruthy();
-    expect(fixture.componentInstance.filters().date).toEqual({
-      operator: 'after',
-      startDate: '2025-01-01',
-    });
+    const dateTrigger: HTMLElement = rootEl.querySelector(
+      '[data-testid="date-filter-trigger"]',
+    )!;
+    expect(dateTrigger.textContent).toContain('2025-01-01');
+    expect(
+      rootEl.querySelector('[data-testid="images-list-empty"]')?.textContent,
+    ).toContain('No photos match the selected filters.');
 
-    // Clearing filters resets state and syncs URL
-    fixture.componentInstance.onClearFilters();
-    fixture.detectChanges();
-    expect(fixture.componentInstance.filters()).toEqual({});
-    expect(router.navigate).toHaveBeenCalled();
+    // Clear filters via empty state button in the DOM
+    (
+      rootEl.querySelector(
+        '[data-testid="images-list-clear-filters-button"]',
+      ) as HTMLButtonElement
+    ).click();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+
+    expect(router.url).toBe('/photos');
+    expect(
+      rootEl.querySelector('[data-testid="clear-all-filters-button"]'),
+    ).toBeNull();
+    expect(
+      rootEl.querySelector('[data-testid="images-list-empty"]')?.textContent,
+    ).toContain('No photos found.');
+
+    // Apply a new date filter via DOM and verify URL updates
+    (
+      rootEl.querySelector(
+        '[data-testid="date-filter-trigger"]',
+      ) as HTMLButtonElement
+    ).click();
+    harness.detectChanges();
+
+    const dateInput = document.querySelector(
+      '[data-testid="date-filter-single-input"]',
+    ) as HTMLInputElement;
+    dateInput.value = '2025-06-15';
+    dateInput.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+
+    (
+      document.querySelector(
+        '[data-testid="date-filter-panel-apply"]',
+      ) as HTMLButtonElement
+    ).click();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+
+    expect(router.url).toBe('/photos?dateOp=after&dateStart=2025-06-15');
+    expect(
+      rootEl.querySelector('[data-testid="date-filter-trigger"]')?.textContent,
+    ).toContain('2025-06-15');
   });
 
-  it('should render map of images when user changes view to map view', () => {
+  it('should render map of images without filter bar when albumId is set', () => {
     mockWebApiService.listMediaItems.and.returnValue(of(toSuccess(PAGE_1)));
     const fixture = TestBed.createComponent(ImagesViewComponent);
     fixture.componentRef.setInput('albumId', 'album1');
@@ -168,22 +206,25 @@ describe('ImagesViewComponent', () => {
     ).toBeNull();
   });
 
-  it('should overlay filter bar inside the map when on All Photos tab in map view', () => {
+  it('should overlay filter bar inside the map when on All Photos tab in map view', async () => {
     mockWebApiService.listMediaItems.and.returnValue(of(toSuccess(PAGE_1)));
-    const fixture = TestBed.createComponent(ImagesViewComponent);
-    fixture.detectChanges();
+    const harness = await RouterTestingHarness.create('/photos');
+    harness.detectChanges();
+    const rootEl = harness.routeNativeElement!;
 
-    fixture.nativeElement
-      .querySelector('app-content-images-view-dropdown')
-      .click();
-    fixture.detectChanges();
-    fixture.nativeElement
-      .querySelector('[data-testid="map-view-radio-button"]')
-      .click();
-    fixture.detectChanges();
+    (
+      rootEl.querySelector('app-content-images-view-dropdown') as HTMLElement
+    ).click();
+    harness.detectChanges();
+    (
+      rootEl.querySelector(
+        '[data-testid="map-view-radio-button"]',
+      ) as HTMLElement
+    ).click();
+    harness.detectChanges();
 
     expect(
-      fixture.nativeElement.querySelector(
+      rootEl.querySelector(
         'app-content-images-map [data-testid="map-top-left-overlay"] [data-testid="photos-filter-bar"]',
       ),
     ).toBeTruthy();

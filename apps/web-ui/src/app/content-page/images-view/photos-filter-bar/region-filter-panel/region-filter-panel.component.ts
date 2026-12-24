@@ -93,7 +93,7 @@ export class RegionFilterPanelComponent {
     });
   }
 
-  onClear(): void {
+  clear(): void {
     this.mode.set('coordinates');
     this.latitudeInput.set('');
     this.longitudeInput.set('');
@@ -102,11 +102,7 @@ export class RegionFilterPanelComponent {
     this.clearFilter.emit();
   }
 
-  onApply(): void {
-    if (!this.canApply()) {
-      return;
-    }
-
+  apply(): void {
     this.applyFilter.emit({
       mode: this.mode(),
       latitude: Number(this.latitudeInput().trim()),

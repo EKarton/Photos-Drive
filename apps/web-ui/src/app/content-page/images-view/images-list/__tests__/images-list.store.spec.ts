@@ -82,6 +82,7 @@ describe('ImagesListStore', () => {
 
     expect(store.isLoading()).toBeTrue();
     expect(store.hasLoaded()).toBeFalse();
+    expect(store.error()).toBeUndefined();
     expect(store.mediaItems()).toEqual([]);
   });
 
@@ -121,11 +122,13 @@ describe('ImagesListStore', () => {
     expect(store.mediaItems()).toEqual(dummyMediaItems);
     expect(store.isLoading()).toBeFalse();
     expect(store.hasLoaded()).toBeTrue();
+    expect(store.error()).toBeUndefined();
   });
 
-  it('should reset state on failed initial load', () => {
+  it('should set error state on failed initial load', () => {
+    const apiError = new Error('API error');
     mockWebApiService.listMediaItems.and.returnValue(
-      of(toFailure<ListMediaItemsResponse>(new Error('API error'))),
+      of(toFailure<ListMediaItemsResponse>(apiError)),
     );
 
     store.loadInitialPage({
@@ -139,6 +142,7 @@ describe('ImagesListStore', () => {
     expect(store.mediaItems()).toEqual([]);
     expect(store.isLoading()).toBeFalse();
     expect(store.hasLoaded()).toBeTrue();
+    expect(store.error()).toEqual(apiError);
   });
 
   it('should append media items on load more and preserve filter params', () => {
@@ -173,10 +177,16 @@ describe('ImagesListStore', () => {
       },
     });
 
+    mockWebApiService.listMediaItems.and.returnValue(
+      of(toPending<ListMediaItemsResponse>()),
+    );
+    store.loadMoreMediaItems();
+    expect(store.mediaItems()).toEqual(dummyMediaItems);
+
     mockWebApiService.listMediaItems.and.returnValue(of(toSuccess(secondPage)));
     store.loadMoreMediaItems();
 
-    expect(mockWebApiService.listMediaItems).toHaveBeenCalledTimes(2);
+    expect(mockWebApiService.listMediaItems).toHaveBeenCalledTimes(3);
     expect(mockWebApiService.listMediaItems).toHaveBeenCalledWith(dummyToken, {
       albumId: dummyAlbumId,
       includeSubAlbums: true,
@@ -194,6 +204,7 @@ describe('ImagesListStore', () => {
       ...dummyMediaItems,
       ...secondPage.mediaItems,
     ]);
+    expect(store.error()).toBeUndefined();
   });
 
   it('should handle errors when loading more media items fail', () => {
@@ -201,16 +212,18 @@ describe('ImagesListStore', () => {
       mediaItems: dummyMediaItems,
       nextPageToken: 'next123',
     };
+    const loadMoreError = new Error('API Error');
 
     mockWebApiService.listMediaItems.and.returnValue(of(toSuccess(firstPage)));
     store.loadInitialPage({ albumId: dummyAlbumId });
 
     mockWebApiService.listMediaItems.and.returnValue(
-      of(toFailure<ListMediaItemsResponse>(new Error('API Error'))),
+      of(toFailure<ListMediaItemsResponse>(loadMoreError)),
     );
     store.loadMoreMediaItems();
 
     expect(store.mediaItems()).toEqual([...dummyMediaItems]);
+    expect(store.error()).toEqual(loadMoreError);
   });
 
   it('should not load more if already at end of list', () => {
@@ -230,6 +243,19 @@ describe('ImagesListStore', () => {
     store.loadMoreMediaItems();
 
     expect(mockWebApiService.listMediaItems).toHaveBeenCalledTimes(1);
+    expect(mockWebApiService.listMediaItems).toHaveBeenCalledWith(dummyToken, {
+      albumId: dummyAlbumId,
+      includeSubAlbums: undefined,
+      earliestDateTaken: undefined,
+      latestDateTaken: undefined,
+      locationRange: undefined,
+      sortBy: {
+        field: ListMediaItemsSortByFields.DATE_TAKEN,
+        direction: ListMediaItemsSortDirection.ASCENDING,
+      },
+      pageSize: undefined,
+      pageToken: undefined,
+    });
     expect(store.mediaItems()).toEqual(dummyMediaItems);
   });
 });

@@ -20,7 +20,7 @@
     [valueLabel]="folderValueLabel()"
     [isOpen]="openPopover() === 'folder'"
     (isOpenChange)="setPopoverOpen('folder', $event)"
-    (cleared)="onClearFolder()"
+    (cleared)="clearFolder()"
   >
     <svg
       filter-icon
@@ -38,11 +38,13 @@
       />
     </svg>
 
-    <app-folder-filter-panel
-      [selectedFilter]="filters().folder"
-      (applyFilter)="onApplyFolder($event)"
-      (clearFilter)="onClearFolder()"
-    />
+    @if (openPopover() === 'folder') {
+      <app-folder-filter-panel
+        [selectedFilter]="filters().folder"
+        (applyFilter)="applyFolder($event)"
+        (clearFilter)="clearFolder()"
+      />
+    }
   </app-filter-popover>
 
   <!-- Date filter -->
@@ -56,7 +58,7 @@
     [valueLabel]="dateSummary().valueLabel"
     [isOpen]="openPopover() === 'date'"
     (isOpenChange)="setPopoverOpen('date', $event)"
-    (cleared)="onClearDate()"
+    (cleared)="clearDate()"
   >
     <svg
       filter-icon
@@ -74,11 +76,13 @@
       />
     </svg>
 
-    <app-date-filter-panel
-      [selectedFilter]="filters().date"
-      (applyFilter)="onApplyDate($event)"
-      (clearFilter)="onClearDate()"
-    />
+    @if (openPopover() === 'date') {
+      <app-date-filter-panel
+        [selectedFilter]="filters().date"
+        (applyFilter)="applyDate($event)"
+        (clearFilter)="clearDate()"
+      />
+    }
   </app-filter-popover>
 
   <!-- Region filter -->
@@ -92,7 +96,7 @@
     [valueLabel]="regionSummary().valueLabel"
     [isOpen]="openPopover() === 'region'"
     (isOpenChange)="setPopoverOpen('region', $event)"
-    (cleared)="onClearRegion()"
+    (cleared)="clearRegion()"
   >
     <svg
       filter-icon
@@ -115,11 +119,13 @@
       />
     </svg>
 
-    <app-region-filter-panel
-      [selectedFilter]="filters().region"
-      (applyFilter)="onApplyRegion($event)"
-      (clearFilter)="onClearRegion()"
-    />
+    @if (openPopover() === 'region') {
+      <app-region-filter-panel
+        [selectedFilter]="filters().region"
+        (applyFilter)="applyRegion($event)"
+        (clearFilter)="clearRegion()"
+      />
+    }
   </app-filter-popover>
 
   @if (anyFilterActive()) {
@@ -132,7 +138,7 @@
         'pointer-events-auto shrink-0 btn-xs sm:btn-sm bg-base-100/90 text-error border-error/40 shadow-md backdrop-blur-md hover:bg-error hover:text-error-content hover:border-error':
           overlay(),
       }"
-      (click)="onClearAll()"
+      (click)="clearAll()"
     >
       <svg
         xmlns="http://www.w3.org/2000/svg"

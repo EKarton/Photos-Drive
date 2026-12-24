@@ -74,7 +74,7 @@
         [attr.data-testid]="testIdPrefix() + '-filter-clear'"
         [attr.aria-label]="'Remove ' + label() + ' filter'"
         class="mr-1.5 inline-flex items-center justify-center rounded-full p-0.5 text-base-content/60 hover:bg-base-300 hover:text-base-content cursor-pointer"
-        (click)="onClearClick($event)"
+        (click)="clear($event)"
       >
         <svg
           xmlns="http://www.w3.org/2000/svg"

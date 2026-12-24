@@ -92,7 +92,7 @@
       type="button"
       data-testid="region-filter-panel-clear"
       class="btn btn-sm btn-ghost"
-      (click)="onClear()"
+      (click)="clear()"
     >
       Clear
     </button>
@@ -101,7 +101,7 @@
       data-testid="region-filter-panel-apply"
       class="btn btn-sm btn-primary"
       [disabled]="!canApply()"
-      (click)="onApply()"
+      (click)="apply()"
     >
       Apply
     </button>

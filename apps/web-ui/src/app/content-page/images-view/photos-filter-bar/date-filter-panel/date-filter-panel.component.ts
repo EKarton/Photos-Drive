@@ -12,11 +12,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
-import {
-  DateFilter,
-  DateFilterOperator,
-  isValidDateString,
-} from '../photos-filter.model';
+import { DateFilter, DateFilterOperator } from '../photos-filter.model';
 
 @Component({
   standalone: true,
@@ -45,23 +41,11 @@ export class DateFilterPanelComponent {
     const first = this.firstDate();
     const second = this.secondDate();
 
-    if (op === 'between') {
-      if (!first || !second) {
-        return null;
-      }
-      if (!isValidDateString(first) || !isValidDateString(second)) {
-        return 'Please enter valid dates.';
-      }
-      if (first > second) {
-        return 'Start date must be on or before end date.';
-      }
-      return null;
+    if (op === 'between' && first && second && first > second) {
+      return 'Start date must be on or before end date.';
     }
 
-    if (!first) {
-      return null;
-    }
-    return isValidDateString(first) ? null : 'Please enter a valid date.';
+    return null;
   });
 
   readonly canApply = computed<boolean>(() => {
@@ -97,37 +81,33 @@ export class DateFilterPanelComponent {
     });
   }
 
-  onOperatorChange(nextOp: DateFilterOperator): void {
+  changeOperator(nextOp: DateFilterOperator): void {
     this.operator.set(nextOp);
     if (nextOp !== 'between') {
       this.secondDate.set('');
     }
   }
 
-  onSingleCalendarChange(event: Event): void {
-    const value = (event.target as { value?: string }).value ?? '';
-    this.firstDate.set(value);
+  selectSingleCalendarDate(event: Event): void {
+    this.firstDate.set((event.target as HTMLInputElement).value);
   }
 
-  onRangeCalendarChange(event: Event): void {
-    const value = (event.target as { value?: string }).value ?? '';
-    const [start, end] = value.split('/');
+  selectRangeCalendarDate(event: Event): void {
+    const [start, end = ''] = (event.target as HTMLInputElement).value.split(
+      '/',
+    );
     this.firstDate.set(start);
-    this.secondDate.set(end ?? '');
+    this.secondDate.set(end);
   }
 
-  onClear(): void {
+  clear(): void {
     this.operator.set('after');
     this.firstDate.set('');
     this.secondDate.set('');
     this.clearFilter.emit();
   }
 
-  onApply(): void {
-    if (!this.canApply()) {
-      return;
-    }
-
+  apply(): void {
     const op = this.operator();
     if (op === 'after') {
       this.applyFilter.emit({ operator: 'after', startDate: this.firstDate() });

@@ -77,7 +77,7 @@ export class FilterPopoverComponent {
     this.isOpen.set(false);
   }
 
-  onClearClick(event: MouseEvent): void {
+  clear(event: MouseEvent): void {
     event.stopPropagation();
     this.isOpen.set(false);
     this.cleared.emit();

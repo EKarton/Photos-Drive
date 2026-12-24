@@ -21,7 +21,7 @@
             type="button"
             data-testid="retry-root-folder-button"
             class="btn btn-xs btn-outline btn-error"
-            (click)="onRetryRoot()"
+            (click)="retryRoot()"
           >
             Retry
           </button>
@@ -33,9 +33,9 @@
           [selectedAlbumId]="draftSelection()?.albumId"
           [expandedIds]="expandedIds()"
           [childrenByParentId]="childrenByParentId()"
-          (toggleExpand)="onToggleExpand($event)"
-          (selectFolder)="onSelectFolder($event)"
-          (retryLoad)="onRetryLoad($event)"
+          (toggleExpand)="toggleExpand($event)"
+          (selectFolder)="selectFolder($event)"
+          (retryLoad)="retryLoad($event)"
         />
       }
     }
@@ -52,7 +52,7 @@
       type="button"
       data-testid="folder-filter-panel-clear"
       class="btn btn-sm btn-ghost"
-      (click)="onClear()"
+      (click)="clear()"
     >
       Clear
     </button>
@@ -61,7 +61,7 @@
       data-testid="folder-filter-panel-apply"
       class="btn btn-sm btn-primary"
       [disabled]="!draftSelection()"
-      (click)="onApply()"
+      (click)="apply()"
     >
       Apply
     </button>

@@ -63,44 +63,40 @@ export class PhotosFilterBarComponent {
   });
 
   setPopoverOpen(key: ActiveFilterPopoverKey, isOpen: boolean): void {
-    if (isOpen) {
-      this.openPopover.set(key);
-    } else if (this.openPopover() === key) {
-      this.openPopover.set(null);
-    }
+    this.openPopover.set(isOpen ? key : null);
   }
 
-  onApplyFolder(folder: FolderFilter): void {
+  applyFolder(folder: FolderFilter): void {
     this.openPopover.set(null);
     this.filtersChange.emit({ ...this.filters(), folder });
   }
 
-  onClearFolder(): void {
+  clearFolder(): void {
     this.openPopover.set(null);
     this.filtersChange.emit({ ...this.filters(), folder: undefined });
   }
 
-  onApplyDate(date: DateFilter): void {
+  applyDate(date: DateFilter): void {
     this.openPopover.set(null);
     this.filtersChange.emit({ ...this.filters(), date });
   }
 
-  onClearDate(): void {
+  clearDate(): void {
     this.openPopover.set(null);
     this.filtersChange.emit({ ...this.filters(), date: undefined });
   }
 
-  onApplyRegion(region: RegionFilter): void {
+  applyRegion(region: RegionFilter): void {
     this.openPopover.set(null);
     this.filtersChange.emit({ ...this.filters(), region });
   }
 
-  onClearRegion(): void {
+  clearRegion(): void {
     this.openPopover.set(null);
     this.filtersChange.emit({ ...this.filters(), region: undefined });
   }
 
-  onClearAll(): void {
+  clearAll(): void {
     this.openPopover.set(null);
     this.filtersChange.emit({});
   }

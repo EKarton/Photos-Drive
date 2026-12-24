@@ -104,7 +104,7 @@ export class ImagesViewComponent implements OnInit {
     }
   }
 
-  onFiltersChange(nextFilters: PhotosFilterState): void {
+  updateFilters(nextFilters: PhotosFilterState): void {
     this.filters.set(nextFilters);
     void this.router.navigate([], {
       relativeTo: this.route,
@@ -114,7 +114,7 @@ export class ImagesViewComponent implements OnInit {
     });
   }
 
-  onClearFilters(): void {
-    this.onFiltersChange({});
+  clearFilters(): void {
+    this.updateFilters({});
   }
 }

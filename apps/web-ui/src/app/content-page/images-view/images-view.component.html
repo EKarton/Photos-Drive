@@ -13,7 +13,7 @@
   @if (isAllPhotosTab()) {
     <app-photos-filter-bar
       [filters]="filters()"
-      (filtersChange)="onFiltersChange($event)"
+      (filtersChange)="updateFilters($event)"
     />
   }
 
@@ -26,7 +26,7 @@
       [locationRange]="effectiveApiFilters().locationRange"
       [hasActiveFilters]="anyFilterActive()"
       [sortBy]="imagesSortBy()"
-      (clearFilters)="onClearFilters()"
+      (clearFilters)="clearFilters()"
     />
   </div>
 } @else {
@@ -43,7 +43,7 @@
         map-filters
         [overlay]="true"
         [filters]="filters()"
-        (filtersChange)="onFiltersChange($event)"
+        (filtersChange)="updateFilters($event)"
       />
     }
   </app-content-images-map>

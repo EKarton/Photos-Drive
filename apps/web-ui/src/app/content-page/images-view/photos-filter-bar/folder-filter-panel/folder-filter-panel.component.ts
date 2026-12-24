@@ -52,19 +52,19 @@ export class FolderFilterPanelComponent implements OnInit {
     this.folderTreeStore.loadRootAlbum();
   }
 
-  onToggleExpand(albumId: string): void {
+  toggleExpand(albumId: string): void {
     this.folderTreeStore.toggleExpand(albumId);
   }
 
-  onRetryLoad(albumId: string): void {
+  retryLoad(albumId: string): void {
     this.folderTreeStore.loadChildren(albumId);
   }
 
-  onRetryRoot(): void {
+  retryRoot(): void {
     this.folderTreeStore.loadRootAlbum();
   }
 
-  onSelectFolder(event: FolderSelectionEvent): void {
+  selectFolder(event: FolderSelectionEvent): void {
     this.draftSelection.set({
       albumId: event.album.id,
       albumName: event.album.albumName || 'All Photos',
@@ -72,15 +72,12 @@ export class FolderFilterPanelComponent implements OnInit {
     });
   }
 
-  onClear(): void {
+  clear(): void {
     this.draftSelection.set(undefined);
     this.clearFilter.emit();
   }
 
-  onApply(): void {
-    const selection = this.draftSelection();
-    if (selection) {
-      this.applyFilter.emit(selection);
-    }
+  apply(): void {
+    this.applyFilter.emit(this.draftSelection()!);
   }
 }
