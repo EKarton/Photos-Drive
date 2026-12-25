@@ -5,15 +5,22 @@
     "ng": "ng",
     "dev": "ng serve",
     "build": "NODE_ENV=prod ng build",
+    "build:e2e": "NG_APP_ENV=test NODE_ENV=prod ng build",
     "serve": "serve -s dist/photos-drive-web-ui/browser -l 4200",
     "watch": "ng build --watch --configuration development",
     "test": "NG_APP_ENV=test ng test --watch=false --no-progress --browsers=ChromeHeadless --code-coverage",
     "test:in": "NG_APP_ENV=test ng test --watch=false --no-progress --browsers=ChromeHeadless --code-coverage --include",
+    "test:visual": "npm run build:e2e && docker compose -f e2e/docker-compose.yml run --rm playwright",
+    "test:visual:update": "npm run build:e2e && docker compose -f e2e/docker-compose.yml run --rm playwright npx playwright test --update-snapshots",
+    "test:visual:local": "npx playwright test",
+    "test:visual:report": "npx playwright show-report e2e/playwright-report",
     "lint": "ng lint && npx stylelint 'src/**/*.scss' && prettier --check \"src/**/*.{ts,html,scss}\"",
     "lint:fix": "ng lint --fix && npx stylelint 'src/**/*.scss' --fix && prettier --write \"src/**/*.{ts,html,scss}\""
   },
   "private": true,
-  "browserslist": ["> 1%"],
+  "browserslist": [
+    "> 1%"
+  ],
   "dependencies": {
     "@angular/animations": "^19.2.0",
     "@angular/cdk": "^19.2.0",
@@ -62,6 +69,7 @@
     "@angular/compiler-cli": "^19.2.0",
     "@ngrx/eslint-plugin": "^19.0.0",
     "@ngx-env/builder": "^19.0.4",
+    "@playwright/test": "1.66.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/dom": "^10.0.0",
     "@types/jasmine": "~5.1.0",
