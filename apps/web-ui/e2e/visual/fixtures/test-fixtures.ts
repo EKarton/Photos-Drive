@@ -1,12 +1,29 @@
 import { expect, Page, test as base } from '@playwright/test';
+import * as fs from 'fs';
 import * as path from 'path';
 
 const STABILIZE_CSS_PATH = path.join(__dirname, 'stabilize.css');
+const STABILIZE_CSS = fs.readFileSync(STABILIZE_CSS_PATH, 'utf-8');
 const FIXED_TIMESTAMP_ISO = '2026-01-15T12:00:00.000Z';
 
 export const test = base.extend({
   page: async ({ page }, use) => {
     await page.clock.setFixedTime(new Date(FIXED_TIMESTAMP_ISO));
+
+    // Inject stabilization CSS as early as possible so transitions (e.g. ngx-masonry) never animate.
+    await page.addInitScript((css) => {
+      const inject = () => {
+        if (document.getElementById('e2e-stabilize-css')) return;
+        const style = document.createElement('style');
+        style.id = 'e2e-stabilize-css';
+        style.textContent = css;
+        (document.head || document.documentElement).appendChild(style);
+      };
+      if (document.documentElement) {
+        inject();
+      }
+      document.addEventListener('DOMContentLoaded', inject, { once: true });
+    }, STABILIZE_CSS);
 
     // Prevent OpenClipEmbedderService from downloading large HuggingFace models during UI tests.
     await page.route('**/*huggingface.co/**', (route) => route.abort());

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="750" height="950" viewBox="0 0 750 950">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#9a3412" />
+      <stop offset="100%" stop-color="#fdba74" />
+    </linearGradient>
+  </defs>
+  <rect width="750" height="950" fill="url(#sky)" />
+  <circle cx="540" cy="266" r="83" fill="#fef3c7" />
+  <polygon points="0,950 225,428 488,684 750,456 750,950" fill="#c2410c" />
+  <polygon points="0,950 135,646 390,532 638,713 750,589 750,950" fill="#7c2d12" />
+  <rect x="24" y="886" width="260" height="40" rx="8" fill="rgba(15, 23, 42, 0.55)" />
+  <text x="40" y="912" fill="#ffffff" font-family="sans-serif" font-size="22" font-weight="600">Desert Dunes</text>
+</svg>
