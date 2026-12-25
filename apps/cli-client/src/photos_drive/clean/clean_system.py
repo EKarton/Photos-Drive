@@ -1,5 +1,6 @@
-from concurrent.futures import ThreadPoolExecutor, as_completed, wait
-from dataclasses import dataclass
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass, field
 import logging
 from typing import Dict, Optional
 
@@ -15,6 +16,7 @@ from photos_drive.shared.core.databases.mongodb import (
 from photos_drive.shared.core.databases.transactions import (
     TransactionsContext,
 )
+from photos_drive.shared.core.media_items.media_item import MediaItem
 from photos_drive.shared.core.media_items.media_item_id import MediaItemId
 from photos_drive.shared.core.media_items.repository.base import (
     FindMediaItemRequest,
@@ -25,6 +27,11 @@ from photos_drive.shared.core.storage.gphotos.client import GPhotosClientV2
 from photos_drive.shared.core.storage.gphotos.clients_repository import (
     GPhotosClientsRepository,
 )
+from photos_drive.shared.features.llm.vector_stores.base_vector_store import (
+    BaseVectorStore,
+    MediaItemEmbeddingId,
+)
+from photos_drive.shared.features.maps.repository.base import MapCellsRepository
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +61,8 @@ class ItemsToDelete:
     album_ids_to_delete: set[AlbumId]
     media_item_ids_to_delete: set[MediaItemId]
     gphotos_media_item_ids_to_delete: set[GPhotosMediaItemKey]
+    map_cell_media_item_ids_to_delete: set[MediaItemId] = field(default_factory=set)
+    embedding_ids_to_delete: set[MediaItemEmbeddingId] = field(default_factory=set)
 
 
 @dataclass(frozen=True)
@@ -65,12 +74,17 @@ class CleanupResults:
         num_media_items_deleted (int): The number of media items deleted.
         num_albums_deleted (int): The number of albums deleted.
         num_gmedia_items_moved_to_trash (int): The number of Google media items moved
-            to trash
+            to trash.
+        num_map_cell_media_items_deleted (int): The number of media items whose map
+            cells were deleted.
+        num_embeddings_deleted (int): The number of vector embeddings deleted.
     """
 
     num_media_items_deleted: int
     num_albums_deleted: int
     num_gmedia_items_moved_to_trash: int
+    num_map_cell_media_items_deleted: int = 0
+    num_embeddings_deleted: int = 0
 
 
 class SystemCleaner:
@@ -79,12 +93,16 @@ class SystemCleaner:
         config: Config,
         albums_repo: AlbumsRepository,
         media_items_repo: MediaItemsRepository,
+        map_cells_repo: MapCellsRepository,
+        vector_store: BaseVectorStore,
         gphotos_clients_repo: GPhotosClientsRepository,
         mongodb_clients_repo: MongoDBClientsRepository,
     ):
         self.__config = config
         self.__albums_repo = albums_repo
         self.__media_items_repo = media_items_repo
+        self.__map_cells_repo = map_cells_repo
+        self.__vector_store = vector_store
         self.__gphotos_clients_repo = gphotos_clients_repo
         self.__mongodb_clients_repo = mongodb_clients_repo
 
@@ -97,38 +115,71 @@ class SystemCleaner:
         all_media_item_ids = self.__find_all_media_items()
         logger.info(f'Found {len(all_media_item_ids)} media items')
 
-        # Step 3: Find all gphoto media items
-        all_gphoto_media_item_ids = self.__find_all_gmedia_items()
-        logger.info(f'Found {len(all_gphoto_media_item_ids)} gmedia items')
-
-        # Step 4: Find all the content that we want to keep
-        album_ids_to_keep, media_item_ids_to_keep, gmedia_item_ids_to_keep = (
-            self.__find_content_to_keep(all_media_item_ids, all_gphoto_media_item_ids)
+        # Step 3: Find all gphoto media items and items already in the trash album
+        all_gphoto_media_item_ids, trashed_gphoto_media_item_ids = (
+            self.__find_all_gmedia_items()
         )
+        logger.info(
+            f'Found {len(all_gphoto_media_item_ids)} gmedia items '
+            + f'({len(trashed_gphoto_media_item_ids)} already in trash)'
+        )
+
+        # Step 4: Find all map cell media item IDs and vector store embeddings
+        all_map_cell_media_item_ids = self.__map_cells_repo.get_all_media_item_ids()
+        logger.info(
+            f'Found map cells for {len(all_map_cell_media_item_ids)} media items'
+        )
+
+        all_embedding_id_to_media_item_id = (
+            self.__vector_store.get_all_embedding_media_item_ids()
+        )
+        logger.info(f'Found {len(all_embedding_id_to_media_item_id)} vector embeddings')
+
+        # Step 5: Find all the content that we want to keep
+        album_ids_to_keep, media_items_to_keep, gmedia_item_ids_to_keep = (
+            self.__find_content_to_keep(all_gphoto_media_item_ids)
+        )
+        media_item_ids_to_keep = set(media_items_to_keep.keys())
+        geolocated_media_item_ids_to_keep = {
+            media_item_id
+            for media_item_id, media_item in media_items_to_keep.items()
+            if media_item.location is not None
+        }
         logger.info(
             f'Keeping {len(album_ids_to_keep)} albums, '
             + f'{len(media_item_ids_to_keep)} media items, and '
             + f'{len(gmedia_item_ids_to_keep)} gmedia items'
         )
 
-        # Step 5: Delete all unlinked albums
+        # Step 6: Compute all items to delete
         album_ids_to_delete = all_album_ids - album_ids_to_keep
         media_item_ids_to_delete = all_media_item_ids - media_item_ids_to_keep
         gphoto_media_item_ids_to_delete = (
-            all_gphoto_media_item_ids - gmedia_item_ids_to_keep
+            all_gphoto_media_item_ids
+            - gmedia_item_ids_to_keep
+            - trashed_gphoto_media_item_ids
+        )
+        map_cell_media_item_ids_to_delete = (
+            all_map_cell_media_item_ids - geolocated_media_item_ids_to_keep
+        )
+        embedding_ids_to_delete = self.__find_embedding_ids_to_delete(
+            all_embedding_id_to_media_item_id,
+            media_items_to_keep,
         )
 
         return ItemsToDelete(
-            album_ids_to_delete,
-            media_item_ids_to_delete,
-            gphoto_media_item_ids_to_delete,
+            album_ids_to_delete=album_ids_to_delete,
+            media_item_ids_to_delete=media_item_ids_to_delete,
+            gphotos_media_item_ids_to_delete=gphoto_media_item_ids_to_delete,
+            map_cell_media_item_ids_to_delete=map_cell_media_item_ids_to_delete,
+            embedding_ids_to_delete=embedding_ids_to_delete,
         )
 
-    def delete_items(self, items_to_delete: ItemsToDelete):
+    def delete_items(self, items_to_delete: ItemsToDelete) -> CleanupResults:
         logger.info(f'Deleting {len(items_to_delete.album_ids_to_delete)} albums.')
         self.__albums_repo.delete_many_albums(list(items_to_delete.album_ids_to_delete))
 
-        # Step 6: Delete all unlinked media items
+        # Delete all unlinked media items
         logger.info(
             f'Deleting {len(items_to_delete.media_item_ids_to_delete)} media items.'
         )
@@ -136,7 +187,25 @@ class SystemCleaner:
             list(items_to_delete.media_item_ids_to_delete)
         )
 
-        # Step 7: Delete all unlinked gphoto media items
+        # Delete all orphaned / stale map cells
+        logger.info(
+            'Deleting map cells for '
+            + f'{len(items_to_delete.map_cell_media_item_ids_to_delete)} media items.'
+        )
+        self.__map_cells_repo.remove_many_media_items(
+            list(items_to_delete.map_cell_media_item_ids_to_delete)
+        )
+
+        # Delete all orphaned / duplicate vector embeddings
+        logger.info(
+            f'Deleting {len(items_to_delete.embedding_ids_to_delete)} '
+            + 'vector embeddings.'
+        )
+        self.__vector_store.delete_media_item_embeddings_by_ids(
+            list(items_to_delete.embedding_ids_to_delete)
+        )
+
+        # Move all unlinked gphoto media items to trash
         logger.info(
             f'Trashing {len(items_to_delete.gphotos_media_item_ids_to_delete)} photos'
         )
@@ -144,7 +213,7 @@ class SystemCleaner:
             list(items_to_delete.gphotos_media_item_ids_to_delete)
         )
 
-        # Step 8: Prune all the leaf albums in the tree
+        # Prune any remaining empty leaf albums in the tree
         num_albums_pruned = self.__prune_albums()
 
         return CleanupResults(
@@ -154,6 +223,10 @@ class SystemCleaner:
             num_gmedia_items_moved_to_trash=len(
                 items_to_delete.gphotos_media_item_ids_to_delete
             ),
+            num_map_cell_media_items_deleted=len(
+                items_to_delete.map_cell_media_item_ids_to_delete
+            ),
+            num_embeddings_deleted=len(items_to_delete.embedding_ids_to_delete),
         )
 
     def __find_all_albums(self) -> set[AlbumId]:
@@ -172,58 +245,104 @@ class SystemCleaner:
         logger.info("Finished finding all media items")
         return set(media_item_ids)
 
-    def __find_all_gmedia_items(self) -> set[GPhotosMediaItemKey]:
+    def __find_all_gmedia_items(
+        self,
+    ) -> tuple[set[GPhotosMediaItemKey], set[GPhotosMediaItemKey]]:
         logger.info("Finding all gmedia items")
 
-        def fetch_media_items(client_id, client):
-            """Fetch media items for a given client."""
+        def fetch_media_items(
+            client_id: ObjectId, client: GPhotosClientV2
+        ) -> tuple[list[GPhotosMediaItemKey], list[GPhotosMediaItemKey]]:
+            """Fetch all media items and already-trashed items for a given client."""
             raw_gmedia_items = client.media_items().get_all_media_items()
-            return [
+            all_items = [
                 GPhotosMediaItemKey(client_id, raw_gmedia_item.id)
                 for raw_gmedia_item in raw_gmedia_items
             ]
 
+            trashed_items: list[GPhotosMediaItemKey] = []
+            for album in client.albums().list_albums():
+                if album.title == TRASH_ALBUM_TITLE:
+                    for item in client.media_items().search_for_media_items(
+                        album_id=album.id
+                    ):
+                        trashed_items.append(GPhotosMediaItemKey(client_id, item.id))
+
+            return all_items, trashed_items
+
         clients = list(self.__gphotos_clients_repo.get_all_clients())
 
         # Use ThreadPoolExecutor to parallelize media item fetching
-        gmedia_item_ids = []
+        gmedia_item_ids: list[GPhotosMediaItemKey] = []
+        trashed_gmedia_item_ids: list[GPhotosMediaItemKey] = []
         with ThreadPoolExecutor() as executor:
             futures = [
                 executor.submit(fetch_media_items, client_id, client)
                 for client_id, client in clients
             ]
 
-            # Collect results in a thread-safe manner
-            results = [future.result() for future in as_completed(futures)]
-
-            # Flatten the results (safe since `results` is local)
-            gmedia_item_ids = [item for sublist in results for item in sublist]
+            for future in as_completed(futures):
+                client_all_items, client_trashed_items = future.result()
+                gmedia_item_ids.extend(client_all_items)
+                trashed_gmedia_item_ids.extend(client_trashed_items)
 
         logger.info("Finished finding all gmedia items")
 
-        return set(gmedia_item_ids)
+        return set(gmedia_item_ids), set(trashed_gmedia_item_ids)
+
+    def __find_embedding_ids_to_delete(
+        self,
+        all_embedding_id_to_media_item_id: dict[MediaItemEmbeddingId, MediaItemId],
+        media_items_to_keep: dict[MediaItemId, MediaItem],
+    ) -> set[MediaItemEmbeddingId]:
+        embedding_ids_by_media_item_id: dict[
+            MediaItemId, list[MediaItemEmbeddingId]
+        ] = defaultdict(list)
+        for embedding_id, media_item_id in all_embedding_id_to_media_item_id.items():
+            embedding_ids_by_media_item_id[media_item_id].append(embedding_id)
+
+        embedding_ids_to_delete: set[MediaItemEmbeddingId] = set()
+        for media_item_id, embedding_ids in embedding_ids_by_media_item_id.items():
+            if media_item_id not in media_items_to_keep:
+                embedding_ids_to_delete.update(embedding_ids)
+            elif len(embedding_ids) > 1:
+                preferred_embedding_id = media_items_to_keep[media_item_id].embedding_id
+                if preferred_embedding_id in embedding_ids:
+                    embedding_id_to_keep = preferred_embedding_id
+                else:
+                    embedding_id_to_keep = min(
+                        embedding_ids,
+                        key=lambda eid: (str(eid.vector_store_id), str(eid.object_id)),
+                    )
+                for embedding_id in embedding_ids:
+                    if embedding_id != embedding_id_to_keep:
+                        embedding_ids_to_delete.add(embedding_id)
+
+        return embedding_ids_to_delete
 
     def __find_content_to_keep(
         self,
-        all_media_item_ids: set[MediaItemId],
         all_gphoto_media_item_ids: set[GPhotosMediaItemKey],
-    ) -> tuple[set[AlbumId], set[MediaItemId], set[GPhotosMediaItemKey]]:
+    ) -> tuple[set[AlbumId], dict[MediaItemId, MediaItem], set[GPhotosMediaItemKey]]:
         logger.info(
             "Finding all album ids, media item ids, and gphoto media item ids to keep"
         )
 
-        all_album_ids_to_keep: list[AlbumId] = []
-        all_media_ids_to_keep: list[MediaItemId] = []
+        root_album_id = self.__config.get_root_album_id()
+        visited_album_ids: set[AlbumId] = {root_album_id}
+        tree_children: dict[AlbumId, list[AlbumId]] = defaultdict(list)
+        album_to_kept_media_count: dict[AlbumId, int] = {}
+        all_media_items_to_keep: dict[MediaItemId, MediaItem] = {}
         all_gmedia_ids_to_keep: list[GPhotosMediaItemKey] = []
 
         def process_album(
             album_id: AlbumId,
-        ) -> tuple[list[MediaItemId], list[GPhotosMediaItemKey], list[AlbumId]]:
+        ) -> tuple[list[MediaItem], list[GPhotosMediaItemKey], list[AlbumId]]:
             album = self.__albums_repo.get_album_by_id(album_id)
             logger.debug(f'Processing {album.id}')
 
             # Process media items
-            media_ids_to_keep: list[MediaItemId] = []
+            media_items_to_keep: list[MediaItem] = []
             gmedia_ids_to_keep: list[GPhotosMediaItemKey] = []
 
             for media_item in self.__media_items_repo.find_media_items(
@@ -236,28 +355,28 @@ class SystemCleaner:
 
                 if gphotos_media_item_id not in all_gphoto_media_item_ids:
                     logger.debug(
-                        f'Removing gemdia item {gphotos_media_item_id} from {album.id}'
+                        f'Removing gmedia item {gphotos_media_item_id} from {album.id}'
                     )
                     continue
 
-                media_ids_to_keep.append(media_item.id)
+                media_items_to_keep.append(media_item)
                 gmedia_ids_to_keep.append(gphotos_media_item_id)
 
             # Process child albums
-            child_album_ids_to_keep = [
+            child_album_ids = [
                 child_album.id
                 for child_album in self.__albums_repo.find_child_albums(album.id)
             ]
 
             # Return data for merging and the next BFS frontier.
             return (
-                media_ids_to_keep,
+                media_items_to_keep,
                 gmedia_ids_to_keep,
-                child_album_ids_to_keep,
+                child_album_ids,
             )
 
         with ThreadPoolExecutor() as executor:
-            cur_level = [self.__config.get_root_album_id()]
+            cur_level = [root_album_id]
             while len(cur_level) > 0:
                 # Submit all albums at the current level.
                 futures = {
@@ -265,25 +384,58 @@ class SystemCleaner:
                     for album_id in cur_level
                 }
 
-                new_level = []
+                new_level: list[AlbumId] = []
                 for future in as_completed(futures):
-                    local_media_ids, local_gmedia_ids, child_album_ids = future.result()
+                    local_media_items, local_gmedia_ids, child_album_ids = (
+                        future.result()
+                    )
                     album_id = futures[future]
 
-                    all_album_ids_to_keep.append(album_id)
-                    all_media_ids_to_keep += local_media_ids
+                    album_to_kept_media_count[album_id] = len(local_media_items)
+                    for media_item in local_media_items:
+                        all_media_items_to_keep[media_item.id] = media_item
                     all_gmedia_ids_to_keep += local_gmedia_ids
-                    new_level += child_album_ids
+
+                    for child_album_id in child_album_ids:
+                        if child_album_id not in visited_album_ids:
+                            visited_album_ids.add(child_album_id)
+                            tree_children[album_id].append(child_album_id)
+                            new_level.append(child_album_id)
 
                 cur_level = new_level
+
+        # Determine which reachable albums contain at least one kept media item
+        # (directly or in a descendant album); empty non-root albums will be deleted.
+        order: list[AlbumId] = []
+        stack: list[AlbumId] = [root_album_id]
+        while stack:
+            node = stack.pop()
+            order.append(node)
+            for child in tree_children.get(node, []):
+                stack.append(child)
+
+        has_kept_media: dict[AlbumId, bool] = {}
+        for album_id in reversed(order):
+            has_own_media = album_to_kept_media_count.get(album_id, 0) > 0
+            has_child_media = any(
+                has_kept_media.get(child_id, False)
+                for child_id in tree_children.get(album_id, [])
+            )
+            has_kept_media[album_id] = has_own_media or has_child_media
+
+        album_ids_to_keep = {
+            album_id
+            for album_id in visited_album_ids
+            if album_id == root_album_id or has_kept_media.get(album_id, False)
+        }
 
         logger.info(
             "Finished finding all album ids, media item ids, and gphoto media item ids "
             + "to keep"
         )
         return (
-            set(all_album_ids_to_keep),
-            set(all_media_ids_to_keep),
+            album_ids_to_keep,
+            all_media_items_to_keep,
             set(all_gmedia_ids_to_keep),
         )
 
@@ -317,7 +469,8 @@ class SystemCleaner:
                 )
                 for client_id in client_id_to_gmedia_item_ids
             ]
-            wait(futures)
+            for future in as_completed(futures):
+                future.result()
 
         logger.info("Finished moving deleted GPhoto media items to trash album")
 
@@ -364,6 +517,7 @@ class SystemCleaner:
         logger.info("Pruning albums")
         empty_leaf_album_ids = []
         root_album_id = self.__config.get_root_album_id()
+        visited_album_ids: set[AlbumId] = {root_album_id}
 
         with ThreadPoolExecutor() as executor:
             current_level = [root_album_id]
@@ -375,7 +529,10 @@ class SystemCleaner:
                 next_level = []
                 for future in as_completed(futures):
                     children, prune_id = future.result()
-                    next_level += children
+                    for child_id in children:
+                        if child_id not in visited_album_ids:
+                            visited_album_ids.add(child_id)
+                            next_level.append(child_id)
 
                     if prune_id is not None:
                         empty_leaf_album_ids.append(prune_id)
