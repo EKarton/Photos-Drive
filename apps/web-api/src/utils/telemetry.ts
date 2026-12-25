@@ -4,24 +4,25 @@ import { MongoDBInstrumentation } from '@opentelemetry/instrumentation-mongodb';
 import { PinoInstrumentation } from '@opentelemetry/instrumentation-pino';
 import { RuntimeNodeInstrumentation } from '@opentelemetry/instrumentation-runtime-node';
 import { NodeSDK } from '@opentelemetry/sdk-node';
+import { AppConfig } from '../app_config';
 
 let sdk: NodeSDK | undefined;
 
 /**
- * Initializes OpenTelemetry using standard `OTEL_*` environment variables
- * (e.g. `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`,
- * `OTEL_SERVICE_NAME`) when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
+ * Initializes OpenTelemetry using the given {@link AppConfig} (along with
+ * standard `OTEL_*` environment variables such as `OTEL_EXPORTER_OTLP_HEADERS`)
+ * when `appConfig.otelExporterEndpoint` is set.
  *
  * Must be called before Express, MongoDB, or Pino are imported so module
  * instrumentations can hook them.
  */
-export function initTelemetry(): NodeSDK | undefined {
-  if (!process.env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim()) {
+export function initTelemetry(appConfig: AppConfig): NodeSDK | undefined {
+  if (!appConfig.otelExporterEndpoint.trim()) {
     return undefined;
   }
 
   sdk = new NodeSDK({
-    serviceName: process.env.OTEL_SERVICE_NAME || 'photos-drive-web-api',
+    serviceName: appConfig.otelServiceName,
     logRecordProcessors: [],
     instrumentations: [
       new HttpInstrumentation(),
