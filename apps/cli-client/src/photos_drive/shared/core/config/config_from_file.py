@@ -135,17 +135,6 @@ class ConfigFromFile(Config):
                     ),
                     token_uri=self._config.get(section_id, "read_write_token_uri"),
                 ),
-                read_only_credentials=Credentials(
-                    token=self._config.get(section_id, "read_only_token"),
-                    refresh_token=self._config.get(
-                        section_id, "read_only_refresh_token"
-                    ),
-                    client_id=self._config.get(section_id, "read_only_client_id"),
-                    client_secret=self._config.get(
-                        section_id, "read_only_client_secret"
-                    ),
-                    token_uri=self._config.get(section_id, "read_only_token_uri"),
-                ),
             )
             configs.append(config)
 
@@ -160,14 +149,12 @@ class ConfigFromFile(Config):
         self._config.set(id_str, "type", GPHOTOS_CONFIG_TYPE)
         self._config.set(id_str, "name", str(request.name))
         self.__set_read_write_credentials(id_str, request.read_write_credentials)
-        self.__set_read_only_credentials(id_str, request.read_only_credentials)
         self.flush()
 
         return GPhotosConfig(
             id=id,
             name=request.name,
             read_write_credentials=request.read_write_credentials,
-            read_only_credentials=request.read_only_credentials,
         )
 
     @override
@@ -187,9 +174,6 @@ class ConfigFromFile(Config):
                 id_str, request.new_read_write_credentials
             )
 
-        if request.new_read_only_credentials:
-            self.__set_read_only_credentials(id_str, request.new_read_only_credentials)
-
         self.flush()
 
     def __set_read_write_credentials(self, id_str: str, creds: Credentials):
@@ -198,13 +182,6 @@ class ConfigFromFile(Config):
         self._config.set(id_str, "read_write_client_id", str(creds.client_id))
         self._config.set(id_str, "read_write_client_secret", str(creds.client_secret))
         self._config.set(id_str, "read_write_token_uri", str(creds.token_uri))
-
-    def __set_read_only_credentials(self, id_str: str, creds: Credentials):
-        self._config.set(id_str, "read_only_token", str(creds.token))
-        self._config.set(id_str, "read_only_refresh_token", str(creds.refresh_token))
-        self._config.set(id_str, "read_only_client_id", str(creds.client_id))
-        self._config.set(id_str, "read_only_client_secret", str(creds.client_secret))
-        self._config.set(id_str, "read_only_token_uri", str(creds.token_uri))
 
     @override
     def get_root_album_id(self) -> AlbumId:

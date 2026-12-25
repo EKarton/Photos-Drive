@@ -15,6 +15,22 @@ describe('Theme Reducer', () => {
     expect(nextResult.isDarkMode).toBe(false);
   });
 
+  it('should set isDarkMode to true when initializeTheme action is dispatched with true', () => {
+    const action = themeActions.initializeTheme({ isDark: true });
+
+    const result = themeReducer(initialState, action);
+
+    expect(result.isDarkMode).toBe(true);
+  });
+
+  it('should set isDarkMode to false when initializeTheme action is dispatched with false', () => {
+    const action = themeActions.initializeTheme({ isDark: false });
+
+    const result = themeReducer({ isDarkMode: true }, action);
+
+    expect(result.isDarkMode).toBe(false);
+  });
+
   it('should set isDarkMode to true when setTheme action is dispatched with true', () => {
     const action = themeActions.setTheme({ isDark: true });
 

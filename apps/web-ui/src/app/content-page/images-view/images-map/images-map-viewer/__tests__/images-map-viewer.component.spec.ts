@@ -527,4 +527,66 @@ describe('ImagesMapViewerComponent', () => {
       mockMapboxFactory.getMapInstances()[0].setLayoutProperty,
     ).toHaveBeenCalledWith('tile-grid-outline', 'visibility', 'visible');
   }));
+
+  it('should draw, update, and hide region circle when locationRange changes', fakeAsync(() => {
+    const fixture = TestBed.createComponent(ImagesMapViewerComponent);
+    fixture.componentRef.setInput('heatmap', HEATMAP);
+    fixture.detectChanges();
+    tick();
+
+    const mapInstance = mockMapboxFactory.getMapInstances()[0];
+    mapInstance.setBounds(-70, 90, -80, 70);
+    mapInstance.triggerOnEvent('load');
+    fixture.detectChanges();
+    tick();
+
+    // Set locationRange -> creates source/layers and eases camera
+    fixture.componentRef.setInput('locationRange', {
+      latitude: 37.7749,
+      longitude: -122.4194,
+      range: 5000,
+    });
+    fixture.detectChanges();
+    tick();
+
+    expect(mapInstance.addSource).toHaveBeenCalledWith(
+      'region-filter',
+      jasmine.any(Object),
+    );
+    expect(mapInstance.setLayoutProperty).toHaveBeenCalledWith(
+      'region-filter-fill',
+      'visibility',
+      'visible',
+    );
+    expect(mapInstance.easeTo).toHaveBeenCalledWith(
+      jasmine.objectContaining({
+        center: [-122.4194, 37.7749],
+      }),
+    );
+
+    // Update locationRange -> updates existing source data
+    fixture.componentRef.setInput('locationRange', {
+      latitude: 35.6895,
+      longitude: 139.6917,
+      range: 10000,
+    });
+    fixture.detectChanges();
+    tick();
+    expect(mapInstance.getSource).toHaveBeenCalledWith('region-filter');
+
+    // Clear locationRange -> hides layers
+    fixture.componentRef.setInput('locationRange', undefined);
+    fixture.detectChanges();
+    tick();
+    expect(mapInstance.setLayoutProperty).toHaveBeenCalledWith(
+      'region-filter-fill',
+      'visibility',
+      'none',
+    );
+    expect(mapInstance.setLayoutProperty).toHaveBeenCalledWith(
+      'region-filter-outline',
+      'visibility',
+      'none',
+    );
+  }));
 });

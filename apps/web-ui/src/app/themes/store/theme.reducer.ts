@@ -15,6 +15,7 @@ export const themeReducer = createReducer(
   ),
 
   on(
+    themeActions.initializeTheme,
     themeActions.setTheme,
     (state, { isDark }): ThemeState => ({
       ...state,

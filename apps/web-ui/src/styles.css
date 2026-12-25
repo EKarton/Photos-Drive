@@ -1,0 +1,10 @@
+@import '@angular/cdk/overlay-prebuilt.css';
+@import 'mapbox-gl/dist/mapbox-gl.css';
+@import 'tailwindcss';
+@plugin 'daisyui' {
+  themes:
+    light --default,
+    dark --prefersdark,
+    cupcake;
+}
+@custom-variant dark (&:where(.dark, .dark *));
