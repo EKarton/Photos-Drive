@@ -54,7 +54,6 @@ const appConfigSchema = z
     GOOGLE_CALLBACK_URI: z.string().min(1),
     ACCESS_TOKEN_JWT_PUBLIC_KEY: z.string().min(1),
     ACCESS_TOKEN_JWT_PRIVATE_KEY: z.string().min(1),
-    // Fail closed: require an explicit allowed subject (use '*' only intentionally).
     ACCESS_TOKEN_ALLOWED_SUBJECT: z.string().min(1),
     PORT: z.coerce.number().default(3000),
     TRUST_PROXY_HOPS: z.coerce.number().default(1),

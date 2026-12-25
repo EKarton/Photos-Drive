@@ -12,7 +12,7 @@ import {
 import logger from '../../../utils/logger';
 import { rateLimitKey } from '../../../utils/rateLimitKey';
 
-const getGPhotosMediaItemParamsSchema = z.object({
+const GPhotosMediaItemParamsSchema = z.object({
   gMediaItemId: z.string().regex(/^[\w-]+:[\w-]+$/)
 });
 
@@ -29,7 +29,7 @@ export default async function (gPhotoClientRepo: GPhotosClientsRepository) {
       keyGenerator: rateLimitKey
     }),
     wrap(async (req, res) => {
-      const params = getGPhotosMediaItemParamsSchema.safeParse(req.params);
+      const params = GPhotosMediaItemParamsSchema.safeParse(req.params);
       if (!params.success) {
         return res.status(400).json({ error: 'Invalid media item ID format' });
       }
@@ -62,7 +62,7 @@ export default async function (gPhotoClientRepo: GPhotosClientsRepository) {
         } else {
           logger.error({ err }, 'Unexpected error fetching GPhotos media item');
           return res.status(500).json({
-            error: 'Internal Server Error'
+            error: (err as Error)?.message
           });
         }
       }

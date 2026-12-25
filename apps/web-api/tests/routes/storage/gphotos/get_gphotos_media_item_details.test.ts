@@ -118,7 +118,7 @@ describe('GPhotos Media Item Details Router', () => {
     it('should return 500 when there is an internal server error', async () => {
       const client = mock<GPhotosClient>();
       client.getMediaItem.mockImplementation(() => {
-        throw new Error('Sensitive internal DB message');
+        throw new Error('Internal Server Error');
       });
 
       const repo = mock<GPhotosClientsRepository>();
