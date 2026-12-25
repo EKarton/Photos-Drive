@@ -24,4 +24,4 @@ description: Project-wide coding, testing, API, and release conventions for Phot
 - **100% test coverage**: `apps/web-api/jest.config.mjs` enforces 100% statements, lines, and functions (and 80% branches).
 
 ## CLI Client (`apps/cli-client`)
-- **Bump package version on changes**: Whenever a PR modifies `apps/cli-client`, bump `version` in `apps/cli-client/pyproject.toml` and update the corresponding `photos-drive` version in `apps/cli-client/uv.lock` (verified with `uv sync --locked --dry-run`), because `publish-cli-client.yaml` publishes to PyPI on merge to `main`.
+- **Bump package version on changes**: Whenever making changes to `apps/cli-client`, run `uv version --bump [patch|minor|major]` inside `apps/cli-client` to bump `version` in both `apps/cli-client/pyproject.toml` and `apps/cli-client/uv.lock` (verified with `uv sync --locked --dry-run`), ensuring the version is strictly higher than the latest PyPI release (enforced on PRs by `check-pull-request-cli-client.yaml` and published on merge to `main` by `publish-cli-client.yaml`).
