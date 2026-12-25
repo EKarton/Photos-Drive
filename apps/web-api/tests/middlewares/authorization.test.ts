@@ -72,6 +72,12 @@ describe('verifyAuthorization()', () => {
     expect(res.text).toEqual('OK');
   });
 
+  it('should fail closed when ACCESS_TOKEN_ALLOWED_SUBJECT is missing', async () => {
+    delete process.env.ACCESS_TOKEN_ALLOWED_SUBJECT;
+
+    await expect(verifyAuthorization()).rejects.toThrow();
+  });
+
   it('should return 403, given incorrect subject', async () => {
     const mockAuthentication = (
       req: Request,
