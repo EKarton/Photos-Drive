@@ -4,6 +4,10 @@ import { json, Request, Response, Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { importPKCS8, SignJWT } from 'jose';
 import { getAppConfig } from '../../app_config';
+import {
+  ACCESS_TOKEN_ISSUER,
+  WEB_UI_ACCESS_TOKEN_AUDIENCE
+} from '../../utils/accessTokenClaims';
 import logger from '../../utils/logger';
 import { rateLimitKey } from '../../utils/rateLimitKey';
 
@@ -55,8 +59,8 @@ export default async function () {
         const token = await new SignJWT()
           .setProtectedHeader({ alg: 'EdDSA' })
           .setIssuedAt()
-          .setIssuer('Photos-Drive-WebApi')
-          .setAudience('Photos-Drive-WebUI')
+          .setIssuer(ACCESS_TOKEN_ISSUER)
+          .setAudience(WEB_UI_ACCESS_TOKEN_AUDIENCE)
           .setSubject(profile.id)
           .setExpirationTime(tokenExpiryTime)
           .sign(secretKey);

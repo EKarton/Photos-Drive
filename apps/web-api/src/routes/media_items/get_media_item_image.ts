@@ -12,6 +12,7 @@ import {
   GPhotosClientsRepository,
   NoGPhotosClientFoundError
 } from '../../services/core/storage/gphotos/GPhotosClientsRepository';
+import logger from '../../utils/logger';
 import { rateLimitKey } from '../../utils/rateLimitKey';
 
 const getMediaItemImageParamsSchema = z.object({
@@ -92,8 +93,9 @@ export default async function (
             error: errorMessage
           });
         } else {
+          logger.error({ err: error }, 'Unexpected error fetching image');
           return res.status(500).json({
-            error: (error as Error)?.message
+            error: 'Internal Server Error'
           });
         }
       }

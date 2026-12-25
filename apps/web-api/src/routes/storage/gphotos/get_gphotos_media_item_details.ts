@@ -2,13 +2,19 @@ import { wrap } from 'async-middleware';
 import axios from 'axios';
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
+import { z } from 'zod';
 import { verifyAuthentication } from '../../../middlewares/authentication';
 import { verifyAuthorization } from '../../../middlewares/authorization';
 import {
   GPhotosClientsRepository,
   NoGPhotosClientFoundError
 } from '../../../services/core/storage/gphotos/GPhotosClientsRepository';
+import logger from '../../../utils/logger';
 import { rateLimitKey } from '../../../utils/rateLimitKey';
+
+const GPhotosMediaItemParamsSchema = z.object({
+  gMediaItemId: z.string().regex(/^[\w-]+:[\w-]+$/)
+});
 
 export default async function (gPhotoClientRepo: GPhotosClientsRepository) {
   const router: Router = Router();
@@ -23,7 +29,12 @@ export default async function (gPhotoClientRepo: GPhotosClientsRepository) {
       keyGenerator: rateLimitKey
     }),
     wrap(async (req, res) => {
-      const rawGMediaItemIdParts = req.params.gMediaItemId.split(':');
+      const params = GPhotosMediaItemParamsSchema.safeParse(req.params);
+      if (!params.success) {
+        return res.status(400).json({ error: 'Invalid media item ID format' });
+      }
+
+      const rawGMediaItemIdParts = params.data.gMediaItemId.split(':');
       const gPhotosClientId = rawGMediaItemIdParts[0];
       const gPhotosMediaItemId = rawGMediaItemIdParts[1];
 
@@ -49,6 +60,7 @@ export default async function (gPhotoClientRepo: GPhotosClientsRepository) {
             error: errorMessage
           });
         } else {
+          logger.error({ err }, 'Unexpected error fetching GPhotos media item');
           return res.status(500).json({
             error: (err as Error)?.message
           });

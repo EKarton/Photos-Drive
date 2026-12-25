@@ -12,6 +12,7 @@ from photos_drive.shared.core.media_items.media_item import MediaItem
 from photos_drive.shared.core.media_items.media_item_id import (
     MediaItemId,
     media_item_id_to_string,
+    parse_string_to_media_item_id,
 )
 from photos_drive.shared.features.maps.repository.base import MapCellsRepository
 from photos_drive.shared.utils.mongodb.get_free_space import get_free_space
@@ -106,3 +107,17 @@ class MongoDBMapCellsRepository(MapCellsRepository):
             },
             session=session,
         )
+
+    def get_all_media_item_ids(self) -> set[MediaItemId]:
+        session = self._mongodb_sessions_provider.get_session_for_client_id(
+            self._client_id,
+        )
+        cursor = self._mongodb_client["photos_drive"]["map_cells"].aggregate(
+            [{"$group": {"_id": "$media_item_id"}}],
+            session=session,
+        )
+        return {
+            parse_string_to_media_item_id(doc["_id"])
+            for doc in cursor
+            if doc.get("_id") is not None
+        }

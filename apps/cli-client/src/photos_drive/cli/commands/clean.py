@@ -23,6 +23,13 @@ from photos_drive.shared.core.media_items.repository.union import (
 from photos_drive.shared.core.storage.gphotos.clients_repository import (
     GPhotosClientsRepository,
 )
+from photos_drive.shared.features.llm.vector_stores import vector_store_builder
+from photos_drive.shared.features.llm.vector_stores.distributed_vector_store import (
+    DistributedVectorStore,
+)
+from photos_drive.shared.features.maps.repository.union import (
+    create_union_map_cells_repository_from_db_clients,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -74,12 +81,23 @@ def clean(
     media_items_repo = create_union_media_items_repository_from_db_clients(
         mongodb_clients_repo
     )
+    map_cells_repo = create_union_map_cells_repository_from_db_clients(
+        mongodb_clients_repo
+    )
+    vector_store = DistributedVectorStore(
+        [
+            vector_store_builder.config_to_vector_store(vector_store_config)
+            for vector_store_config in config.get_vector_store_configs()
+        ]
+    )
 
     # Clean up
     cleaner = SystemCleaner(
         config,
         albums_repo,
         media_items_repo,
+        map_cells_repo,
+        vector_store,
         gphoto_clients_repo,
         mongodb_clients_repo,
     )
@@ -96,6 +114,14 @@ def clean(
         f"Number of media items deleted: {cleanup_results.num_media_items_deleted}"
     )
     typer.echo(f"Number of albums deleted: {cleanup_results.num_albums_deleted}")
+    typer.echo(
+        "Number of map cell media items deleted: "
+        + str(cleanup_results.num_map_cell_media_items_deleted)
+    )
+    typer.echo(
+        "Number of vector embeddings deleted: "
+        + str(cleanup_results.num_embeddings_deleted)
+    )
     typer.echo(
         "Number of Google Photos items trashed: "
         + str(cleanup_results.num_gmedia_items_moved_to_trash)

@@ -66,6 +66,11 @@ This guide illustrates the steps needed to get your Photos Drive web api up and 
    # OTEL_EXPORTER_OTLP_ENDPOINT="https://otlp.nr-data.net"
    # OTEL_EXPORTER_OTLP_HEADERS="api-key=YOUR_NEW_RELIC_LICENSE_KEY"
    # OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE="delta"
+
+   # Optional: enable stateless PKCE Google Sign-In for the MCP server / CLI.
+   # Also register this exact URI in your Google OAuth2 client in GCP Console.
+   # CLI_LOGIN_GOOGLE_CALLBACK_URI="http://localhost:3000/auth/v1/cli/google/callback"
+   # CLI_ACCESS_TOKEN_TTL_SECONDS="3600"
    ```
 
    where:

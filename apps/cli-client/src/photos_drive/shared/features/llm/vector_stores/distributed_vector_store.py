@@ -1,3 +1,4 @@
+from collections import defaultdict
 import logging
 from typing import List, Tuple
 
@@ -12,6 +13,7 @@ from photos_drive.shared.features.llm.vector_stores.base_vector_store import (
     BaseVectorStore,
     CreateMediaItemEmbeddingRequest,
     MediaItemEmbedding,
+    MediaItemEmbeddingId,
     QueryMediaItemEmbeddingRequest,
 )
 
@@ -99,6 +101,30 @@ class DistributedVectorStore(BaseVectorStore):
     ):
         for store in self.stores:
             store.delete_media_item_embeddings_by_media_item_ids(media_item_ids)
+
+    @override
+    def delete_media_item_embeddings_by_ids(
+        self, embedding_ids: list[MediaItemEmbeddingId]
+    ):
+        ids_by_store: dict[ObjectId, list[MediaItemEmbeddingId]] = defaultdict(list)
+        for embedding_id in embedding_ids:
+            ids_by_store[embedding_id.vector_store_id].append(embedding_id)
+
+        for store_id, store_embedding_ids in ids_by_store.items():
+            if store_id not in self._store_id_to_store:
+                raise ValueError(f"No vector store found for store {store_id}")
+            self._store_id_to_store[store_id].delete_media_item_embeddings_by_ids(
+                store_embedding_ids
+            )
+
+    @override
+    def get_all_embedding_media_item_ids(
+        self,
+    ) -> dict[MediaItemEmbeddingId, MediaItemId]:
+        all_ids: dict[MediaItemEmbeddingId, MediaItemId] = {}
+        for store in self.stores:
+            all_ids.update(store.get_all_embedding_media_item_ids())
+        return all_ids
 
     @override
     def get_relevent_media_item_embeddings(

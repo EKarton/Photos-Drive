@@ -4,6 +4,7 @@ import { catchError, EMPTY, throwError } from 'rxjs';
 
 import { environment } from '../../../environments/environment';
 import { WINDOW } from '../../app.tokens';
+import { generateOAuthState } from '../../auth/oauth-state';
 
 /**
  * An Angular request interceptor that automatically redirects the user to the login page
@@ -20,11 +21,9 @@ export const webApiAuthRequestInterceptor: HttpInterceptorFn = (req, next) => {
             'auth_redirect_path',
             window.location.pathname,
           );
-          const state =
-            Math.random().toString(36).substring(2) +
-            Math.random().toString(36).substring(2);
+          const state = generateOAuthState();
           window.sessionStorage.setItem('oauth_state', state);
-          window.location.href = `${environment.loginUrl}?state=${state}`;
+          window.location.href = `${environment.loginUrl}?state=${encodeURIComponent(state)}`;
 
           return EMPTY;
         }

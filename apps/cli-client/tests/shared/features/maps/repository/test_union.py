@@ -63,3 +63,11 @@ class TestUnionMapCellsRepository(unittest.TestCase):
 
         self.repo1.remove_many_media_items.assert_called_once_with([id_1, id_2])
         self.repo2.remove_many_media_items.assert_called_once_with([id_1, id_2])
+
+    def test_get_all_media_item_ids__unions_all_repos(self):
+        id_1 = MediaItemId(self.repo1.get_client_id(), ObjectId())
+        id_2 = MediaItemId(self.repo2.get_client_id(), ObjectId())
+        self.repo1.get_all_media_item_ids.return_value = {id_1}
+        self.repo2.get_all_media_item_ids.return_value = {id_2}
+
+        self.assertSetEqual(self.union_repo.get_all_media_item_ids(), {id_1, id_2})
