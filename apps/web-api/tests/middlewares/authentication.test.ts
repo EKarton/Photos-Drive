@@ -2,6 +2,10 @@ import express from 'express';
 import rateLimit from 'express-rate-limit';
 import request from 'supertest';
 import { verifyAuthentication } from '../../src/middlewares/authentication';
+import {
+  CLI_EXCHANGE_CODE_AUDIENCE,
+  CLI_LOGIN_STATE_AUDIENCE
+} from '../../src/routes/cli_authentication/tokens';
 import { MCP_ACCESS_TOKEN_AUDIENCE } from '../../src/utils/accessTokenClaims';
 import {
   fakeAuthEnv,
@@ -61,6 +65,8 @@ describe('verifyAuthentication()', () => {
   });
 
   it.each([
+    { audience: CLI_LOGIN_STATE_AUDIENCE, issuer: 'Photos-Drive-WebApi' },
+    { audience: CLI_EXCHANGE_CODE_AUDIENCE, issuer: 'Photos-Drive-WebApi' },
     { audience: 'http://localhost:3000', issuer: 'Photos-Drive-WebApi' },
     { audience: MCP_ACCESS_TOKEN_AUDIENCE, issuer: 'Someone-Else' }
   ])(
