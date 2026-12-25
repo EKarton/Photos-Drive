@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="700" viewBox="0 0 700 700">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3b0764" />
+      <stop offset="100%" stop-color="#f472b6" />
+    </linearGradient>
+  </defs>
+  <rect width="700" height="700" fill="url(#sky)" />
+  <circle cx="504" cy="196" r="77" fill="#fbcfe8" />
+  <polygon points="0,700 210,315 455,504 700,336 700,700" fill="#6b21a8" />
+  <polygon points="0,700 126,476 364,392 595,525 700,434 700,700" fill="#312e81" />
+  <rect x="24" y="636" width="260" height="40" rx="8" fill="rgba(15, 23, 42, 0.55)" />
+  <text x="40" y="662" fill="#ffffff" font-family="sans-serif" font-size="22" font-weight="600">Harbor Lights</text>
+</svg>

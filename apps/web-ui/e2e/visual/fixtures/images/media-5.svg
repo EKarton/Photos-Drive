@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="550" viewBox="0 0 800 550">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#15803d" />
+      <stop offset="100%" stop-color="#bbf7d0" />
+    </linearGradient>
+  </defs>
+  <rect width="800" height="550" fill="url(#sky)" />
+  <circle cx="576" cy="154" r="61" fill="#fde68a" />
+  <polygon points="0,550 240,248 520,396 800,264 800,550" fill="#166534" />
+  <polygon points="0,550 144,374 416,308 680,413 800,341 800,550" fill="#14532d" />
+  <rect x="24" y="486" width="260" height="40" rx="8" fill="rgba(15, 23, 42, 0.55)" />
+  <text x="40" y="512" fill="#ffffff" font-family="sans-serif" font-size="22" font-weight="600">Emerald Valley</text>
+</svg>
