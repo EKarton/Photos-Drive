@@ -1,5 +1,20 @@
 import os from 'node:os';
 import path from 'node:path';
+import { z } from 'zod';
+
+/** Must match the model used to embed photos in Photos Drive (768-dim CLIP). */
+export const DEFAULT_CLIP_MODEL = 'Xenova/clip-vit-large-patch14';
+
+export const CLIP_DTYPES = [
+  'fp32',
+  'fp16',
+  'q8',
+  'int8',
+  'uint8',
+  'q4'
+] as const;
+
+export type ClipDtype = (typeof CLIP_DTYPES)[number];
 
 /** Runtime configuration for the MCP server, read from environment variables. */
 export interface Config {
@@ -13,16 +28,11 @@ export interface Config {
   readonly clipModel: string;
 
   /** The ONNX data type of the CLIP model. */
-  readonly clipDtype: 'fp32' | 'fp16' | 'q8' | 'int8' | 'uint8' | 'q4';
+  readonly clipDtype: ClipDtype;
 
   /** Whether to automatically open the browser when sign-in is required. */
   readonly openBrowser: boolean;
 }
-
-/** Must match the model used to embed photos in Photos Drive (768-dim CLIP). */
-export const DEFAULT_CLIP_MODEL = 'Xenova/clip-vit-large-patch14';
-
-const CLIP_DTYPES = ['fp32', 'fp16', 'q8', 'int8', 'uint8', 'q4'] as const;
 
 /** Thrown when the MCP server is misconfigured. */
 export class ConfigError extends Error {
@@ -32,64 +42,77 @@ export class ConfigError extends Error {
   }
 }
 
+const LOCALHOST_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+const apiUrlSchema = z.string().transform((rawUrl, ctx) => {
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    ctx.addIssue({
+      code: 'custom',
+      message:
+        'PHOTOS_DRIVE_API_URL must be a valid URL (e.g. https://photos-drive-api.example.com).'
+    });
+    return z.NEVER;
+  }
+
+  if (
+    url.protocol !== 'https:' &&
+    !(url.protocol === 'http:' && LOCALHOST_HOSTNAMES.has(url.hostname))
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      message:
+        'PHOTOS_DRIVE_API_URL must use https:// (http:// is only allowed for localhost).'
+    });
+    return z.NEVER;
+  }
+
+  return `${url.origin}${url.pathname}`.replace(/\/+$/, '');
+});
+
+const envSchema = z.object({
+  PHOTOS_DRIVE_API_URL: apiUrlSchema,
+  XDG_CACHE_HOME: z.string().optional(),
+  PHOTOS_DRIVE_MODEL_CACHE_DIR: z.string().optional(),
+  PHOTOS_DRIVE_CLIP_MODEL: z.string().default(DEFAULT_CLIP_MODEL),
+  PHOTOS_DRIVE_CLIP_DTYPE: z.enum(CLIP_DTYPES).default('fp32'),
+  PHOTOS_DRIVE_OPEN_BROWSER: z
+    .string()
+    .default('true')
+    .transform((value) => value.toLowerCase())
+    .pipe(z.enum(['true', '1', 'yes', 'false', '0', 'no']))
+    .transform((value) => value === 'true' || value === '1' || value === 'yes')
+});
+
 /**
- * Reads the config from environment variables.
+ * Reads and validates the MCP server config from environment variables.
  *
- * @throws ConfigError if a variable is missing or invalid.
+ * @throws ConfigError if any variable is missing or invalid.
  */
 export function loadConfig(
   env: NodeJS.ProcessEnv = process.env,
   homeDir: string = os.homedir()
 ): Config {
-  const apiUrl = parseApiUrl(env['PHOTOS_DRIVE_API_URL']);
-  const cacheHome = env['XDG_CACHE_HOME'] || path.join(homeDir, '.cache');
+  const nonEmptyEnv = Object.fromEntries(
+    Object.entries(env).filter(([, value]) => value !== '')
+  );
 
-  const clipDtype = env['PHOTOS_DRIVE_CLIP_DTYPE'] || 'fp32';
-  if (!(CLIP_DTYPES as readonly string[]).includes(clipDtype)) {
-    throw new ConfigError(
-      `PHOTOS_DRIVE_CLIP_DTYPE must be one of ${CLIP_DTYPES.join(', ')}`
-    );
+  const parsed = envSchema.safeParse(nonEmptyEnv);
+  if (!parsed.success) {
+    throw new ConfigError(z.prettifyError(parsed.error));
   }
+
+  const cacheHome = parsed.data.XDG_CACHE_HOME ?? path.join(homeDir, '.cache');
 
   return {
-    apiUrl,
+    apiUrl: parsed.data.PHOTOS_DRIVE_API_URL,
     modelCacheDir:
-      env['PHOTOS_DRIVE_MODEL_CACHE_DIR'] ||
+      parsed.data.PHOTOS_DRIVE_MODEL_CACHE_DIR ??
       path.join(cacheHome, 'photos-drive', 'models'),
-    clipModel: env['PHOTOS_DRIVE_CLIP_MODEL'] || DEFAULT_CLIP_MODEL,
-    clipDtype: clipDtype as Config['clipDtype'],
-    openBrowser: !['0', 'false', 'no'].includes(
-      (env['PHOTOS_DRIVE_OPEN_BROWSER'] || '').toLowerCase()
-    )
+    clipModel: parsed.data.PHOTOS_DRIVE_CLIP_MODEL,
+    clipDtype: parsed.data.PHOTOS_DRIVE_CLIP_DTYPE,
+    openBrowser: parsed.data.PHOTOS_DRIVE_OPEN_BROWSER
   };
-}
-
-/**
- * Validates the Web API URL. Plain HTTP is only allowed for localhost so that
- * tokens are never sent unencrypted over the network.
- */
-function parseApiUrl(rawUrl: string | undefined): string {
-  if (!rawUrl) {
-    throw new ConfigError(
-      'PHOTOS_DRIVE_API_URL is not set. Set it to your Photos Drive Web API URL (e.g. https://photos-drive-api.example.com).'
-    );
-  }
-
-  let url: URL;
-  try {
-    url = new URL(rawUrl);
-  } catch {
-    throw new ConfigError(`PHOTOS_DRIVE_API_URL is not a valid URL: ${rawUrl}`);
-  }
-
-  const isLocalhost = ['localhost', '127.0.0.1', '[::1]'].includes(
-    url.hostname
-  );
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLocalhost)) {
-    throw new ConfigError(
-      'PHOTOS_DRIVE_API_URL must use https:// (http:// is only allowed for localhost)'
-    );
-  }
-
-  return `${url.origin}${url.pathname}`.replace(/\/+$/, '');
 }

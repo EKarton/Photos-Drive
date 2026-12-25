@@ -23,6 +23,33 @@ describe('loadConfig', () => {
     });
   });
 
+  it('treats empty-string optional env vars as unset and falls back to defaults', () => {
+    const config = loadConfig(
+      {
+        PHOTOS_DRIVE_API_URL: 'https://api.example.com',
+        XDG_CACHE_HOME: '',
+        PHOTOS_DRIVE_MODEL_CACHE_DIR: '',
+        PHOTOS_DRIVE_CLIP_MODEL: '',
+        PHOTOS_DRIVE_CLIP_DTYPE: '',
+        PHOTOS_DRIVE_OPEN_BROWSER: ''
+      },
+      '/Users/tester'
+    );
+
+    expect(config).toEqual({
+      apiUrl: 'https://api.example.com',
+      modelCacheDir: path.join(
+        '/Users/tester',
+        '.cache',
+        'photos-drive',
+        'models'
+      ),
+      clipModel: DEFAULT_CLIP_MODEL,
+      clipDtype: 'fp32',
+      openBrowser: true
+    });
+  });
+
   it('respects XDG_CACHE_HOME and custom overrides', () => {
     const config = loadConfig(
       {
@@ -30,7 +57,7 @@ describe('loadConfig', () => {
         XDG_CACHE_HOME: '/tmp/xdg-cache',
         PHOTOS_DRIVE_CLIP_MODEL: 'custom/clip',
         PHOTOS_DRIVE_CLIP_DTYPE: 'q8',
-        PHOTOS_DRIVE_OPEN_BROWSER: 'false'
+        PHOTOS_DRIVE_OPEN_BROWSER: 'FALSE'
       },
       '/Users/tester'
     );
@@ -44,21 +71,26 @@ describe('loadConfig', () => {
     });
   });
 
-  it('allows explicit PHOTOS_DRIVE_MODEL_CACHE_DIR and 127.0.0.1 HTTP', () => {
+  it('allows explicit PHOTOS_DRIVE_MODEL_CACHE_DIR, 127.0.0.1 HTTP, and boolean variants', () => {
     const config = loadConfig(
       {
         PHOTOS_DRIVE_API_URL: 'http://127.0.0.1:3000',
-        PHOTOS_DRIVE_MODEL_CACHE_DIR: '/var/tmp/models'
+        PHOTOS_DRIVE_MODEL_CACHE_DIR: '/var/tmp/models',
+        PHOTOS_DRIVE_OPEN_BROWSER: 'yes'
       },
       '/Users/tester'
     );
 
     expect(config.apiUrl).toBe('http://127.0.0.1:3000');
     expect(config.modelCacheDir).toBe('/var/tmp/models');
+    expect(config.openBrowser).toBe(true);
   });
 
-  it('throws ConfigError when PHOTOS_DRIVE_API_URL is missing', () => {
+  it('throws ConfigError when PHOTOS_DRIVE_API_URL is missing or empty', () => {
     expect(() => loadConfig({}, '/Users/tester')).toThrow(ConfigError);
+    expect(() =>
+      loadConfig({ PHOTOS_DRIVE_API_URL: '' }, '/Users/tester')
+    ).toThrow(ConfigError);
   });
 
   it('throws ConfigError when PHOTOS_DRIVE_API_URL is malformed', () => {
@@ -76,12 +108,22 @@ describe('loadConfig', () => {
     ).toThrow(ConfigError);
   });
 
-  it('throws ConfigError for unsupported clip dtype', () => {
+  it('throws ConfigError for unsupported clip dtype or invalid boolean', () => {
     expect(() =>
       loadConfig(
         {
           PHOTOS_DRIVE_API_URL: 'https://api.example.com',
           PHOTOS_DRIVE_CLIP_DTYPE: 'bogus'
+        },
+        '/Users/tester'
+      )
+    ).toThrow(ConfigError);
+
+    expect(() =>
+      loadConfig(
+        {
+          PHOTOS_DRIVE_API_URL: 'https://api.example.com',
+          PHOTOS_DRIVE_OPEN_BROWSER: 'flase'
         },
         '/Users/tester'
       )
