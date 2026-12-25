@@ -71,3 +71,77 @@ jobs:
           uv sync --all-groups
           uv run coverage run --source=photos_drive -m pytest
           uv run coverage report -m
+
+  check-version:
+    name: Check CLI Client version is higher than PyPI
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check if apps/cli-client changed
+        id: changes
+        run: |
+          if git diff --name-only "origin/${{ github.base_ref }}...HEAD" -- apps/cli-client/ | grep -q .; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No changes under apps/cli-client/; skipping PyPI version check."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Python
+        if: steps.changes.outputs.changed == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check version against PyPI
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          python -m pip install --quiet packaging
+          python - <<'EOF'
+          import json
+          import sys
+          import tomllib
+          import urllib.error
+          import urllib.request
+          from packaging.version import Version
+
+          with open("apps/cli-client/pyproject.toml", "rb") as f:
+              project = tomllib.load(f)["project"]
+
+          package_name = project["name"]
+          local_version = Version(project["version"])
+
+          url = f"https://pypi.org/pypi/{package_name}/json"
+          req = urllib.request.Request(url, headers={"Accept": "application/json"})
+          try:
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  data = json.load(resp)
+          except urllib.error.HTTPError as e:
+              if e.code == 404:
+                  print(
+                      f"Package '{package_name}' is not published on PyPI yet; "
+                      f"version {local_version} is allowed."
+                  )
+                  sys.exit(0)
+              raise
+
+          pypi_version = Version(data["info"]["version"])
+          print(f"Local version: {local_version}")
+          print(f"PyPI version:  {pypi_version}")
+
+          if local_version <= pypi_version:
+              print(
+                  f"::error file=apps/cli-client/pyproject.toml::"
+                  f"apps/cli-client version ({local_version}) must be higher than "
+                  f"the latest version published on PyPI ({pypi_version}). "
+                  "Please bump the version in apps/cli-client/pyproject.toml."
+              )
+              sys.exit(1)
+
+          print(f"OK: {local_version} > {pypi_version}")
+          EOF
