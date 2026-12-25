@@ -1067,3 +1067,106 @@ class SystemCleanerTests(unittest.TestCase):
         self.assertEqual(results.num_albums_deleted, 1)
         self.assertEqual(results.num_media_items_deleted, 1)
         self.assertEqual(len(albums_repo.get_all_albums()), 1)
+
+    def test_clean_avoids_per_album_db_queries(self):
+        (
+            _config,
+            _client_id,
+            _mongo_client,
+            gphotos_client_id,
+            gphotos_client,
+            albums_repo,
+            media_items_repo,
+            map_cells_repo,
+            vector_store,
+            root_album,
+            cleaner,
+        ) = self._build_env()
+
+        archives_album = albums_repo.create_album('Archives', root_album.id)
+        sub_album = albums_repo.create_album('2025', archives_album.id)
+        empty_album = albums_repo.create_album('Empty', archives_album.id)
+
+        dog_token = gphotos_client.media_items().upload_photo('dog.png', 'dog.png')
+        dog_g_id = (
+            gphotos_client.media_items()
+            .add_uploaded_photos_to_gphotos([dog_token])
+            .newMediaItemResults[0]
+            .mediaItem.id
+        )
+        dog_item = media_items_repo.create_media_item(
+            CreateMediaItemRequest(
+                file_name='dog.png',
+                file_hash=MOCK_FILE_HASH,
+                location=MOCK_LOCATION,
+                gphotos_client_id=gphotos_client_id,
+                gphotos_media_item_id=dog_g_id,
+                album_id=sub_album.id,
+                width=100,
+                height=200,
+                date_taken=MOCK_DATE_TAKEN,
+                embedding_id=None,
+                mime_type='image/png',
+            )
+        )
+        map_cells_repo.add_media_item(dog_item)
+        vector_store.add_media_item_embeddings(
+            [
+                CreateMediaItemEmbeddingRequest(
+                    embedding=_make_embedding(1.0),
+                    media_item_id=dog_item.id,
+                    date_taken=MOCK_DATE_TAKEN,
+                )
+            ]
+        )
+
+        with (
+            patch.object(
+                albums_repo, 'get_album_by_id', wraps=albums_repo.get_album_by_id
+            ) as mock_get_album,
+            patch.object(
+                albums_repo,
+                'find_child_albums',
+                wraps=albums_repo.find_child_albums,
+            ) as mock_find_children,
+            patch.object(
+                media_items_repo,
+                'find_media_items',
+                wraps=media_items_repo.find_media_items,
+            ) as mock_find_media,
+            patch.object(
+                media_items_repo,
+                'get_num_media_items_in_album',
+                wraps=media_items_repo.get_num_media_items_in_album,
+            ) as mock_count_media,
+        ):
+            items_to_delete = cleaner.find_item_to_delete()
+            results = cleaner.delete_items(items_to_delete)
+
+            mock_get_album.assert_not_called()
+            mock_find_children.assert_not_called()
+            mock_find_media.assert_not_called()
+            mock_count_media.assert_not_called()
+
+        self.assertSetEqual(items_to_delete.album_ids_to_delete, {empty_album.id})
+        self.assertEqual(results.num_albums_deleted, 1)
+
+    def test_clean_raises_if_root_album_missing(self):
+        (
+            config,
+            client_id,
+            _mongo_client,
+            _gphotos_client_id,
+            _gphotos_client,
+            _albums_repo,
+            _media_items_repo,
+            _map_cells_repo,
+            _vector_store,
+            _root_album,
+            cleaner,
+        ) = self._build_env()
+
+        config.set_root_album_id(AlbumId(client_id, ObjectId()))
+
+        with self.assertRaises(ValueError):
+            cleaner.find_item_to_delete()
