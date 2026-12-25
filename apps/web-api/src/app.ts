@@ -10,6 +10,7 @@ import expressLogger from 'pino-http';
 import { AppConfig, getAppConfig } from './app_config';
 import albumsRouter from './routes/albums';
 import authRouter from './routes/authentication';
+import cliAuthRouter from './routes/cli_authentication';
 import healthRouter from './routes/health';
 import mapsRouter from './routes/heatmap';
 import mediaItemsRouter from './routes/media_items';
@@ -130,6 +131,7 @@ export class App {
 
     this.app.use(healthRouter());
     this.app.use(await authRouter());
+    this.app.use(await cliAuthRouter());
     this.app.use(
       await albumsRouter(rootAlbumId, this.albumsStore, this.mediaItemsStore)
     );
