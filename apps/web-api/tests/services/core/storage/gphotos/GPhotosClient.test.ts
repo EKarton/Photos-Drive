@@ -209,6 +209,20 @@ describe('GPhotosClient', () => {
       expect(client.getCredentials().token).toBe(newAccessToken);
     });
 
+    it('should URL-encode special characters in mediaItemId', async () => {
+      const unsafeId = '../albums/secret';
+      nock('https://photoslibrary.googleapis.com')
+        .get(`/v1/mediaItems/${encodeURIComponent(unsafeId)}`)
+        .matchHeader('Authorization', `Bearer ${credentials.token}`)
+        .reply(200, sampleMediaItem);
+
+      const client = new GPhotosClient('Test Account', credentials);
+
+      const result = await client.getMediaItem(unsafeId);
+
+      expect(result).toEqual(sampleMediaItem);
+    });
+
     it('should throw an error if a non-401 error occurs', async () => {
       // Arrange: Mock the GET request to return a 500 error.
       nock('https://photoslibrary.googleapis.com')

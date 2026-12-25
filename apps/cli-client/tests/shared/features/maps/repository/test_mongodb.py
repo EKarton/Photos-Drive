@@ -127,3 +127,15 @@ class TestMongoDBMapCellsRepository(unittest.TestCase):
 
     def test_remove_many_media_items_with_no_documents_throws_no_errors(self):
         self.repo.remove_many_media_items([])
+
+    def test_get_all_media_item_ids_empty(self):
+        self.assertEqual(self.repo.get_all_media_item_ids(), set())
+
+    def test_get_all_media_item_ids_returns_distinct_ids(self):
+        mid_1 = MediaItemId(MONGO_CLIENT_ID, ObjectId())
+        mid_2 = MediaItemId(MONGO_CLIENT_ID, ObjectId())
+
+        self.repo.add_media_item(replace(MEDIA_ITEM, id=mid_1))
+        self.repo.add_media_item(replace(MEDIA_ITEM, id=mid_2))
+
+        self.assertSetEqual(self.repo.get_all_media_item_ids(), {mid_1, mid_2})

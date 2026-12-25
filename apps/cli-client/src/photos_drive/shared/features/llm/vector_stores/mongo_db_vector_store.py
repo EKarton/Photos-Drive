@@ -154,6 +154,36 @@ class MongoDbVectorStore(BaseVectorStore):
         self._collection.delete_many(filter_obj)
 
     @override
+    def delete_media_item_embeddings_by_ids(
+        self, embedding_ids: list[MediaItemEmbeddingId]
+    ):
+        if len(embedding_ids) == 0:
+            return
+
+        object_ids: list[ObjectId] = []
+        for embedding_id in embedding_ids:
+            if embedding_id.vector_store_id != self._store_id:
+                raise ValueError(
+                    f"Embedding {embedding_id} belongs to a different vector store"
+                )
+            object_ids.append(embedding_id.object_id)
+
+        self._collection.delete_many({"_id": {"$in": object_ids}})
+
+    @override
+    def get_all_embedding_media_item_ids(
+        self,
+    ) -> dict[MediaItemEmbeddingId, MediaItemId]:
+        result: dict[MediaItemEmbeddingId, MediaItemId] = {}
+        for doc in self._collection.find({}, {"_id": 1, "media_item_id": 1}):
+            embedding_id = MediaItemEmbeddingId(
+                vector_store_id=self._store_id,
+                object_id=cast(ObjectId, doc["_id"]),
+            )
+            result[embedding_id] = parse_string_to_media_item_id(doc["media_item_id"])
+        return result
+
+    @override
     def get_relevent_media_item_embeddings(
         self, query: QueryMediaItemEmbeddingRequest
     ) -> list[MediaItemEmbedding]:

@@ -7,6 +7,7 @@ import numpy as np
 from photos_drive.shared.core.media_items.media_item_id import MediaItemId
 from photos_drive.shared.features.llm.vector_stores.base_vector_store import (
     CreateMediaItemEmbeddingRequest,
+    MediaItemEmbeddingId,
     QueryMediaItemEmbeddingRequest,
 )
 from photos_drive.shared.features.llm.vector_stores.distributed_vector_store import (
@@ -371,3 +372,71 @@ class TestDistributedVectorStoreWithMongoDbVectorStore(unittest.TestCase):
         # The function should still return only one result for that ID
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0].media_item_id, MOCK_MEDIA_ITEM_ID_1)
+
+    def test_get_all_embedding_media_item_ids_across_stores(self):
+        doc1 = self.store1.add_media_item_embeddings(
+            [
+                CreateMediaItemEmbeddingRequest(
+                    embedding=self._make_embedding(0),
+                    media_item_id=MOCK_MEDIA_ITEM_ID_1,
+                    date_taken=MOCK_DATE_TAKEN,
+                )
+            ]
+        )[0]
+        doc2 = self.store2.add_media_item_embeddings(
+            [
+                CreateMediaItemEmbeddingRequest(
+                    embedding=self._make_embedding(1),
+                    media_item_id=MOCK_MEDIA_ITEM_ID_2,
+                    date_taken=MOCK_DATE_TAKEN,
+                )
+            ]
+        )[0]
+
+        result = self.distributed_store.get_all_embedding_media_item_ids()
+        self.assertEqual(
+            result,
+            {
+                doc1.id: MOCK_MEDIA_ITEM_ID_1,
+                doc2.id: MOCK_MEDIA_ITEM_ID_2,
+            },
+        )
+
+    def test_delete_media_item_embeddings_by_ids_routes_to_correct_stores(self):
+        doc1 = self.store1.add_media_item_embeddings(
+            [
+                CreateMediaItemEmbeddingRequest(
+                    embedding=self._make_embedding(0),
+                    media_item_id=MOCK_MEDIA_ITEM_ID_1,
+                    date_taken=MOCK_DATE_TAKEN,
+                )
+            ]
+        )[0]
+        doc2 = self.store2.add_media_item_embeddings(
+            [
+                CreateMediaItemEmbeddingRequest(
+                    embedding=self._make_embedding(1),
+                    media_item_id=MOCK_MEDIA_ITEM_ID_2,
+                    date_taken=MOCK_DATE_TAKEN,
+                )
+            ]
+        )[0]
+        doc3 = self.store2.add_media_item_embeddings(
+            [
+                CreateMediaItemEmbeddingRequest(
+                    embedding=self._make_embedding(2),
+                    media_item_id=MOCK_MEDIA_ITEM_ID_3,
+                    date_taken=MOCK_DATE_TAKEN,
+                )
+            ]
+        )[0]
+
+        self.distributed_store.delete_media_item_embeddings_by_ids([doc1.id, doc2.id])
+
+        remaining = self.distributed_store.get_all_embedding_media_item_ids()
+        self.assertEqual(remaining, {doc3.id: MOCK_MEDIA_ITEM_ID_3})
+
+    def test_delete_media_item_embeddings_by_ids_unknown_store_raises(self):
+        unknown_id = MediaItemEmbeddingId(ObjectId(), ObjectId())
+        with self.assertRaises(ValueError):
+            self.distributed_store.delete_media_item_embeddings_by_ids([unknown_id])

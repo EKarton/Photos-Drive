@@ -70,6 +70,22 @@ class FakeVectorStore(BaseVectorStore):
             self.__id_to_embeddings.pop(embedding_id)
 
     @override
+    def delete_media_item_embeddings_by_ids(
+        self, embedding_ids: list[MediaItemEmbeddingId]
+    ):
+        for embedding_id in embedding_ids:
+            self.__id_to_embeddings.pop(embedding_id, None)
+
+    @override
+    def get_all_embedding_media_item_ids(
+        self,
+    ) -> dict[MediaItemEmbeddingId, MediaItemId]:
+        return {
+            embedding_id: embedding.media_item_id
+            for embedding_id, embedding in self.__id_to_embeddings.items()
+        }
+
+    @override
     def get_relevent_media_item_embeddings(
         self, query: QueryMediaItemEmbeddingRequest
     ) -> list[MediaItemEmbedding]:
@@ -113,8 +129,8 @@ class FakeVectorStore(BaseVectorStore):
         return docs
 
     def __generate_unique_media_item_embedding_id(self) -> MediaItemEmbeddingId:
-        id = MediaItemEmbeddingId(ObjectId(), ObjectId())
+        id = MediaItemEmbeddingId(self.__store_id, ObjectId())
         while id in self.__id_to_embeddings:
-            id = MediaItemEmbeddingId(ObjectId(), ObjectId())
+            id = MediaItemEmbeddingId(self.__store_id, ObjectId())
 
         return id

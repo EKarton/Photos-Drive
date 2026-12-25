@@ -47,9 +47,13 @@ uv run black --check ./src ./tests
 # Tests & coverage (fail_under = 50 in pyproject.toml)
 uv run coverage run --source=photos_drive -m pytest
 uv run coverage report -m
+
+# Bump package version (updates both pyproject.toml and uv.lock)
+uv version --bump patch   # or minor / major
+uv sync --locked --dry-run
 ```
 
-- **Version bump required**: `publish-cli-client.yaml` runs `uv sync --frozen` and publishes `photos_drive` to PyPI on merge to `main`. Whenever a PR changes `apps/cli-client`, bump `version` in `apps/cli-client/pyproject.toml`, update the matching `photos-drive` version entry in `apps/cli-client/uv.lock`, and verify with `uv sync --locked --dry-run`.
+- **Version bump required on every `apps/cli-client` change**: `check-pull-request-cli-client.yaml` requires `pyproject.toml`'s version to be strictly higher than the latest version on PyPI, and `publish-cli-client.yaml` runs `uv sync --frozen` and publishes `photos_drive` to PyPI on merge to `main`. Whenever making changes to `apps/cli-client`, run `uv version --bump [patch|minor|major]` (updating both `apps/cli-client/pyproject.toml` and `apps/cli-client/uv.lock`) and verify with `uv sync --locked --dry-run`.
 
 ### 2. `apps/web-api` (Node 24 + `pnpm@9.6.0`)
 
@@ -111,5 +115,5 @@ Follow [photos-drive-conventions.md](../../rules/photos-drive-conventions.md):
 
 1. Run lint, build, and full test + coverage commands for every modified app (`cli-client`, `web-api`, `web-ui`).
 2. Confirm no new `on*()`/`click*()` handlers, `@ViewChild()` decorators, wrapper test hosts, mocked `queryParams`, or direct `fixture.componentInstance` method/property calls in `apps/web-ui`.
-3. If `apps/cli-client` changed, verify `pyproject.toml` and `uv.lock` versions are bumped and `uv sync --locked --dry-run` passes.
+3. If `apps/cli-client` changed, bump the library version with `uv version --bump [patch|minor|major]` (updating both `pyproject.toml` and `uv.lock`), confirm it is strictly higher than the latest PyPI release, and verify `uv sync --locked --dry-run` passes.
 4. Keep PRs focused and scoped by layer/feature so CI and reviews stay clean.
