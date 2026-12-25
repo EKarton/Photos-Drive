@@ -16,6 +16,9 @@ on:
       - "apps/cli-client/**"
       - ".github/workflows/check-pull-request-cli-client.yaml"
 
+permissions:
+  contents: read
+
 jobs:
   check-linting:
     name: Check for linting errors in CLI Client
