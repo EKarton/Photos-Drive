@@ -139,10 +139,18 @@ class MockCollection:
 
         return Result(deleted_count)
 
-    def find(self, query):
+    def find(self, query, projection=None):
+        def apply_projection(docs):
+            if not projection:
+                return docs
+            include_keys = {k for k, v in projection.items() if v}
+            if projection.get("_id", 1):
+                include_keys.add("_id")
+            return [{k: doc[k] for k in include_keys if k in doc} for doc in docs]
+
         if not query:
             # If no query, return all documents
-            return list(self._documents.values())
+            return apply_projection(list(self._documents.values()))
 
         # Check for media_item_id with $in operator
         if "media_item_id" in query and "$in" in query["media_item_id"]:
@@ -153,7 +161,7 @@ class MockCollection:
             for doc in self._documents.values():
                 if doc.get("media_item_id") in media_item_ids_to_find:
                     matching_docs.append(doc)
-            return matching_docs
+            return apply_projection(matching_docs)
 
         raise NotImplementedError("This mock does not support this query")
 

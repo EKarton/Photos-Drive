@@ -11,18 +11,25 @@ import { CallbackPageComponent } from '../callback-page.component';
 describe('CallbackPageComponent', () => {
   let router: jasmine.SpyObj<Router>;
   let mockLocalStorageGetItem: jasmine.Spy;
+  let mockLocalStorageRemoveItem: jasmine.Spy;
   let mockSessionStorageGetItem: jasmine.Spy;
+  let mockSessionStorageRemoveItem: jasmine.Spy;
   let queryParamMapSubject: BehaviorSubject<Params>;
 
   beforeEach(() => {
     mockLocalStorageGetItem = jasmine.createSpy('getItem');
+    mockLocalStorageRemoveItem = jasmine.createSpy('removeItem');
     mockSessionStorageGetItem = jasmine.createSpy('getItem');
+    mockSessionStorageRemoveItem = jasmine.createSpy('removeItem');
 
     router = jasmine.createSpyObj('Router', ['navigate']);
-    queryParamMapSubject = new BehaviorSubject({
-      code: 'test-auth-code',
-      state: 'test-state',
-    } as Params);
+    queryParamMapSubject = new BehaviorSubject(
+      ImmutableMap({
+        code: 'test-auth-code',
+        state: 'test-state',
+      }) as unknown as Params,
+    );
+    mockSessionStorageGetItem.and.returnValue('test-state');
 
     TestBed.configureTestingModule({
       imports: [CallbackPageComponent],
@@ -42,10 +49,11 @@ describe('CallbackPageComponent', () => {
           useValue: {
             localStorage: {
               getItem: mockLocalStorageGetItem,
+              removeItem: mockLocalStorageRemoveItem,
             },
             sessionStorage: {
               getItem: mockSessionStorageGetItem,
-              removeItem: jasmine.createSpy('removeItem'),
+              removeItem: mockSessionStorageRemoveItem,
             },
           },
         },
@@ -56,30 +64,32 @@ describe('CallbackPageComponent', () => {
   it('should dispatch auth.loadAuth action given valid code and state', () => {
     const store = TestBed.inject(MockStore);
     spyOn(store, 'dispatch');
-    mockSessionStorageGetItem.and.returnValue('test-state');
-    queryParamMapSubject.next(
-      ImmutableMap({ code: 'test-auth-code', state: 'test-state' }),
-    );
 
     const fixture = TestBed.createComponent(CallbackPageComponent);
     fixture.detectChanges();
 
+    expect(mockSessionStorageRemoveItem).toHaveBeenCalledWith('oauth_state');
     expect(store.dispatch).toHaveBeenCalledWith(
       authActions.loadAuth({ code: 'test-auth-code' }),
     );
   });
 
-  it('should navigate to redirect path when auth token is available', () => {
+  it('should navigate to default redirect path with replaceUrl when auth token is available', () => {
     const store = TestBed.inject(MockStore);
     store.overrideSelector(authState.selectAuthToken, 'mockAccessToken');
 
     const fixture = TestBed.createComponent(CallbackPageComponent);
     fixture.detectChanges();
 
-    expect(router.navigate).toHaveBeenCalledWith(['/albums/root']);
+    expect(mockLocalStorageRemoveItem).toHaveBeenCalledWith(
+      'auth_redirect_path',
+    );
+    expect(router.navigate).toHaveBeenCalledWith(['/albums/root'], {
+      replaceUrl: true,
+    });
   });
 
-  it('should navigate to custom redirect path if set in localStorage', () => {
+  it('should navigate to custom safe redirect path if set in localStorage', () => {
     const store = TestBed.inject(MockStore);
     store.overrideSelector(authState.selectAuthToken, 'mockAccessToken');
     mockLocalStorageGetItem.and.returnValue('/custom/path');
@@ -87,7 +97,22 @@ describe('CallbackPageComponent', () => {
     const fixture = TestBed.createComponent(CallbackPageComponent);
     fixture.detectChanges();
 
-    expect(router.navigate).toHaveBeenCalledWith(['/custom/path']);
+    expect(router.navigate).toHaveBeenCalledWith(['/custom/path'], {
+      replaceUrl: true,
+    });
+  });
+
+  it('should ignore unsafe redirect paths and fall back to /albums/root', () => {
+    const store = TestBed.inject(MockStore);
+    store.overrideSelector(authState.selectAuthToken, 'mockAccessToken');
+    mockLocalStorageGetItem.and.returnValue('//evil.com/steal');
+
+    const fixture = TestBed.createComponent(CallbackPageComponent);
+    fixture.detectChanges();
+
+    expect(router.navigate).toHaveBeenCalledWith(['/albums/root'], {
+      replaceUrl: true,
+    });
   });
 
   it('should not navigate if auth token is empty', () => {
@@ -100,15 +125,41 @@ describe('CallbackPageComponent', () => {
     expect(router.navigate).not.toHaveBeenCalled();
   });
 
-  it('should navigate to / if oauth state mismatch', () => {
+  it('should fail closed and navigate to / if oauth state mismatches', () => {
+    const store = TestBed.inject(MockStore);
+    spyOn(store, 'dispatch');
     mockSessionStorageGetItem.and.returnValue('different-state');
+
+    const fixture = TestBed.createComponent(CallbackPageComponent);
+    fixture.detectChanges();
+
+    expect(store.dispatch).not.toHaveBeenCalled();
+    expect(router.navigate).toHaveBeenCalledWith(['/'], { replaceUrl: true });
+  });
+
+  it('should fail closed and navigate to / if sessionStorage has no oauth_state', () => {
+    const store = TestBed.inject(MockStore);
+    spyOn(store, 'dispatch');
+    mockSessionStorageGetItem.and.returnValue(null);
+
+    const fixture = TestBed.createComponent(CallbackPageComponent);
+    fixture.detectChanges();
+
+    expect(store.dispatch).not.toHaveBeenCalled();
+    expect(router.navigate).toHaveBeenCalledWith(['/'], { replaceUrl: true });
+  });
+
+  it('should fail closed and navigate to / if authorization code is missing', () => {
+    const store = TestBed.inject(MockStore);
+    spyOn(store, 'dispatch');
     queryParamMapSubject.next(
-      ImmutableMap({ code: 'test-auth-code', state: 'test-state' }),
+      ImmutableMap({ state: 'test-state' }) as unknown as Params,
     );
 
     const fixture = TestBed.createComponent(CallbackPageComponent);
     fixture.detectChanges();
 
-    expect(router.navigate).toHaveBeenCalledWith(['/']);
+    expect(store.dispatch).not.toHaveBeenCalled();
+    expect(router.navigate).toHaveBeenCalledWith(['/'], { replaceUrl: true });
   });
 });

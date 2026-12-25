@@ -84,6 +84,20 @@ describe('GPhotos Media Item Details Router', () => {
       });
     });
 
+    it('should return 400 when gMediaItemId format is invalid', async () => {
+      const repo = mock<GPhotosClientsRepository>();
+
+      const app = express();
+      app.use(await gPhotosMediaItemsRouter(repo));
+
+      const res = await request(app)
+        .get('/api/v1/storage/gphotos/media-items/invalid-id')
+        .set('Authorization', `Bearer ${token}`);
+
+      expect(res.statusCode).toEqual(400);
+      expect(res.body).toEqual({ error: 'Invalid media item ID format' });
+    });
+
     it('should return 404 when the client is not found', async () => {
       const repo = mock<GPhotosClientsRepository>();
       repo.getGPhotosClientById.mockImplementation(() => {

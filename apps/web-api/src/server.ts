@@ -1,13 +1,12 @@
+import './instrumentation';
 import Cluster from 'cluster';
 import OS from 'os';
 import Process from 'process';
-import dotenv from 'dotenv';
 import { App } from './app';
 import logger from './utils/logger';
+import { shutdownTelemetry } from './utils/telemetry';
 
 let numRetries = 3;
-
-dotenv.config();
 
 if (Cluster.isPrimary) {
   const numForks = Number(process.env.NUM_FORKS) || OS.cpus().length;
@@ -32,13 +31,27 @@ if (Cluster.isPrimary) {
   logger.info(`Child process #${Process.pid} spawned`);
 
   const app = new App();
-  app.run();
+  void app.run();
+
+  let isShuttingDown = false;
+  const shutdown = async () => {
+    if (isShuttingDown) {
+      return;
+    }
+    isShuttingDown = true;
+
+    logger.info('Shutting down web api...');
+    await app.shutdown();
+    await shutdownTelemetry();
+  };
 
   process.on('SIGINT', async () => {
-    await app.shutdown();
+    await shutdown();
+    process.exit(0);
   });
 
-  process.on('exit', async () => {
-    await app.shutdown();
+  process.on('SIGTERM', async () => {
+    await shutdown();
+    process.exit(0);
   });
 }

@@ -20,6 +20,13 @@
   "packageManager": "pnpm@9.6.0+sha512.38dc6fba8dba35b39340b9700112c2fe1e12f10b17134715a4aa98ccf7bb035e76fd981cf0bb384dfa98f8d6af5481c2bef2f4266a24bfa20c34eb7147ce0b5e",
   "dependencies": {
     "@mapbox/tilebelt": "^2.0.2",
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/instrumentation-express": "^0.75.0",
+    "@opentelemetry/instrumentation-http": "^0.303.0",
+    "@opentelemetry/instrumentation-mongodb": "^0.80.0",
+    "@opentelemetry/instrumentation-pino": "^0.73.0",
+    "@opentelemetry/instrumentation-runtime-node": "^0.40.0",
+    "@opentelemetry/sdk-node": "^0.303.0",
     "async-middleware": "^1.2.1",
     "axios": "^1.12.2",
     "compression": "^1.8.1",
