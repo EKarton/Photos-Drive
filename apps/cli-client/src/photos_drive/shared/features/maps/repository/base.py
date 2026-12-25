@@ -50,5 +50,14 @@ class MapCellsRepository(ABC):
         Removes a list of media items from the cells repository.
 
         Args:
-            media_item_ids (list[MediaItemId): The IDs of the media items to remove
+            media_item_ids (list[MediaItemId]): The IDs of the media items to remove
+        '''
+
+    @abstractmethod
+    def get_all_media_item_ids(self) -> set[MediaItemId]:
+        '''
+        Returns all distinct media item IDs currently stored in the cells repository.
+
+        Returns:
+            set[MediaItemId]: All distinct media item IDs with map cells.
         '''

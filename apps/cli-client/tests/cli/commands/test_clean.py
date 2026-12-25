@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from bson import ObjectId
+import numpy as np
 from typer.testing import CliRunner
 
 from photos_drive.cli.app import build_app
@@ -14,6 +15,9 @@ from photos_drive.shared.core.albums.repository.mongodb import (
 from photos_drive.shared.core.databases.mongodb import (
     MongoDBClientsRepository,
 )
+from photos_drive.shared.core.media_items.gps_location import GpsLocation
+from photos_drive.shared.core.media_items.media_item import MediaItem
+from photos_drive.shared.core.media_items.media_item_id import MediaItemId
 from photos_drive.shared.core.media_items.repository.base import CreateMediaItemRequest
 from photos_drive.shared.core.media_items.repository.mongodb import (
     MongoDBMediaItemsRepository,
@@ -28,13 +32,23 @@ from photos_drive.shared.core.storage.gphotos.testing import (
 from photos_drive.shared.core.testing.mock_mongo_client import (
     create_mock_mongo_client,
 )
+from photos_drive.shared.features.llm.vector_stores.base_vector_store import (
+    CreateMediaItemEmbeddingRequest,
+)
+from photos_drive.shared.features.llm.vector_stores.testing.fake_vector_store import (
+    FakeVectorStore,
+)
+from photos_drive.shared.features.maps.repository.mongodb import (
+    MongoDBMapCellsRepository,
+)
 
 MOCK_DATE_TAKEN = datetime(2025, 6, 6, 14, 30, 0, tzinfo=timezone.utc)
+MOCK_LOCATION = GpsLocation(latitude=37.7749, longitude=-122.4194)
 
 
 class TestCleanCli(unittest.TestCase):
     def setUp(self):
-        # 1. Set up mock MongoDB and GPhotos environments
+        # 1. Set up mock MongoDB, GPhotos, and Vector Store environments
         self.mongodb_client_id = ObjectId()
         self.mock_mongo_client = create_mock_mongo_client(1000 * 1024 * 1024)
         self.mongodb_clients_repo = MongoDBClientsRepository()
@@ -52,11 +66,16 @@ class TestCleanCli(unittest.TestCase):
             self.gphotos_client_id, self.fake_gphotos_client
         )
 
+        self.fake_vector_store = FakeVectorStore(ObjectId(), "TestVectorStore")
+
         # 2. Initialize repositories for seeding
         self.albums_repo = MongoDBAlbumsRepository(
             self.mongodb_client_id, self.mock_mongo_client, self.mongodb_clients_repo
         )
         self.media_items_repo = MongoDBMediaItemsRepository(
+            self.mongodb_client_id, self.mock_mongo_client, self.mongodb_clients_repo
+        )
+        self.map_cells_repo = MongoDBMapCellsRepository(
             self.mongodb_client_id, self.mock_mongo_client, self.mongodb_clients_repo
         )
         # Create root album (linked to config)
@@ -105,6 +124,10 @@ class TestCleanCli(unittest.TestCase):
                 "build_from_config",
                 return_value=self.gphotos_clients_repo,
             ),
+            patch(
+                "photos_drive.cli.commands.clean.DistributedVectorStore",
+                return_value=self.fake_vector_store,
+            ),
             patch("magic.from_file", return_value="image/jpeg"),
         ]
         for patcher in self.patchers:
@@ -115,7 +138,7 @@ class TestCleanCli(unittest.TestCase):
             patcher.stop()
         self.config_dir.cleanup()
 
-    def test_clean_orphaned_albums_and_items(self):
+    def test_clean_orphaned_albums_items_map_cells_and_embeddings(self):
         # 1. Seed reachables
         reachable_album = self.albums_repo.create_album("Reachable", self.root_album.id)
 
@@ -136,11 +159,11 @@ class TestCleanCli(unittest.TestCase):
         )
         ok_g_id = res_ok.newMediaItemResults[0].mediaItem.id
 
-        self.media_items_repo.create_media_item(
+        ok_item = self.media_items_repo.create_media_item(
             CreateMediaItemRequest(
                 file_name="ok.jpg",
                 file_hash=b"h1",
-                location=None,
+                location=MOCK_LOCATION,
                 gphotos_client_id=self.gphotos_client_id,
                 gphotos_media_item_id=ok_g_id,
                 album_id=reachable_album.id,
@@ -150,6 +173,44 @@ class TestCleanCli(unittest.TestCase):
                 embedding_id=None,
                 mime_type='image/jpeg',
             )
+        )
+        self.map_cells_repo.add_media_item(ok_item)
+        ok_emb = self.fake_vector_store.add_media_item_embeddings(
+            [
+                CreateMediaItemEmbeddingRequest(
+                    embedding=np.ones(8, dtype=np.float32),
+                    media_item_id=ok_item.id,
+                    date_taken=MOCK_DATE_TAKEN,
+                )
+            ]
+        )[0]
+
+        # Orphaned map cells & vector embedding for a non-existent media item
+        orphan_media_id = MediaItemId(self.mongodb_client_id, ObjectId())
+        self.map_cells_repo.add_media_item(
+            MediaItem(
+                id=orphan_media_id,
+                file_name="ghost.jpg",
+                file_hash=b"h2",
+                location=MOCK_LOCATION,
+                gphotos_client_id=self.gphotos_client_id,
+                gphotos_media_item_id="ghost",
+                album_id=reachable_album.id,
+                width=100,
+                height=100,
+                date_taken=MOCK_DATE_TAKEN,
+                embedding_id=None,
+                mime_type='image/jpeg',
+            )
+        )
+        self.fake_vector_store.add_media_item_embeddings(
+            [
+                CreateMediaItemEmbeddingRequest(
+                    embedding=np.ones(8, dtype=np.float32) * 2.0,
+                    media_item_id=orphan_media_id,
+                    date_taken=MOCK_DATE_TAKEN,
+                )
+            ]
         )
 
         runner = CliRunner()
@@ -165,6 +226,8 @@ class TestCleanCli(unittest.TestCase):
         # Assert
         self.assertEqual(result.exit_code, 0)
         self.assertIn("Cleanup success!", result.stdout)
+        self.assertIn("Number of map cell media items deleted: 1", result.stdout)
+        self.assertIn("Number of vector embeddings deleted: 1", result.stdout)
 
         # Verify orphaned album deleted
         self.assertEqual(
@@ -179,6 +242,15 @@ class TestCleanCli(unittest.TestCase):
                 {"name": "Reachable"}
             ),
             1,
+        )
+
+        # Verify orphaned map cells deleted and reachable kept
+        self.assertSetEqual(self.map_cells_repo.get_all_media_item_ids(), {ok_item.id})
+
+        # Verify orphaned embedding deleted and reachable kept
+        self.assertEqual(
+            self.fake_vector_store.get_all_embedding_media_item_ids(),
+            {ok_emb.id: ok_item.id},
         )
 
         # Verify unreferenced GPhotos item moved to trash
@@ -253,4 +325,6 @@ class TestCleanCli(unittest.TestCase):
         self.assertEqual(result.exit_code, 0)
         self.assertIn("Number of media items deleted: 0", result.stdout)
         self.assertIn("Number of albums deleted: 0", result.stdout)
+        self.assertIn("Number of map cell media items deleted: 0", result.stdout)
+        self.assertIn("Number of vector embeddings deleted: 0", result.stdout)
         self.assertIn("Number of Google Photos items trashed: 0", result.stdout)

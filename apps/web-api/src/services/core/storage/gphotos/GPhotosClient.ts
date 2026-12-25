@@ -102,7 +102,7 @@ export class GPhotosClient {
    * @returns the details of the media item.
    */
   public async getMediaItem(mediaItemId: string): Promise<MediaItem> {
-    const url = `https://photoslibrary.googleapis.com/v1/mediaItems/${mediaItemId}`;
+    const url = `https://photoslibrary.googleapis.com/v1/mediaItems/${encodeURIComponent(mediaItemId)}`;
 
     try {
       const response = await axios.get(url, {

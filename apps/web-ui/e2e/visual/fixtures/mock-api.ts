@@ -512,8 +512,11 @@ export async function signInAndNavigate(
 
   await page.addInitScript((targetPath) => {
     localStorage.setItem('auth_redirect_path', targetPath);
+    sessionStorage.setItem('oauth_state', 'mock-e2e-state');
   }, redirectPath);
 
-  await page.goto('/auth/v1/google/callback?code=mock-e2e-code');
+  await page.goto(
+    '/auth/v1/google/callback?code=mock-e2e-code&state=mock-e2e-state',
+  );
   await page.waitForURL(`**${redirectPath}`);
 }

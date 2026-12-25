@@ -4,6 +4,7 @@ import { Store } from '@ngrx/store';
 import { filter, map, Subscription } from 'rxjs';
 
 import { WINDOW } from '../../app.tokens';
+import { getSafeRedirectPath } from '../oauth-state';
 import { authActions, authState } from '../store';
 
 @Component({
@@ -21,7 +22,7 @@ export class CallbackPageComponent implements OnInit, OnDestroy {
 
   readonly codeAndState$ = this.route.queryParamMap.pipe(
     map((params) => ({
-      code: params.get('code')!,
+      code: params.get('code'),
       state: params.get('state'),
     })),
   );
@@ -30,12 +31,14 @@ export class CallbackPageComponent implements OnInit, OnDestroy {
     this.subscription.add(
       this.codeAndState$.subscribe(({ code, state }) => {
         const expectedState = this.window.sessionStorage.getItem('oauth_state');
-        if (expectedState && state !== expectedState) {
-          console.error('OAuth state mismatch');
-          this.router.navigate(['/']);
+        this.window.sessionStorage.removeItem('oauth_state');
+
+        if (!code || !expectedState || !state || state !== expectedState) {
+          console.error('OAuth state mismatch or missing authorization code');
+          this.router.navigate(['/'], { replaceUrl: true });
           return;
         }
-        this.window.sessionStorage.removeItem('oauth_state');
+
         this.store.dispatch(authActions.loadAuth({ code }));
       }),
     );
@@ -45,11 +48,12 @@ export class CallbackPageComponent implements OnInit, OnDestroy {
         .select(authState.selectAuthToken)
         .pipe(filter((accessToken) => accessToken.length > 0))
         .subscribe(() => {
-          const redirectPath =
-            this.window.localStorage.getItem('auth_redirect_path') ??
-            '/albums/root';
+          const rawRedirectPath =
+            this.window.localStorage.getItem('auth_redirect_path');
+          this.window.localStorage.removeItem('auth_redirect_path');
+          const redirectPath = getSafeRedirectPath(rawRedirectPath);
 
-          this.router.navigate([redirectPath]);
+          this.router.navigate([redirectPath], { replaceUrl: true });
         }),
     );
   }
