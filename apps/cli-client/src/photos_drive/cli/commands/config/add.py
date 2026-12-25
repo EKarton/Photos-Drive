@@ -74,7 +74,6 @@ def photos_account(
             AddGPhotosConfigRequest(
                 name=name,
                 read_write_credentials=read_write_credentials,
-                read_only_credentials=read_write_credentials,
             )
         )
         print("Successfully added your Google Photos account to Photos store!")

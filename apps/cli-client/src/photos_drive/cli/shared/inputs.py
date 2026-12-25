@@ -15,15 +15,6 @@ READ_WRITE_SCOPES = [
     "https://www.googleapis.com/auth/drive.photos.readonly",
 ]
 
-'''
-Scopes for read-only access.
-Refer to https://developers.google.com/photos/overview/authorization#library-api-scopes
-'''
-READ_ONLY_SCOPES = [
-    "https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata",
-    "https://www.googleapis.com/auth/drive.photos.readonly",
-]
-
 
 def prompt_user_for_mongodb_connection_string(prompt_text: str) -> str:
     """
