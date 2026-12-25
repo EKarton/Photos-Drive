@@ -70,7 +70,6 @@ class TestInMemoryConfig(unittest.TestCase):
         request = AddGPhotosConfigRequest(
             name="Test GPhotos",
             read_write_credentials=mock_credentials,
-            read_only_credentials=mock_credentials,
         )
         config = self.config.add_gphotos_config(request)
 
@@ -85,7 +84,6 @@ class TestInMemoryConfig(unittest.TestCase):
         request = AddGPhotosConfigRequest(
             name="Test GPhotos",
             read_write_credentials=mock_credentials,
-            read_only_credentials=mock_credentials,
         )
         config = self.config.add_gphotos_config(request)
 
@@ -94,7 +92,6 @@ class TestInMemoryConfig(unittest.TestCase):
             id=config.id,
             new_name="Updated GPhotos",
             new_read_write_credentials=new_mock_credentials,
-            new_read_only_credentials=new_mock_credentials,
         )
         self.config.update_gphotos_config(update_request)
 
@@ -108,7 +105,6 @@ class TestInMemoryConfig(unittest.TestCase):
             id=ObjectId("5f50c31e8a7d4b1c9c9b0b1e"),
             new_name="Updated GPhotos",
             new_read_write_credentials=new_mock_credentials,
-            new_read_only_credentials=new_mock_credentials,
         )
 
         with self.assertRaisesRegex(ValueError, "GPhotos Config ID .* does not exist"):

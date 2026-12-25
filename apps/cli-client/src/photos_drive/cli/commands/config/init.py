@@ -92,7 +92,6 @@ def init(
             AddGPhotosConfigRequest(
                 name=photos_store_name,
                 read_write_credentials=gphotos_rw_credentials,
-                read_only_credentials=gphotos_rw_credentials,
             )
         )
     else:

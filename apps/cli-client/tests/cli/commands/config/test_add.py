@@ -43,11 +43,6 @@ class TestAddCli(unittest.TestCase):
                 + 'read_write_client_id = test_client_id\n'
                 + 'read_write_client_secret = test_client_secret\n'
                 + 'read_write_token_uri = https://oauth2.googleapis.com/token\n'
-                + 'read_only_token = test_token_2\n'
-                + 'read_only_refresh_token = test_refresh_token_2\n'
-                + 'read_only_client_id = test_client_id_2\n'
-                + 'read_only_client_secret = test_client_secret_2\n'
-                + 'read_only_token_uri = https://oauth2.googleapis.com/token\n'
                 + '\n'
                 + '[5f50c31e8a7d4b1c9c9b0b1c]\n'
                 + 'type = root_album\n'
@@ -65,8 +60,6 @@ class TestAddCli(unittest.TestCase):
         mock_get_pass.side_effect = [
             'clientId1',
             'clientSecret1',
-            'clientId2',
-            'clientSecret2',
         ]
 
         # Test setup: mock InstalledAppFlow
@@ -115,11 +108,6 @@ class TestAddCli(unittest.TestCase):
             self.assertIn('read_write_client_id = clientId1', content)
             self.assertIn('read_write_client_secret = clientSecret1', content)
             self.assertIn('read_write_token_uri = google.com', content)
-            self.assertIn('read_only_token = 123', content)
-            self.assertIn('read_only_refresh_token = 456', content)
-            self.assertIn('read_only_client_id = clientId1', content)
-            self.assertIn('read_only_client_secret = clientSecret1', content)
-            self.assertIn('read_only_token_uri = google.com', content)
 
     def test_add_mongodb(self):
         # Test setup: mock MongoClient

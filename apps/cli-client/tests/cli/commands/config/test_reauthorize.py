@@ -11,7 +11,6 @@ from typer.testing import CliRunner
 
 from photos_drive.cli.app import build_app
 from photos_drive.cli.shared.inputs import (
-    READ_ONLY_SCOPES,
     READ_WRITE_SCOPES,
 )
 from photos_drive.shared.core.albums.album_id import AlbumId
@@ -46,11 +45,6 @@ class TestReauthorizeCli(unittest.TestCase):
                 + 'read_write_client_id = test_client_id\n'
                 + 'read_write_client_secret = test_client_secret\n'
                 + 'read_write_token_uri = https://oauth2.googleapis.com/token\n'
-                + 'read_only_token = test_token_2\n'
-                + 'read_only_refresh_token = test_refresh_token_2\n'
-                + 'read_only_client_id = test_client_id_2\n'
-                + 'read_only_client_secret = test_client_secret_2\n'
-                + 'read_only_token_uri = https://oauth2.googleapis.com/token\n'
                 + '\n'
                 + '[5f50c31e8a7d4b1c9c9b0b1c]\n'
                 + 'type = root_album\n'
@@ -69,8 +63,6 @@ class TestReauthorizeCli(unittest.TestCase):
         mock_get_pass.side_effect = [
             'clientId1',
             'clientSecret1',
-            'clientId2',
-            'clientSecret2',
         ]
 
         # Test setup: mock InstalledAppFlow
@@ -83,19 +75,10 @@ class TestReauthorizeCli(unittest.TestCase):
             client_secret="clientSecret1",
             scopes=READ_WRITE_SCOPES,
         )
-        mock_iaf_2 = MagicMock()
-        mock_iaf_2.credentials = Credentials(
-            token="abc",
-            refresh_token="def",
-            token_uri="python.com",
-            client_id="clientId2",
-            client_secret="clientSecret2",
-            scopes=READ_ONLY_SCOPES,
-        )
         mock_from_client_config = patch.object(
             InstalledAppFlow, 'from_client_config'
         ).start()
-        mock_from_client_config.side_effect = [mock_iaf_1, mock_iaf_2]
+        mock_from_client_config.side_effect = [mock_iaf_1]
 
         # Act: run the cli
         runner = CliRunner()
@@ -110,7 +93,7 @@ class TestReauthorizeCli(unittest.TestCase):
                 "--config-file",
                 self.temp_file_path,
             ],
-            input="yes\nbob@gmail.com\nyes\nyes\nyes\nyes\n",
+            input="yes\nbob@gmail.com\nyes\nyes\n",
         )
 
         # Test assert: check on output
@@ -120,8 +103,6 @@ class TestReauthorizeCli(unittest.TestCase):
             + 'Do you want to change the name? (Y/N): '
             + 'Enter new name: '
             + 'Do you want to change the read+write credentials? (Y/N): '
-            + 'Do you want to use existing client ID / client secrets? (Y/N): '
-            + 'Do you want to change the read-only credentials? (Y/N): '
             + 'Do you want to use existing client ID / client secrets? (Y/N): '
             + f'Successfully updated gphotos config {self.gphotos_client_id}\n',
         )
@@ -137,11 +118,6 @@ class TestReauthorizeCli(unittest.TestCase):
             self.assertIn('read_write_client_id = clientId1', content)
             self.assertIn('read_write_client_secret = clientSecret1', content)
             self.assertIn('read_write_token_uri = google.com', content)
-            self.assertIn('read_only_token = abc', content)
-            self.assertIn('read_only_refresh_token = def', content)
-            self.assertIn('read_only_client_id = clientId2', content)
-            self.assertIn('read_only_client_secret = clientSecret2', content)
-            self.assertIn('read_only_token_uri = python.com', content)
 
     def test_reauthorize_mongodb(self):
         # Test setup: mock MongoClient
