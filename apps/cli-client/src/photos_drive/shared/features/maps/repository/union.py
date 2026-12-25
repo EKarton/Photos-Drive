@@ -53,6 +53,12 @@ class UnionMapCellsRepository(MapCellsRepository):
         for repo in self._repositories:
             repo.remove_many_media_items(media_item_ids)
 
+    def get_all_media_item_ids(self) -> set[MediaItemId]:
+        media_item_ids: set[MediaItemId] = set()
+        for repo in self._repositories:
+            media_item_ids.update(repo.get_all_media_item_ids())
+        return media_item_ids
+
 
 def create_union_map_cells_repository_from_db_clients(
     mongodb_clients_repo: MongoDBClientsRepository,

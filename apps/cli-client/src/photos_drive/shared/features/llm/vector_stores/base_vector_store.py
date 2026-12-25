@@ -176,6 +176,30 @@ class BaseVectorStore(ABC):
         '''
 
     @abstractmethod
+    def delete_media_item_embeddings_by_ids(
+        self, embedding_ids: list[MediaItemEmbeddingId]
+    ):
+        '''
+        Deletes a list of media item embeddings by their embedding IDs
+
+        Args:
+            embedding_ids (list[MediaItemEmbeddingId]): A list of embedding IDs
+        '''
+
+    @abstractmethod
+    def get_all_embedding_media_item_ids(
+        self,
+    ) -> dict[MediaItemEmbeddingId, MediaItemId]:
+        '''
+        Returns a mapping from every stored embedding ID to its media item ID
+        without loading the embedding vectors.
+
+        Returns:
+            dict[MediaItemEmbeddingId, MediaItemId]: Embedding IDs mapped to media item
+                IDs.
+        '''
+
+    @abstractmethod
     def get_relevent_media_item_embeddings(
         self, query: QueryMediaItemEmbeddingRequest
     ) -> list[MediaItemEmbedding]:

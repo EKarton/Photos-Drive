@@ -110,6 +110,24 @@ def pretty_print_items_to_delete(items_to_delete: ItemsToDelete):
             ]
         )
 
+    for map_cell_media_item_id in items_to_delete.map_cell_media_item_ids_to_delete:
+        table.add_row(
+            [
+                colored('Map Cells (Media Item)', "red"),
+                colored(map_cell_media_item_id.client_id, "red"),
+                colored(map_cell_media_item_id.object_id, 'red'),
+            ]
+        )
+
+    for embedding_id in items_to_delete.embedding_ids_to_delete:
+        table.add_row(
+            [
+                colored('Vector Embedding', "red"),
+                colored(embedding_id.vector_store_id, "red"),
+                colored(embedding_id.object_id, 'red'),
+            ]
+        )
+
     for gphotos_media_item_id in items_to_delete.gphotos_media_item_ids_to_delete:
         table.add_row(
             [
@@ -125,6 +143,14 @@ def pretty_print_items_to_delete(items_to_delete: ItemsToDelete):
     print(table)
     print("Albums to delete:", len(items_to_delete.album_ids_to_delete))
     print("Media Items to delete:", len(items_to_delete.media_item_ids_to_delete))
+    print(
+        "Map Cells (Media Items) to delete:",
+        len(items_to_delete.map_cell_media_item_ids_to_delete),
+    )
+    print(
+        "Vector Embeddings to delete:",
+        len(items_to_delete.embedding_ids_to_delete),
+    )
     print(
         "GPhotos Media Items to delete:",
         len(items_to_delete.gphotos_media_item_ids_to_delete),
