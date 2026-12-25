@@ -1,22 +1,10 @@
+import './instrumentation';
 import Cluster from 'cluster';
 import OS from 'os';
 import Process from 'process';
-import dotenv from 'dotenv';
-import { initTelemetry, shutdownTelemetry } from './utils/telemetry';
-
-dotenv.config();
-
-// Initialize OpenTelemetry in worker processes before Express, MongoDB, or Pino
-// are imported so module instrumentations can hook them.
-if (!Cluster.isPrimary) {
-  initTelemetry();
-}
-
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const { App } = require('./app') as typeof import('./app');
-const { default: logger } =
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  require('./utils/logger') as typeof import('./utils/logger');
+import { App } from './app';
+import logger from './utils/logger';
+import { shutdownTelemetry } from './utils/telemetry';
 
 let numRetries = 3;
 
