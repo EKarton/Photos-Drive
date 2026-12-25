@@ -33,3 +33,8 @@ Refer to [this guide](./docs/setup.md) for a step-by-step guide on how to set up
 1. To run tests, run `pnpm test`. It automatically runs code coverage, and puts the code coverage under the `./coverage` folder.
 
 1. To run tests for a particular file, run tests like this: `pnpm test tests/middlewares`
+
+## Observability
+
+- **Tracing & Metrics**: OpenTelemetry (OTLP `http/protobuf`, compatible with New Relic and any OTLP backend) is integrated for HTTP/Express requests, MongoDB queries, Pino log-trace correlation, and Node.js runtime metrics. Enable it by setting standard `OTEL_*` environment variables (e.g., `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME`, and `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta` for New Relic). When `OTEL_EXPORTER_OTLP_ENDPOINT` is unset, telemetry is disabled.
+- **Logs**: Structured logging via `pino` to stdout, automatically enriched with trace and span IDs when OpenTelemetry is enabled.
