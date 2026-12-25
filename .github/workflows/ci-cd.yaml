@@ -1,0 +1,627 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # =========================================================================
+  # Change Detection
+  # =========================================================================
+  changes:
+    name: Detect changed apps
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      cli_client: ${{ steps.filter.outputs.cli_client }}
+      web_api: ${{ steps.filter.outputs.web_api }}
+      web_ui: ${{ steps.filter.outputs.web_ui }}
+      workflow: ${{ steps.filter.outputs.workflow }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Filter changed paths
+        id: filter
+        uses: dorny/paths-filter@v4
+        with:
+          predicate-quantifier: some-with-excludes
+          filters: |
+            cli_client:
+              - 'apps/cli-client/**'
+              - '!apps/cli-client/**/*.md'
+              - '!apps/cli-client/docs/**'
+            web_api:
+              - 'apps/web-api/**'
+              - '!apps/web-api/**/*.md'
+              - '!apps/web-api/docs/**'
+            web_ui:
+              - 'apps/web-ui/**'
+              - '!apps/web-ui/**/*.md'
+              - '!apps/web-ui/docs/**'
+            workflow:
+              - '.github/workflows/ci-cd.yaml'
+
+  # =========================================================================
+  # CLI Client (apps/cli-client)
+  # =========================================================================
+  cli-client-lint:
+    name: CLI Client - Lint
+    needs: [changes]
+    if: >-
+      needs.changes.outputs.cli_client == 'true' ||
+      (github.event_name == 'pull_request' && needs.changes.outputs.workflow == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: "apps/cli-client/uv.lock"
+
+      - name: Install dependencies and lint
+        working-directory: ./apps/cli-client
+        run: |
+          uv sync --frozen --all-groups
+          uv run mypy ./src ./tests
+          uv run flake8 ./src ./tests
+          uv run isort --check --diff ./src ./tests
+          uv run black --check --diff ./src ./tests
+
+  cli-client-test:
+    name: CLI Client - Test
+    needs: [changes]
+    if: >-
+      needs.changes.outputs.cli_client == 'true' ||
+      (github.event_name == 'pull_request' && needs.changes.outputs.workflow == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: "apps/cli-client/uv.lock"
+
+      - name: Set up ExifTool
+        uses: woss/exiftool-action@v12.87
+
+      - name: Install dependencies and run tests
+        working-directory: ./apps/cli-client
+        run: |
+          uv sync --frozen --all-groups
+          uv run coverage run --source=photos_drive -m pytest
+          uv run coverage report -m
+
+  cli-client-check-version:
+    name: CLI Client - Check Version Bump
+    needs: [changes]
+    if: needs.changes.outputs.cli_client == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
+
+      - name: Verify pyproject.toml version was incremented
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_BRANCH: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            BASE_REF="origin/$BASE_BRANCH"
+          elif [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ] || [ -z "$BEFORE_SHA" ]; then
+            BASE_REF="HEAD~1"
+          else
+            BASE_REF="$BEFORE_SHA"
+          fi
+
+          BASE_TOML=$(git show "$BASE_REF:apps/cli-client/pyproject.toml")
+          export BASE_TOML
+          export BASE_REF
+
+          uv run --no-project --with packaging python - <<'EOF'
+          import json
+          import os
+          import sys
+          import tomllib
+          import urllib.request
+          from pathlib import Path
+          from packaging.version import Version
+
+          base_data = tomllib.loads(os.environ["BASE_TOML"])
+          head_data = tomllib.loads(Path("apps/cli-client/pyproject.toml").read_text(encoding="utf-8"))
+
+          package_name = head_data["project"]["name"]
+          base_ver = Version(base_data["project"]["version"])
+          head_ver = Version(head_data["project"]["version"])
+
+          print(f"Base version ({os.environ['BASE_REF']}): {base_ver}")
+          print(f"Head version: {head_ver}")
+
+          if head_ver <= base_ver:
+              print(
+                  f"::error file=apps/cli-client/pyproject.toml::Version ({head_ver}) must be "
+                  f"incremented above {base_ver}. Run 'uv version --bump patch|minor|major' "
+                  f"in apps/cli-client.",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          if os.environ.get("EVENT_NAME") == "pull_request":
+              with urllib.request.urlopen(f"https://pypi.org/pypi/{package_name}/json", timeout=30) as resp:
+                  pypi_ver = Version(json.load(resp)["info"]["version"])
+              print(f"PyPI version ({package_name}): {pypi_ver}")
+              if head_ver <= pypi_ver:
+                  print(
+                      f"::error file=apps/cli-client/pyproject.toml::Version ({head_ver}) must be "
+                      f"higher than PyPI version ({pypi_ver}).",
+                      file=sys.stderr,
+                  )
+                  sys.exit(1)
+
+          print("Version increment verified.")
+          EOF
+
+  cli-client-publish:
+    name: CLI Client - Publish to PyPI
+    needs: [changes, cli-client-lint, cli-client-test, cli-client-check-version]
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.changes.outputs.cli_client == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: "apps/cli-client/uv.lock"
+
+      - name: Read package metadata
+        id: metadata
+        working-directory: ./apps/cli-client
+        run: |
+          python3 - <<'EOF'
+          import os
+          import tomllib
+          from pathlib import Path
+
+          data = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"name={data['project']['name']}\n")
+              out.write(f"version={data['project']['version']}\n")
+          EOF
+
+      - name: Check if version already exists on PyPI
+        id: check-pypi
+        env:
+          PACKAGE_NAME: ${{ steps.metadata.outputs.name }}
+          VERSION: ${{ steps.metadata.outputs.version }}
+        run: |
+          set -euo pipefail
+          HTTP_STATUS=$(curl -s -o /tmp/pypi.json -w "%{http_code}" "https://pypi.org/pypi/${PACKAGE_NAME}/json")
+          if [ "$HTTP_STATUS" = "200" ]; then
+            if jq -e --arg v "$VERSION" '.releases[$v]' /tmp/pypi.json >/dev/null; then
+              echo "Version $VERSION already exists on PyPI. Skipping publish."
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "Version $VERSION not found on PyPI. Proceeding with publish."
+              echo "publish=true" >> "$GITHUB_OUTPUT"
+            fi
+          elif [ "$HTTP_STATUS" = "404" ]; then
+            echo "Package $PACKAGE_NAME not yet on PyPI. Proceeding with initial publish."
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Unexpected HTTP status $HTTP_STATUS from PyPI."
+            exit 1
+          fi
+
+      - name: Build and publish to PyPI
+        if: steps.check-pypi.outputs.publish == 'true'
+        working-directory: ./apps/cli-client
+        env:
+          PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}
+        run: |
+          uv build
+          uv publish --token "$PYPI_TOKEN"
+
+  # =========================================================================
+  # Web API (apps/web-api)
+  # =========================================================================
+  web-api-lint:
+    name: Web API - Lint
+    needs: [changes]
+    if: >-
+      needs.changes.outputs.web_api == 'true' ||
+      (github.event_name == 'pull_request' && needs.changes.outputs.workflow == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "9.6.0"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/web-api/pnpm-lock.yaml
+
+      - name: Install dependencies and lint
+        working-directory: ./apps/web-api
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm lint
+
+  web-api-test:
+    name: Web API - Test
+    needs: [changes]
+    if: >-
+      needs.changes.outputs.web_api == 'true' ||
+      (github.event_name == 'pull_request' && needs.changes.outputs.workflow == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "9.6.0"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/web-api/pnpm-lock.yaml
+
+      - name: Install dependencies and run tests
+        working-directory: ./apps/web-api
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm test
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_SECRET }}
+          directory: ./apps/web-api/coverage/
+          flags: unittests
+
+  web-api-build:
+    name: Web API - Build Docker Image
+    needs: [changes]
+    if: >-
+      github.event_name == 'pull_request' &&
+      (needs.changes.outputs.web_api == 'true' || needs.changes.outputs.workflow == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./apps/web-api
+          file: ./apps/web-api/Dockerfile
+          push: false
+          cache-from: type=gha
+
+  web-api-publish:
+    name: Web API - Publish Docker Image
+    needs: [changes, web-api-lint, web-api-test]
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.changes.outputs.web_api == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Generate timestamp tag
+        run: echo "TIMESTAMP_TAG=$(date +%Y%m%d_%H%M%S)" >> "$GITHUB_ENV"
+
+      - name: Extract Docker metadata
+        id: docker-metadata
+        uses: docker/metadata-action@v5
+        with:
+          images: ekarton/photos-drive-webapi
+          tags: |
+            type=raw,value=latest
+            type=sha,prefix=sha-
+            type=raw,value=${{ env.TIMESTAMP_TAG }}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          push: true
+          context: ./apps/web-api
+          file: ./apps/web-api/Dockerfile
+          tags: ${{ steps.docker-metadata.outputs.tags }}
+          labels: ${{ steps.docker-metadata.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  web-api-deploy-test-render:
+    name: Web API - Deploy Render (Test)
+    needs: [changes, web-api-publish]
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.changes.outputs.web_api == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Trigger Render Test deployment
+        run: curl -f -X POST "${{ secrets.RENDER_DEPLOY_TEST_APP_HOOK_URL }}"
+
+  web-api-deploy-prod-azure:
+    name: Web API - Deploy Azure (Prod)
+    needs: [changes, web-api-publish]
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.changes.outputs.web_api == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Deploy web app using Azure credentials
+        uses: azure/webapps-deploy@v3
+        with:
+          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+          images: "docker.io/ekarton/photos-drive-webapi:latest"
+
+  web-api-deploy-prod-render:
+    name: Web API - Deploy Render (Prod)
+    needs: [changes, web-api-publish]
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.changes.outputs.web_api == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Trigger Render Prod deployment
+        run: curl -f -X POST "${{ secrets.RENDER_DEPLOY_PROD_APP_HOOK_URL }}"
+
+  # =========================================================================
+  # Web UI (apps/web-ui)
+  # =========================================================================
+  web-ui-lint:
+    name: Web UI - Lint
+    needs: [changes]
+    if: >-
+      needs.changes.outputs.web_ui == 'true' ||
+      (github.event_name == 'pull_request' && needs.changes.outputs.workflow == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: apps/web-ui/package-lock.json
+
+      - name: Install dependencies and lint
+        working-directory: ./apps/web-ui
+        run: |
+          npm ci
+          npm run lint
+
+  web-ui-test:
+    name: Web UI - Test
+    needs: [changes]
+    if: >-
+      needs.changes.outputs.web_ui == 'true' ||
+      (github.event_name == 'pull_request' && needs.changes.outputs.workflow == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: apps/web-ui/package-lock.json
+
+      - name: Install dependencies and run tests
+        working-directory: ./apps/web-ui
+        run: |
+          npm ci
+          npm run test
+
+  web-ui-build:
+    name: Web UI - Build
+    needs: [changes]
+    if: >-
+      needs.changes.outputs.web_ui == 'true' ||
+      (github.event_name == 'pull_request' && needs.changes.outputs.workflow == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: apps/web-ui/package-lock.json
+
+      - name: Install dependencies and build
+        working-directory: ./apps/web-ui
+        run: |
+          npm ci
+          npm run build
+
+  web-ui-visual-tests:
+    name: Web UI - Visual Regression Tests
+    needs: [changes]
+    if: >-
+      needs.changes.outputs.web_ui == 'true' ||
+      (github.event_name == 'pull_request' && needs.changes.outputs.workflow == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Keep the image tag pinned to match @playwright/test in apps/web-ui/package.json
+    # and apps/web-ui/e2e/docker-compose.yml for identical rendering locally and in CI.
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
+      options: --ipc=host
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: apps/web-ui/package-lock.json
+
+      - name: Install dependencies, build, and run visual regression tests
+        working-directory: ./apps/web-ui
+        run: |
+          npm ci
+          npm run build:e2e
+          npm run test:visual:local
+
+      - name: Upload Playwright visual diff report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-ui-visual-diff-report
+          path: |
+            apps/web-ui/e2e/playwright-report/
+            apps/web-ui/e2e/test-results/
+          retention-days: 7
+
+  web-ui-deploy:
+    name: Web UI - Deploy to Netlify
+    needs: [changes, web-ui-lint, web-ui-test, web-ui-build, web-ui-visual-tests]
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.changes.outputs.web_ui == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Trigger Netlify deployment
+        run: curl -f -X POST "${{ secrets.NETLIFY_DEPLOY_HOOK_URL }}"
+
+  # =========================================================================
+  # Branch Protection Gate (require ONLY "CI Gate" in GitHub Branch Protection)
+  # =========================================================================
+  ci-gate:
+    name: CI Gate
+    needs:
+      - changes
+      - cli-client-lint
+      - cli-client-test
+      - cli-client-check-version
+      - web-api-lint
+      - web-api-test
+      - web-api-build
+      - web-ui-lint
+      - web-ui-test
+      - web-ui-build
+      - web-ui-visual-tests
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all applicable CI checks passed
+        env:
+          NEEDS_JSON: ${{ toJson(needs) }}
+        run: |
+          set -euo pipefail
+          FAILED=$(echo "$NEEDS_JSON" | jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "\(.key): \(.value.result)"')
+          if [ -n "$FAILED" ]; then
+            echo "::error::One or more CI checks did not succeed:"
+            echo "$FAILED"
+            exit 1
+          fi
+          echo "All applicable CI checks passed."

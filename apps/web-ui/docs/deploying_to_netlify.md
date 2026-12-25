@@ -10,3 +10,15 @@ To deploy the app to Netlify, you need to set:
     - NG_APP_LOGIN_URL: The login url to the web api (ex: <http://localhost:3000/auth/v1/google>)
     - NG_APP_WEB_API_ENDPOINT: The endpoint to the web api (ex: <http://localhost:3000>)
 6. Set the build type to Angular
+
+## Deploying from GitHub Actions
+
+Production deploys are triggered by [ci-cd.yaml](../../../.github/workflows/ci-cd.yaml) after Web UI linting, tests, and build pass on `main`:
+
+1. In Netlify, go to **Site configuration → Build & deploy → Continuous deployment → Build hooks** and create a build hook targeting `main`.
+2. Add the generated hook URL as a GitHub repository secret named `NETLIFY_DEPLOY_HOOK_URL`.
+3. *(Recommended)* To prevent Netlify from auto-deploying `main` before GitHub Actions finishes (while still keeping PR Deploy Previews), set Netlify's **Build ignore command** (or `[build] ignore` in `netlify.toml`) to:
+
+   ```bash
+   [ "$CONTEXT" = "production" ] && [ -z "$INCOMING_HOOK_TITLE" ]
+   ```
