@@ -579,8 +579,8 @@ jobs:
             apps/web-ui/e2e/test-results/
           retention-days: 7
 
-  web-ui-deploy:
-    name: Web UI - Deploy to Netlify
+  web-ui-deploy-test-netlify:
+    name: Web UI - Deploy Netlify (Test)
     needs: [changes, web-ui-lint, web-ui-test, web-ui-build, web-ui-visual-tests]
     if: >-
       github.event_name == 'push' &&
@@ -589,8 +589,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Trigger Netlify deployment
-        run: curl -f -X POST "${{ secrets.NETLIFY_DEPLOY_HOOK_URL }}"
+      - name: Trigger Netlify Test deployment
+        run: curl -f -X POST "${{ secrets.NETLIFY_DEPLOY_TEST_APP_HOOK_URL }}"
+
+  web-ui-deploy-prod-netlify:
+    name: Web UI - Deploy Netlify (Prod)
+    needs: [changes, web-ui-lint, web-ui-test, web-ui-build, web-ui-visual-tests]
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.changes.outputs.web_ui == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Trigger Netlify Prod deployment
+        run: curl -f -X POST "${{ secrets.NETLIFY_DEPLOY_PROD_APP_HOOK_URL }}"
 
   # =========================================================================
   # Branch Protection Gate (require ONLY "CI Gate" in GitHub Branch Protection)

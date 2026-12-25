@@ -15,8 +15,8 @@ To deploy the app to Netlify, you need to set:
 
 Production deploys are triggered by [ci-cd.yaml](../../../.github/workflows/ci-cd.yaml) after Web UI linting, tests, and build pass on `main`:
 
-1. In Netlify, go to **Site configuration → Build & deploy → Continuous deployment → Build hooks** and create a build hook targeting `main`.
-2. Add the generated hook URL as a GitHub repository secret named `NETLIFY_DEPLOY_HOOK_URL`.
+1. In Netlify, go to **Site configuration → Build & deploy → Continuous deployment → Build hooks** and create a build hook targeting `main` for each site (Test and Prod).
+2. Add the generated hook URLs as GitHub repository secrets named `NETLIFY_DEPLOY_TEST_APP_HOOK_URL` and `NETLIFY_DEPLOY_PROD_APP_HOOK_URL`.
 3. *(Recommended)* To prevent Netlify from auto-deploying `main` before GitHub Actions finishes (while still keeping PR Deploy Previews), set Netlify's **Build ignore command** (or `[build] ignore` in `netlify.toml`) to:
 
    ```bash
