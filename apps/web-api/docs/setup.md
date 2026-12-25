@@ -60,6 +60,12 @@ This guide illustrates the steps needed to get your Photos Drive web api up and 
    PINO_LOG_LEVEL="error"
    CORS_FRONTEND_ENDPOINT="http://localhost:4200"
    NUM_FORKS=1
+
+   # Optional: OpenTelemetry (OTLP HTTP) tracing & metrics
+   # OTEL_SERVICE_NAME="photos-drive-web-api"
+   # OTEL_SERVICE_VERSION="1.0.0"
+   # OTEL_EXPORTER_OTLP_ENDPOINT="https://otlp.nr-data.net"
+   # OTEL_EXPORTER_OTLP_HEADERS="api-key=YOUR_API_KEY"
    ```
 
    where:
@@ -67,6 +73,7 @@ This guide illustrates the steps needed to get your Photos Drive web api up and 
    - `YOUR_JWT_PUBLIC_KEY` and `YOUR_JWT_PRIVATE_KEY` is the public and private key generated from step 4.
    - `YOUR_READ_WRITE_CONNECTION_STRING_TO_THE_VAULT_IN_MONGODB` is the MongoDB connection string to the config, if your config is in MongoDB.
    - `MAPBOX_API_TOKEN` is the Mapbox api token generated from step 2.
+   - `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS` are optional OpenTelemetry settings. When `OTEL_EXPORTER_OTLP_ENDPOINT` is set, the API exports traces (HTTP, Express, MongoDB, outgoing requests) and metrics (including Node.js runtime metrics) via OTLP/HTTP.
 
 ## Step 2: Running the web api locally
 
