@@ -3,6 +3,7 @@ import { SpanStatusCode, trace } from '@opentelemetry/api';
 import compression from 'compression';
 import cors from 'cors';
 import express, { Application, NextFunction, Request, Response } from 'express';
+import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import { MongoClient } from 'mongodb';
 import expressLogger from 'pino-http';
@@ -33,6 +34,7 @@ import { HeatmapGenerator } from './services/features/maps/HeatmapGenerator';
 import { MapCellsRepository } from './services/features/maps/MapCellsRepository';
 import { MapCellsRepositoryImpl } from './services/features/maps/MapCellsRepositoryImpl';
 import logger from './utils/logger';
+import { rateLimitKey } from './utils/rateLimitKey';
 
 export class App {
   private app: Application;
@@ -114,6 +116,17 @@ export class App {
         optionsSuccessStatus: 200
       })
     );
+    // Global pre-auth IP rate limit so unauthenticated traffic cannot flood
+    // JWT verification or downstream handlers.
+    this.app.use(
+      rateLimit({
+        windowMs: 15 * 60 * 1000,
+        max: 1500,
+        standardHeaders: true,
+        legacyHeaders: false,
+        keyGenerator: rateLimitKey
+      })
+    );
 
     this.app.use(healthRouter());
     this.app.use(await authRouter());
@@ -144,8 +157,8 @@ export class App {
             message: err.message
           });
         }
-        console.error(err.stack);
-        res.status(500).send({ error: err.message });
+        logger.error({ err }, 'Unhandled error');
+        res.status(500).send({ error: 'Internal Server Error' });
       }
     );
 

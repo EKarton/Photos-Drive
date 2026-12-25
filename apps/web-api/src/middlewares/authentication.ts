@@ -1,6 +1,10 @@
 import { NextFunction, Request, Response } from 'express';
 import { importSPKI, jwtVerify } from 'jose';
 import { getAppConfig } from '../app_config';
+import {
+  ACCESS_TOKEN_ISSUER,
+  ALLOWED_ACCESS_TOKEN_AUDIENCES
+} from '../utils/accessTokenClaims';
 import logger from '../utils/logger';
 
 /** The contents of an access token. */
@@ -26,7 +30,12 @@ export async function verifyAuthentication() {
     }
 
     try {
-      const decodedToken = await jwtVerify(accessToken, publicKey);
+      // Enforce issuer + audience so non-access JWTs signed with the same key
+      // (such as CLI login state or exchange tokens) can never be used here.
+      const decodedToken = await jwtVerify(accessToken, publicKey, {
+        issuer: ACCESS_TOKEN_ISSUER,
+        audience: ALLOWED_ACCESS_TOKEN_AUDIENCES
+      });
       req.decodedAccessToken = { id: decodedToken.payload.sub ?? '' };
       next();
     } catch (e) {
