@@ -4,6 +4,7 @@ import { concatLatestFrom } from '@ngrx/operators';
 import { Store } from '@ngrx/store';
 import { map, tap } from 'rxjs/operators';
 
+import { WINDOW } from '../../app.tokens';
 import * as themeActions from './theme.actions';
 import { selectIsDarkMode } from './theme.state';
 
@@ -11,13 +12,23 @@ import { selectIsDarkMode } from './theme.state';
 export class ThemeEffects {
   private readonly actions$ = inject(Actions);
   private readonly store = inject(Store);
+  private readonly window = inject(WINDOW);
 
   loadSavedTheme$ = createEffect(() => {
     return this.actions$.pipe(
       ofType(themeActions.loadSavedTheme),
       map(() => {
-        const savedTheme = localStorage.getItem('theme') || 'light';
-        return themeActions.setTheme({ isDark: savedTheme === 'dark' });
+        const savedTheme = this.window.localStorage.getItem('theme');
+        if (savedTheme === 'dark' || savedTheme === 'light') {
+          return themeActions.initializeTheme({
+            isDark: savedTheme === 'dark',
+          });
+        }
+
+        const prefersDark = this.window.matchMedia(
+          '(prefers-color-scheme: dark)',
+        ).matches;
+        return themeActions.initializeTheme({ isDark: prefersDark });
       }),
     );
   });
@@ -25,18 +36,32 @@ export class ThemeEffects {
   applyTheme$ = createEffect(
     () => {
       return this.actions$.pipe(
+        ofType(
+          themeActions.initializeTheme,
+          themeActions.setTheme,
+          themeActions.toggleTheme,
+        ),
+        concatLatestFrom(() => this.store.select(selectIsDarkMode)),
+        tap(([, isDark]) => {
+          const theme = isDark ? 'dark' : 'light';
+          this.window.document.documentElement.setAttribute(
+            'data-theme',
+            theme,
+          );
+          this.window.document.documentElement.setAttribute('class', theme);
+        }),
+      );
+    },
+    { dispatch: false },
+  );
+
+  persistTheme$ = createEffect(
+    () => {
+      return this.actions$.pipe(
         ofType(themeActions.setTheme, themeActions.toggleTheme),
         concatLatestFrom(() => this.store.select(selectIsDarkMode)),
         tap(([, isDark]) => {
-          if (isDark) {
-            document.documentElement.setAttribute('data-theme', 'dark');
-            document.documentElement.setAttribute('class', 'dark');
-            localStorage.setItem('theme', 'dark');
-          } else {
-            document.documentElement.setAttribute('data-theme', 'light');
-            document.documentElement.setAttribute('class', 'light');
-            localStorage.setItem('theme', 'light');
-          }
+          this.window.localStorage.setItem('theme', isDark ? 'dark' : 'light');
         }),
       );
     },
