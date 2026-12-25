@@ -1,0 +1,109 @@
+<div class="flex flex-col gap-3">
+  <div class="flex flex-col gap-1">
+    <label for="region-filter-mode" class="text-xs font-medium opacity-80">
+      Condition
+    </label>
+    <select
+      id="region-filter-mode"
+      data-testid="region-filter-mode-select"
+      class="select select-bordered select-sm w-full"
+      [ngModel]="mode()"
+      (ngModelChange)="mode.set($event)"
+    >
+      <option value="coordinates">Within</option>
+    </select>
+  </div>
+
+  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+    <div class="flex flex-col gap-1">
+      <label for="region-filter-lat" class="text-xs font-medium opacity-80">
+        Latitude
+      </label>
+      <input
+        id="region-filter-lat"
+        type="number"
+        step="any"
+        min="-90"
+        max="90"
+        placeholder="e.g. 37.7749"
+        data-testid="region-filter-lat-input"
+        class="input input-bordered input-sm w-full"
+        [ngModel]="latitudeInput()"
+        (ngModelChange)="latitudeInput.set($event === null ? '' : '' + $event)"
+      />
+    </div>
+    <div class="flex flex-col gap-1">
+      <label for="region-filter-lng" class="text-xs font-medium opacity-80">
+        Longitude
+      </label>
+      <input
+        id="region-filter-lng"
+        type="number"
+        step="any"
+        min="-180"
+        max="180"
+        placeholder="e.g. -122.4194"
+        data-testid="region-filter-lng-input"
+        class="input input-bordered input-sm w-full"
+        [ngModel]="longitudeInput()"
+        (ngModelChange)="longitudeInput.set($event === null ? '' : '' + $event)"
+      />
+    </div>
+  </div>
+
+  <div class="flex flex-col gap-1">
+    <label for="region-filter-radius" class="text-xs font-medium opacity-80">
+      Radius
+    </label>
+    <div class="join w-full">
+      <input
+        id="region-filter-radius"
+        type="number"
+        step="any"
+        min="0"
+        placeholder="e.g. 10"
+        data-testid="region-filter-radius-input"
+        class="input input-bordered input-sm join-item flex-1 min-w-0"
+        [ngModel]="radiusInput()"
+        (ngModelChange)="radiusInput.set($event === null ? '' : '' + $event)"
+      />
+      <select
+        aria-label="Distance unit"
+        data-testid="region-filter-unit-select"
+        class="select select-bordered select-sm join-item w-20"
+        [ngModel]="unit()"
+        (ngModelChange)="unit.set($event)"
+      >
+        <option value="km">km</option>
+        <option value="mi">mi</option>
+        <option value="m">m</option>
+      </select>
+    </div>
+  </div>
+
+  @if (validationError(); as error) {
+    <p data-testid="region-filter-error" class="text-xs text-error">
+      {{ error }}
+    </p>
+  }
+
+  <div class="flex items-center justify-end gap-2 pt-1">
+    <button
+      type="button"
+      data-testid="region-filter-panel-clear"
+      class="btn btn-sm btn-ghost"
+      (click)="clear()"
+    >
+      Clear
+    </button>
+    <button
+      type="button"
+      data-testid="region-filter-panel-apply"
+      class="btn btn-sm btn-primary"
+      [disabled]="!canApply()"
+      (click)="apply()"
+    >
+      Apply
+    </button>
+  </div>
+</div>

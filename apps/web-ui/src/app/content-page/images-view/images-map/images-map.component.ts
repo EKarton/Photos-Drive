@@ -21,6 +21,7 @@ import { Result } from '../../../shared/results/results';
 import { takeSuccessfulDataOrElse } from '../../../shared/results/utils/takeSuccessfulDataOrElse';
 import * as themeState from '../../../themes/store/theme.state';
 import { Heatmap } from '../../services/web-api/types/heatmap';
+import { ListMediaItemsLocationRange } from '../../services/web-api/types/list-media-items';
 import { ImagesMapStore } from './images-map.store';
 import {
   ImagesMapViewerComponent,
@@ -42,9 +43,14 @@ import {
 })
 export class ImagesMapComponent implements AfterViewInit, OnDestroy {
   readonly albumId = input<string>();
+  readonly includeSubAlbums = input<boolean>();
+  readonly earliestDateTaken = input<Date>();
+  readonly latestDateTaken = input<Date>();
+  readonly locationRange = input<ListMediaItemsLocationRange>();
 
   private readonly store = inject(Store);
   private readonly imagesMapViewStore = inject(ImagesMapStore);
+  private lastVisibleTiles: TileId[] = [];
 
   @ViewChild('fullscreenContainer', { static: true })
   fullscreenContainer!: ElementRef;
@@ -67,7 +73,7 @@ export class ImagesMapComponent implements AfterViewInit, OnDestroy {
 
   constructor() {
     effect(() => {
-      this.fetchTiles([], this.albumId());
+      this.fetchTiles(this.lastVisibleTiles, this.albumId());
     });
   }
 
@@ -111,9 +117,14 @@ export class ImagesMapComponent implements AfterViewInit, OnDestroy {
   }
 
   fetchTiles(tileIds: TileId[], albumId?: string) {
+    this.lastVisibleTiles = tileIds;
     this.imagesMapViewStore.loadTiles({
-      tileIds: tileIds,
+      tileIds,
       albumId,
+      includeSubAlbums: this.includeSubAlbums(),
+      earliestDateTaken: this.earliestDateTaken(),
+      latestDateTaken: this.latestDateTaken(),
+      locationRange: this.locationRange(),
     });
   }
 }

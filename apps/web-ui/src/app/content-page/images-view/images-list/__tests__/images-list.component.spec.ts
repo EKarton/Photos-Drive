@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideMockStore } from '@ngrx/store/testing';
 import { of } from 'rxjs';
@@ -6,7 +7,11 @@ import { of } from 'rxjs';
 import { RESIZE_OBSERVER_FACTORY_TOKEN } from '../../../../app.tokens';
 import { authState } from '../../../../auth/store';
 import { MockResizeObserverFactory } from '../../../../shared/resize-observer-factory/__mocks__/MockResizeObserverFactory';
-import { toSuccess } from '../../../../shared/results/results';
+import {
+  toFailure,
+  toPending,
+  toSuccess,
+} from '../../../../shared/results/results';
 import { GPhotosMediaItem } from '../../../services/web-api/types/gphotos-media-item';
 import {
   ListMediaItemsResponse,
@@ -227,9 +232,49 @@ describe('ImagesListComponent', () => {
     });
     fixture.detectChanges();
 
-    fixture.componentInstance.loadMoreMediaItems();
+    expect(fixture.nativeElement.querySelectorAll('app-image').length).toEqual(
+      2,
+    );
+
+    fixture.debugElement
+      .query(By.css('[infiniteScroll]'))
+      .triggerEventHandler('scrolled', {});
     fixture.detectChanges();
 
-    expect(fixture.componentInstance.images().length).toEqual(3);
+    expect(fixture.nativeElement.querySelectorAll('app-image').length).toEqual(
+      3,
+    );
+  });
+
+  it('should render loading, error, and empty states in the DOM', () => {
+    mockWebApiService.listMediaItems.and.returnValue(
+      of(toPending<ListMediaItemsResponse>()),
+    );
+    const pendingFixture = TestBed.createComponent(ImagesListComponent);
+    pendingFixture.componentRef.setInput('sortBy', {
+      field: ListMediaItemsSortByFields.ID,
+      direction: ListMediaItemsSortDirection.ASCENDING,
+    });
+    pendingFixture.detectChanges();
+    expect(
+      pendingFixture.nativeElement.querySelector(
+        '[data-testid="images-list-loading"]',
+      ),
+    ).toBeTruthy();
+
+    mockWebApiService.listMediaItems.and.returnValue(
+      of(toFailure<ListMediaItemsResponse>(new Error('Server unavailable'))),
+    );
+    const errorFixture = TestBed.createComponent(ImagesListComponent);
+    errorFixture.componentRef.setInput('sortBy', {
+      field: ListMediaItemsSortByFields.ID,
+      direction: ListMediaItemsSortDirection.ASCENDING,
+    });
+    errorFixture.detectChanges();
+    const errorEl: HTMLElement = errorFixture.nativeElement.querySelector(
+      '[data-testid="images-list-error"]',
+    );
+    expect(errorEl).toBeTruthy();
+    expect(errorEl.textContent).toContain('Server unavailable');
   });
 });
