@@ -124,5 +124,35 @@ class TestFakeVectorStore(unittest.TestCase):
         )
         self.assertEqual(results, [])
 
+    def test_get_all_embedding_media_item_ids_and_delete_by_ids(self):
+        added = self.store.add_media_item_embeddings(
+            [
+                CreateMediaItemEmbeddingRequest(
+                    embedding=self._make_embedding(1.0),
+                    media_item_id=MOCK_MEDIA_ITEM_ID_1,
+                    date_taken=MOCK_DATE_TAKEN,
+                ),
+                CreateMediaItemEmbeddingRequest(
+                    embedding=self._make_embedding(2.0),
+                    media_item_id=MOCK_MEDIA_ITEM_ID_2,
+                    date_taken=MOCK_DATE_TAKEN,
+                ),
+            ]
+        )
+        self.assertEqual(added[0].id.vector_store_id, self.store.get_store_id())
+        self.assertEqual(
+            self.store.get_all_embedding_media_item_ids(),
+            {
+                added[0].id: MOCK_MEDIA_ITEM_ID_1,
+                added[1].id: MOCK_MEDIA_ITEM_ID_2,
+            },
+        )
+
+        self.store.delete_media_item_embeddings_by_ids([added[0].id])
+        self.assertEqual(
+            self.store.get_all_embedding_media_item_ids(),
+            {added[1].id: MOCK_MEDIA_ITEM_ID_2},
+        )
+
     def _make_embedding(self, val=1.0):
         return np.full(self.embedding_dim, val, dtype=np.float32)
