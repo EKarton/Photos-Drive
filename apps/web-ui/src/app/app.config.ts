@@ -1,3 +1,7 @@
+import {
+  FullscreenOverlayContainer,
+  OverlayContainer,
+} from '@angular/cdk/overlay';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import {
   ApplicationConfig,
@@ -21,6 +25,7 @@ import { themeFeature } from './themes/store/theme.reducer';
 export const appConfig: ApplicationConfig = {
   providers: [
     provideAnimations(),
+    { provide: OverlayContainer, useClass: FullscreenOverlayContainer },
     provideHttpClient(
       withInterceptors([
         webApiAuthRequestInterceptor,

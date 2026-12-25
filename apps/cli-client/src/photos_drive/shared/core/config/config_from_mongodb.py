@@ -118,17 +118,7 @@ class ConfigFromMongoDb(Config):
                 client_secret=document["read_write_credentials"]["client_secret"],
             )
 
-            read_only_credentials = Credentials(
-                token=document["read_only_credentials"]["token"],
-                refresh_token=document["read_only_credentials"]["refresh_token"],
-                token_uri=document["read_only_credentials"]["token_uri"],
-                client_id=document["read_only_credentials"]["client_id"],
-                client_secret=document["read_only_credentials"]["client_secret"],
-            )
-
-            configs.append(
-                GPhotosConfig(id, name, read_write_credentials, read_only_credentials)
-            )
+            configs.append(GPhotosConfig(id, name, read_write_credentials))
 
         return configs
 
@@ -145,13 +135,6 @@ class ConfigFromMongoDb(Config):
                     "client_id": request.read_write_credentials.client_id,
                     "client_secret": request.read_write_credentials.client_secret,
                 },
-                "read_only_credentials": {
-                    "token": request.read_only_credentials.token,
-                    "refresh_token": request.read_only_credentials.refresh_token,
-                    "token_uri": request.read_only_credentials.token_uri,
-                    "client_id": request.read_only_credentials.client_id,
-                    "client_secret": request.read_only_credentials.client_secret,
-                },
             }
         )
 
@@ -159,7 +142,6 @@ class ConfigFromMongoDb(Config):
             id=cast(ObjectId, result.inserted_id),
             name=request.name,
             read_write_credentials=request.read_write_credentials,
-            read_only_credentials=request.read_only_credentials,
         )
 
     @override
@@ -177,15 +159,6 @@ class ConfigFromMongoDb(Config):
                 "token_uri": request.new_read_write_credentials.token_uri,
                 "client_id": request.new_read_write_credentials.client_id,
                 "client_secret": request.new_read_write_credentials.client_secret,
-            }
-
-        if request.new_read_only_credentials:
-            set_query["$set"]['read_only_credentials'] = {
-                "token": request.new_read_only_credentials.token,
-                "refresh_token": request.new_read_only_credentials.refresh_token,
-                "token_uri": request.new_read_only_credentials.token_uri,
-                "client_id": request.new_read_only_credentials.client_id,
-                "client_secret": request.new_read_only_credentials.client_secret,
             }
 
         collection = self.__mongodb_client["photos_drive"]["gphotos_configs"]

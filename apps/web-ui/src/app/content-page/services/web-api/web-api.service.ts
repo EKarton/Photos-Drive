@@ -96,6 +96,9 @@ export class WebApiService {
     if (request.albumId) {
       params = params.set('albumId', request.albumId);
     }
+    if (request.includeSubAlbums) {
+      params = params.set('includeSubAlbums', 'true');
+    }
     if (request.earliestDateTaken) {
       params = params.set('earliest', request.earliestDateTaken.toISOString());
     }
@@ -222,6 +225,21 @@ export class WebApiService {
 
     if (request.albumId) {
       params = params.set('albumId', request.albumId);
+    }
+    if (request.includeSubAlbums) {
+      params = params.set('includeSubAlbums', 'true');
+    }
+    if (request.earliestDateTaken) {
+      params = params.set('earliest', request.earliestDateTaken.toISOString());
+    }
+    if (request.latestDateTaken) {
+      params = params.set('latest', request.latestDateTaken.toISOString());
+    }
+    if (request.locationRange) {
+      params = params
+        .set('latitude', request.locationRange.latitude)
+        .set('longitude', request.locationRange.longitude)
+        .set('range', request.locationRange.range);
     }
 
     return this.httpClient

@@ -44,11 +44,6 @@ class TestConfigFromFile(unittest.TestCase):
                 + 'read_write_client_id = test_client_id\n'
                 + 'read_write_client_secret = test_client_secret\n'
                 + 'read_write_token_uri = https://oauth2.googleapis.com/token\n'
-                + 'read_only_token = test_token_2\n'
-                + 'read_only_refresh_token = test_refresh_token_2\n'
-                + 'read_only_client_id = test_client_id_2\n'
-                + 'read_only_client_secret = test_client_secret_2\n'
-                + 'read_only_token_uri = https://oauth2.googleapis.com/token\n'
                 + '\n'
                 + '[5f50c31e8a7d4b1c9c9b0b1c]\n'
                 + 'type = root_album\n'
@@ -151,11 +146,6 @@ class TestConfigFromFile(unittest.TestCase):
                 + 'read_write_client_id = test_client_id\n'
                 + 'read_write_client_secret = test_client_secret\n'
                 + 'read_write_token_uri = https://oauth2.googleapis.com/token\n'
-                + 'read_only_token = test_token_2\n'
-                + 'read_only_refresh_token = test_refresh_token_2\n'
-                + 'read_only_client_id = test_client_id_2\n'
-                + 'read_only_client_secret = test_client_secret_2\n'
-                + 'read_only_token_uri = https://oauth2.googleapis.com/token\n'
             )
 
         config = ConfigFromFile(self.temp_file_path)
@@ -186,11 +176,6 @@ class TestConfigFromFile(unittest.TestCase):
                 + 'read_write_client_id = test_client_id\n'
                 + 'read_write_client_secret = test_client_secret\n'
                 + 'read_write_token_uri = https://oauth2.googleapis.com/token\n'
-                + 'read_only_token = test_token_2\n'
-                + 'read_only_refresh_token = test_refresh_token_2\n'
-                + 'read_only_client_id = test_client_id_2\n'
-                + 'read_only_client_secret = test_client_secret_2\n'
-                + 'read_only_token_uri = https://oauth2.googleapis.com/token\n'
                 + '\n'
                 + '[5f50c31e8a7d4b1c9c9b0b1c]\n'
                 + 'type = root_album\n'
@@ -216,18 +201,6 @@ class TestConfigFromFile(unittest.TestCase):
             configs[0].read_write_credentials.token_uri,
             "https://oauth2.googleapis.com/token",
         )
-        self.assertEqual(configs[0].read_only_credentials.token, "test_token_2")
-        self.assertEqual(
-            configs[0].read_only_credentials.refresh_token, "test_refresh_token_2"
-        )
-        self.assertEqual(configs[0].read_only_credentials.client_id, "test_client_id_2")
-        self.assertEqual(
-            configs[0].read_only_credentials.client_secret, "test_client_secret_2"
-        )
-        self.assertEqual(
-            configs[0].read_only_credentials.token_uri,
-            "https://oauth2.googleapis.com/token",
-        )
 
     def test_add_gphotos_config(self):
         request = AddGPhotosConfigRequest(
@@ -239,13 +212,6 @@ class TestConfigFromFile(unittest.TestCase):
                 client_id="client_id_1",
                 client_secret="client_secret_1",
             ),
-            read_only_credentials=Credentials(
-                token="token2",
-                refresh_token="refresh_token_2",
-                token_uri="https://oauth2.googleapis.com/token",
-                client_id="client_id_2",
-                client_secret="client_secret_2",
-            ),
         )
         config_file = ConfigFromFile(self.temp_file_path)
         config = config_file.add_gphotos_config(request)
@@ -253,9 +219,6 @@ class TestConfigFromFile(unittest.TestCase):
         self.assertEqual(config.name, request.name)
         self.assert_credentials_are_equal(
             config.read_write_credentials, request.read_write_credentials
-        )
-        self.assert_credentials_are_equal(
-            config.read_only_credentials, request.read_only_credentials
         )
         with open(self.temp_file_path, 'r') as f:
             content = f.read()
@@ -269,11 +232,6 @@ class TestConfigFromFile(unittest.TestCase):
                 + "read_write_client_id = client_id_1\n"
                 + "read_write_client_secret = client_secret_1\n"
                 + "read_write_token_uri = https://oauth2.googleapis.com/token\n"
-                + "read_only_token = token2\n"
-                + "read_only_refresh_token = refresh_token_2\n"
-                + "read_only_client_id = client_id_2\n"
-                + "read_only_client_secret = client_secret_2\n"
-                + "read_only_token_uri = https://oauth2.googleapis.com/token\n"
                 + "\n",
             )
 
@@ -288,11 +246,6 @@ class TestConfigFromFile(unittest.TestCase):
                 + 'read_write_client_id = test_client_id\n'
                 + 'read_write_client_secret = test_client_secret\n'
                 + 'read_write_token_uri = https://oauth2.googleapis.com/token\n'
-                + 'read_only_token = test_token_2\n'
-                + 'read_only_refresh_token = test_refresh_token_2\n'
-                + 'read_only_client_id = test_client_id_2\n'
-                + 'read_only_client_secret = test_client_secret_2\n'
-                + 'read_only_token_uri = https://oauth2.googleapis.com/token\n'
             )
         config_file = ConfigFromFile(self.temp_file_path)
 
@@ -302,13 +255,6 @@ class TestConfigFromFile(unittest.TestCase):
             new_read_write_credentials=Credentials(
                 token="123",
                 refresh_token="456",
-                token_uri="https://yahoo.googleapis.com/token",
-                client_id="myId",
-                client_secret="mySecret",
-            ),
-            new_read_only_credentials=Credentials(
-                token="abc",
-                refresh_token="def",
                 token_uri="https://yahoo.googleapis.com/token",
                 client_id="myId",
                 client_secret="mySecret",
@@ -328,11 +274,6 @@ class TestConfigFromFile(unittest.TestCase):
                 + 'read_write_client_id = myId\n'
                 + 'read_write_client_secret = mySecret\n'
                 + 'read_write_token_uri = https://yahoo.googleapis.com/token\n'
-                + 'read_only_token = abc\n'
-                + 'read_only_refresh_token = def\n'
-                + 'read_only_client_id = myId\n'
-                + 'read_only_client_secret = mySecret\n'
-                + 'read_only_token_uri = https://yahoo.googleapis.com/token\n'
                 + "\n",
             )
 
@@ -345,13 +286,6 @@ class TestConfigFromFile(unittest.TestCase):
             new_read_write_credentials=Credentials(
                 token="123",
                 refresh_token="456",
-                token_uri="https://yahoo.googleapis.com/token",
-                client_id="myId",
-                client_secret="mySecret",
-            ),
-            new_read_only_credentials=Credentials(
-                token="abc",
-                refresh_token="def",
                 token_uri="https://yahoo.googleapis.com/token",
                 client_id="myId",
                 client_secret="mySecret",
@@ -382,13 +316,6 @@ class TestConfigFromFile(unittest.TestCase):
                 client_id="myId",
                 client_secret="mySecret",
             ),
-            new_read_only_credentials=Credentials(
-                token="abc",
-                refresh_token="def",
-                token_uri="https://yahoo.googleapis.com/token",
-                client_id="myId",
-                client_secret="mySecret",
-            ),
         )
 
         with self.assertRaisesRegex(ValueError, "ID .* is not a GPhotos config"):
@@ -411,11 +338,6 @@ class TestConfigFromFile(unittest.TestCase):
                 + 'read_write_client_id = test_client_id\n'
                 + 'read_write_client_secret = test_client_secret\n'
                 + 'read_write_token_uri = https://oauth2.googleapis.com/token\n'
-                + 'read_only_token = test_token_2\n'
-                + 'read_only_refresh_token = test_refresh_token_2\n'
-                + 'read_only_client_id = test_client_id_2\n'
-                + 'read_only_client_secret = test_client_secret_2\n'
-                + 'read_only_token_uri = https://oauth2.googleapis.com/token\n'
                 + '\n'
                 + '[5f50c31e8a7d4b1c9c9b0b1c]\n'
                 + 'type = root_album\n'
@@ -446,11 +368,6 @@ class TestConfigFromFile(unittest.TestCase):
                 + 'read_write_client_id = test_client_id\n'
                 + 'read_write_client_secret = test_client_secret\n'
                 + 'read_write_token_uri = https://oauth2.googleapis.com/token\n'
-                + 'read_only_token = test_token_2\n'
-                + 'read_only_refresh_token = test_refresh_token_2\n'
-                + 'read_only_client_id = test_client_id_2\n'
-                + 'read_only_client_secret = test_client_secret_2\n'
-                + 'read_only_token_uri = https://oauth2.googleapis.com/token\n'
             )
 
         config = ConfigFromFile(self.temp_file_path)
@@ -474,11 +391,6 @@ class TestConfigFromFile(unittest.TestCase):
                 + 'read_write_client_id = test_client_id\n'
                 + 'read_write_client_secret = test_client_secret\n'
                 + 'read_write_token_uri = https://oauth2.googleapis.com/token\n'
-                + 'read_only_token = test_token_2\n'
-                + 'read_only_refresh_token = test_refresh_token_2\n'
-                + 'read_only_client_id = test_client_id_2\n'
-                + 'read_only_client_secret = test_client_secret_2\n'
-                + 'read_only_token_uri = https://oauth2.googleapis.com/token\n'
                 + '\n'
                 + '[5f50c31e8a7d4b1c9c9b0b1c]\n'
                 + 'type = root_album\n'

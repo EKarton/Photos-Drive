@@ -1,4 +1,5 @@
 import { HttpResponse } from '@angular/common/http';
+import { TestBed } from '@angular/core/testing';
 
 import { HttpCacheService, MAX_CACHE_SIZE } from '../http-cache.service';
 
@@ -7,7 +8,8 @@ describe('HttpCacheService', () => {
   const testUrl = '/api/test';
 
   beforeEach(() => {
-    service = new HttpCacheService();
+    TestBed.configureTestingModule({});
+    service = TestBed.inject(HttpCacheService);
     service.clear();
   });
 

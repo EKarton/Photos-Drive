@@ -21,6 +21,7 @@ import { MAPBOX_FACTORY_TOKEN } from '../../../../app.tokens';
 import { authState } from '../../../../auth/store';
 import { MediaViewerRequest } from '../../../media-viewer/media-viewer.request';
 import { Heatmap } from '../../../services/web-api/types/heatmap';
+import { ListMediaItemsLocationRange } from '../../../services/web-api/types/list-media-items';
 import { dialogsActions } from '../../../store/dialogs';
 import { ImageMapMarkerComponent } from './image-map-marker/image-map-marker.component';
 
@@ -37,6 +38,12 @@ const TILES_SOURCE_ID = 'tile-grid';
 const TILES_FILL_LAYER_ID = 'tile-grid-fill';
 const TILES_OUTLINE_LAYER_ID = 'tile-grid-outline';
 
+const REGION_SOURCE_ID = 'region-filter';
+const REGION_FILL_LAYER_ID = 'region-filter-fill';
+const REGION_OUTLINE_LAYER_ID = 'region-filter-outline';
+
+const EARTH_RADIUS_METERS = 6378137;
+
 @Component({
   selector: 'app-images-map-viewer',
   templateUrl: './images-map-viewer.component.html',
@@ -49,6 +56,7 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
   readonly showMarkers = input<boolean>(true);
   readonly showHeatmap = input<boolean>(true);
   readonly showTiles = input<boolean>(true);
+  readonly locationRange = input<ListMediaItemsLocationRange | undefined>();
 
   readonly visibleTilesChanged = output<TileId[]>();
 
@@ -57,6 +65,7 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
   private readonly showMarkers$ = toObservable(this.showMarkers);
   private readonly showHeatmap$ = toObservable(this.showHeatmap);
   private readonly showTiles$ = toObservable(this.showTiles);
+  private readonly locationRange$ = toObservable(this.locationRange);
 
   private readonly subscriptions = new Subscription();
 
@@ -100,6 +109,7 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
           this.map.once('styledata', () => {
             this.updateTileGridLayer(this.showTiles());
             this.updateHeatmapLayer(this.showHeatmap());
+            this.updateRegionFilterLayer(this.locationRange());
             this.updateImageMarkers(this.showMarkers());
           });
         }),
@@ -129,6 +139,18 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
       this.subscriptions.add(
         this.showTiles$.subscribe((showTiles) => {
           this.updateTileGridLayer(showTiles);
+        }),
+      );
+
+      this.subscriptions.add(
+        this.locationRange$.subscribe((locationRange) => {
+          this.updateRegionFilterLayer(locationRange);
+          if (locationRange) {
+            this.map.easeTo({
+              center: [locationRange.longitude, locationRange.latitude],
+              zoom: radiusMetersToZoom(locationRange.range),
+            });
+          }
         }),
       );
     });
@@ -422,6 +444,73 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
     }
   }
 
+  private updateRegionFilterLayer(
+    locationRange: ListMediaItemsLocationRange | undefined,
+  ) {
+    if (!locationRange) {
+      if (this.map.getLayer(REGION_FILL_LAYER_ID)) {
+        this.map.setLayoutProperty(REGION_FILL_LAYER_ID, 'visibility', 'none');
+      }
+      if (this.map.getLayer(REGION_OUTLINE_LAYER_ID)) {
+        this.map.setLayoutProperty(
+          REGION_OUTLINE_LAYER_ID,
+          'visibility',
+          'none',
+        );
+      }
+      return;
+    }
+
+    const circleGeoJson = createCircleGeoJson(
+      locationRange.longitude,
+      locationRange.latitude,
+      locationRange.range,
+    );
+
+    if (!this.map.getSource(REGION_SOURCE_ID)) {
+      this.map.addSource(REGION_SOURCE_ID, {
+        type: 'geojson',
+        data: circleGeoJson,
+      });
+
+      this.map.addLayer({
+        id: REGION_FILL_LAYER_ID,
+        type: 'fill',
+        source: REGION_SOURCE_ID,
+        paint: {
+          'fill-color': '#3b82f6',
+          'fill-opacity': 0.15,
+        },
+      });
+
+      this.map.addLayer({
+        id: REGION_OUTLINE_LAYER_ID,
+        type: 'line',
+        source: REGION_SOURCE_ID,
+        paint: {
+          'line-color': '#3b82f6',
+          'line-width': 2,
+        },
+      });
+    } else {
+      (this.map.getSource(REGION_SOURCE_ID) as mapboxgl.GeoJSONSource).setData(
+        circleGeoJson,
+      );
+    }
+
+    if (
+      this.map.getLayer(REGION_FILL_LAYER_ID) &&
+      this.map.getLayer(REGION_OUTLINE_LAYER_ID)
+    ) {
+      this.map.setLayoutProperty(REGION_FILL_LAYER_ID, 'visibility', 'visible');
+      this.map.setLayoutProperty(
+        REGION_OUTLINE_LAYER_ID,
+        'visibility',
+        'visible',
+      );
+    }
+  }
+
   private emitVisibleTiles() {
     const visibleTiles = this.getVisibleTiles();
     this.visibleTilesChanged.emit(visibleTiles);
@@ -448,4 +537,50 @@ function clampLat(lat: number): number {
 /** Clamp the longitude value from -179.99999 to 179.99999 */
 function clampLng(lng: number): number {
   return Math.max(-179.9999, Math.min(179.9999, lng));
+}
+
+function radiusMetersToZoom(radiusMeters: number): number {
+  const zoom = Math.log2((EARTH_RADIUS_METERS * Math.PI) / radiusMeters) - 1;
+  return Math.max(1, Math.min(18, zoom));
+}
+
+function createCircleGeoJson(
+  longitude: number,
+  latitude: number,
+  radiusMeters: number,
+  steps = 64,
+): GeoJSON.FeatureCollection {
+  const latRad = (latitude * Math.PI) / 180;
+  const lngRad = (longitude * Math.PI) / 180;
+  const angularDistance = radiusMeters / EARTH_RADIUS_METERS;
+  const coordinates: [number, number][] = [];
+
+  for (let i = 0; i <= steps; i++) {
+    const bearing = (2 * Math.PI * i) / steps;
+    const destLat = Math.asin(
+      Math.sin(latRad) * Math.cos(angularDistance) +
+        Math.cos(latRad) * Math.sin(angularDistance) * Math.cos(bearing),
+    );
+    const destLng =
+      lngRad +
+      Math.atan2(
+        Math.sin(bearing) * Math.sin(angularDistance) * Math.cos(latRad),
+        Math.cos(angularDistance) - Math.sin(latRad) * Math.sin(destLat),
+      );
+    coordinates.push([(destLng * 180) / Math.PI, (destLat * 180) / Math.PI]);
+  }
+
+  return {
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        geometry: {
+          type: 'Polygon',
+          coordinates: [coordinates],
+        },
+        properties: {},
+      },
+    ],
+  };
 }

@@ -39,6 +39,12 @@ export type AppConfig = {
 
   /** The Mapbox API token. */
   mapboxApiToken: string;
+
+  /** The OpenTelemetry service name. */
+  otelServiceName: string;
+
+  /** The OpenTelemetry OTLP exporter endpoint URL. */
+  otelExporterEndpoint: string;
 };
 
 const appConfigSchema = z
@@ -54,7 +60,9 @@ const appConfigSchema = z
     VAULT_FILE_PATH: z.string().default(''),
     VAULT_MONGODB: z.string().default(''),
     CORS_FRONTEND_ENDPOINT: z.string().min(1),
-    MAPBOX_API_TOKEN: z.string().default('')
+    MAPBOX_API_TOKEN: z.string().default(''),
+    OTEL_SERVICE_NAME: z.string().default('photos-drive-web-api'),
+    OTEL_EXPORTER_OTLP_ENDPOINT: z.string().default('')
   })
   .refine((data) => data.VAULT_FILE_PATH || data.VAULT_MONGODB, {
     message: 'Either VAULT_FILE_PATH or VAULT_MONGODB must be set',
@@ -80,6 +88,8 @@ export function getAppConfig(): AppConfig {
     vaultFilePath: env.VAULT_FILE_PATH,
     vaultMongoDb: env.VAULT_MONGODB,
     corsFrontendEndpoint: env.CORS_FRONTEND_ENDPOINT,
-    mapboxApiToken: env.MAPBOX_API_TOKEN
+    mapboxApiToken: env.MAPBOX_API_TOKEN,
+    otelServiceName: env.OTEL_SERVICE_NAME,
+    otelExporterEndpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT
   };
 }

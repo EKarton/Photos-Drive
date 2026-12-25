@@ -7,7 +7,6 @@ from typing_extensions import Annotated
 
 from photos_drive.cli.shared.config import build_config_from_options
 from photos_drive.cli.shared.inputs import (
-    READ_ONLY_SCOPES,
     READ_WRITE_SCOPES,
     prompt_user_for_gphotos_credentials,
     prompt_user_for_mongodb_connection_string,
@@ -74,15 +73,8 @@ def gphotos(
     new_read_write_credentials = __get_new_read_write_credentials(
         cur_config.read_write_credentials
     )
-    new_read_only_credentials = __get_new_read_only_credentials(
-        cur_config.read_only_credentials
-    )
 
-    has_change = (
-        new_name is not None
-        or new_read_write_credentials is not None
-        or new_read_only_credentials is not None
-    )
+    has_change = new_name is not None or new_read_write_credentials is not None
 
     if has_change:
         config.update_gphotos_config(
@@ -90,7 +82,6 @@ def gphotos(
                 id=id_obj,
                 new_name=new_name,
                 new_read_write_credentials=new_read_write_credentials,
-                new_read_only_credentials=new_read_only_credentials,
             )
         )
         print(f"Successfully updated gphotos config {id}")
@@ -183,22 +174,6 @@ def __get_new_read_write_credentials(existing_creds: Credentials) -> Credentials
 
     return prompt_user_for_gphotos_credentials(
         READ_WRITE_SCOPES, existing_creds.client_id, existing_creds.client_secret
-    )
-
-
-def __get_new_read_only_credentials(existing_creds: Credentials) -> Credentials | None:
-    if not prompt_user_for_yes_no_answer(
-        "Do you want to change the read-only credentials? (Y/N): "
-    ):
-        return None
-
-    if not prompt_user_for_yes_no_answer(
-        "Do you want to use existing client ID / client secrets? (Y/N): "
-    ):
-        return prompt_user_for_gphotos_credentials(READ_WRITE_SCOPES)
-
-    return prompt_user_for_gphotos_credentials(
-        READ_ONLY_SCOPES, existing_creds.client_id, existing_creds.client_secret
     )
 
 

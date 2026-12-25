@@ -75,15 +75,12 @@ class GPhotosConfig:
         id (ObjectId): The ID of this account.
         name (str): The name of the account.
         read_write_credentials (Credentials): The credentials to the account,
-            with read-write permissions
-        read_only_credentials (Credentials): The credentials to the account,
-            with read-only access.
+            with read-write permissions.
     '''
 
     id: ObjectId
     name: str
     read_write_credentials: Credentials
-    read_only_credentials: Credentials
 
 
 @dataclass(frozen=True)
@@ -94,14 +91,11 @@ class AddGPhotosConfigRequest:
     Attributes:
         name (str): The name of the account.
         read_write_credentials (Credentials): The credentials to the account,
-            with read-write permissions
-        read_only_credentials (Credentials): The credentials to the account,
-            with read-only access.
+            with read-write permissions.
     '''
 
     name: str
     read_write_credentials: Credentials
-    read_only_credentials: Credentials
 
 
 @dataclass(frozen=True)
@@ -112,16 +106,13 @@ class UpdateGPhotosConfigRequest:
     Attributes:
         id (ObjectId): The ID of the object.
         new_name (Optional[str]): The new name of the account, if present.
-        new_read_write_credentials (Optional[Credentials): The new credentials to the
+        new_read_write_credentials (Optional[Credentials]): The new credentials to the
             account, with read-write permissions, if present.
-        new_read_only_credentials (Optional[Credentials]): The new credentials to the
-            account, with read-only access, if present.
     '''
 
     id: ObjectId
     new_name: Optional[str] = None
     new_read_write_credentials: Optional[Credentials] = None
-    new_read_only_credentials: Optional[Credentials] = None
 
 
 @dataclass(frozen=True)

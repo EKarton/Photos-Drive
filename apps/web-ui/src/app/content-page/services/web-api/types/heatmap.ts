@@ -1,3 +1,5 @@
+import { ListMediaItemsLocationRange } from './list-media-items';
+
 /** Represents an entry to the heat map.  */
 export interface HeatmapPoints {
   count: number;
@@ -17,6 +19,10 @@ export interface GetHeatmapRequest {
   y: number;
   z: number;
   albumId?: string | undefined;
+  includeSubAlbums?: boolean;
+  earliestDateTaken?: Date;
+  latestDateTaken?: Date;
+  locationRange?: ListMediaItemsLocationRange;
 }
 
 /** Represents the api response from fetching the heatmap of a tile. */

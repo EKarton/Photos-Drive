@@ -1,0 +1,147 @@
+<div class="flex flex-col gap-3">
+  <div class="flex flex-col gap-1">
+    <label for="date-filter-operator" class="text-xs font-medium opacity-80">
+      Condition
+    </label>
+    <select
+      id="date-filter-operator"
+      data-testid="date-filter-operator-select"
+      class="select select-bordered select-sm w-full"
+      [ngModel]="operator()"
+      (ngModelChange)="changeOperator($event)"
+    >
+      <option value="after">After</option>
+      <option value="before">Before</option>
+      <option value="between">Between</option>
+    </select>
+  </div>
+
+  @if (operator() === 'between') {
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+      <div class="flex flex-col gap-1">
+        <label for="date-filter-start" class="text-xs font-medium opacity-80">
+          From
+        </label>
+        <input
+          id="date-filter-start"
+          type="date"
+          data-testid="date-filter-start-input"
+          class="input input-bordered input-sm w-full"
+          [ngModel]="firstDate()"
+          (ngModelChange)="firstDate.set($event)"
+        />
+      </div>
+      <div class="flex flex-col gap-1">
+        <label for="date-filter-end" class="text-xs font-medium opacity-80">
+          To
+        </label>
+        <input
+          id="date-filter-end"
+          type="date"
+          data-testid="date-filter-end-input"
+          class="input input-bordered input-sm w-full"
+          [ngModel]="secondDate()"
+          (ngModelChange)="secondDate.set($event)"
+        />
+      </div>
+    </div>
+
+    <div class="flex justify-center pt-1">
+      <calendar-range
+        data-testid="date-filter-calendar-range"
+        class="cally bg-base-100 border border-base-300 rounded-box w-full"
+        [attr.value]="callyRangeValue()"
+        (change)="selectRangeCalendarDate($event)"
+      >
+        <svg
+          aria-label="Previous month"
+          class="fill-current size-4"
+          slot="previous"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+        >
+          <path d="M15.75 19.5 8.25 12l7.5-7.5"></path>
+        </svg>
+        <svg
+          aria-label="Next month"
+          class="fill-current size-4"
+          slot="next"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+        >
+          <path d="m8.25 4.5 7.5 7.5-7.5 7.5"></path>
+        </svg>
+        <calendar-month></calendar-month>
+      </calendar-range>
+    </div>
+  } @else {
+    <div class="flex flex-col gap-1">
+      <label for="date-filter-single" class="text-xs font-medium opacity-80">
+        Date
+      </label>
+      <input
+        id="date-filter-single"
+        type="date"
+        data-testid="date-filter-single-input"
+        class="input input-bordered input-sm w-full"
+        [ngModel]="firstDate()"
+        (ngModelChange)="firstDate.set($event)"
+      />
+    </div>
+
+    <div class="flex justify-center pt-1">
+      <calendar-date
+        data-testid="date-filter-calendar-single"
+        class="cally bg-base-100 border border-base-300 rounded-box w-full"
+        [attr.value]="firstDate()"
+        (change)="selectSingleCalendarDate($event)"
+      >
+        <svg
+          aria-label="Previous month"
+          class="fill-current size-4"
+          slot="previous"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+        >
+          <path d="M15.75 19.5 8.25 12l7.5-7.5"></path>
+        </svg>
+        <svg
+          aria-label="Next month"
+          class="fill-current size-4"
+          slot="next"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+        >
+          <path d="m8.25 4.5 7.5 7.5-7.5 7.5"></path>
+        </svg>
+        <calendar-month></calendar-month>
+      </calendar-date>
+    </div>
+  }
+
+  @if (validationError(); as error) {
+    <p data-testid="date-filter-error" class="text-xs text-error">
+      {{ error }}
+    </p>
+  }
+
+  <div class="flex items-center justify-end gap-2 pt-1">
+    <button
+      type="button"
+      data-testid="date-filter-panel-clear"
+      class="btn btn-sm btn-ghost"
+      (click)="clear()"
+    >
+      Clear
+    </button>
+    <button
+      type="button"
+      data-testid="date-filter-panel-apply"
+      class="btn btn-sm btn-primary"
+      [disabled]="!canApply()"
+      (click)="apply()"
+    >
+      Apply
+    </button>
+  </div>
+</div>

@@ -135,13 +135,6 @@ class TestConfigFromMongoDb(unittest.TestCase):
                 client_id="new_client_id_1",
                 client_secret="new_client_secret_1",
             ),
-            read_only_credentials=Credentials(
-                token="new_token_2",
-                refresh_token="new_refresh_token_2",
-                token_uri="https://new.token.uri",
-                client_id="new_client_id_2",
-                client_secret="new_client_secret_2",
-            ),
         )
 
         config = self.config.add_gphotos_config(add_request)
@@ -151,16 +144,10 @@ class TestConfigFromMongoDb(unittest.TestCase):
         self.assert_credentials_are_equal(
             config.read_write_credentials, add_request.read_write_credentials
         )
-        self.assert_credentials_are_equal(
-            config.read_only_credentials, add_request.read_only_credentials
-        )
         self.assertEqual(config.id, retrieved_configs[0].id)
         self.assertEqual(config.name, retrieved_configs[0].name)
         self.assert_credentials_are_equal(
             config.read_write_credentials, retrieved_configs[0].read_write_credentials
-        )
-        self.assert_credentials_are_equal(
-            config.read_only_credentials, retrieved_configs[0].read_only_credentials
         )
 
     def test_add_gphotos_config(self):
@@ -173,22 +160,12 @@ class TestConfigFromMongoDb(unittest.TestCase):
                 client_id="new_client_id_1",
                 client_secret="new_client_secret_1",
             ),
-            read_only_credentials=Credentials(
-                token="new_token_2",
-                refresh_token="new_refresh_token_2",
-                token_uri="https://new.token.uri",
-                client_id="new_client_id_2",
-                client_secret="new_client_secret_2",
-            ),
         )
         config = self.config.add_gphotos_config(add_request)
 
         self.assertEqual(config.name, add_request.name)
         self.assert_credentials_are_equal(
             config.read_write_credentials, add_request.read_write_credentials
-        )
-        self.assert_credentials_are_equal(
-            config.read_only_credentials, add_request.read_only_credentials
         )
 
     def test_get_gphotos_config(self):
@@ -201,13 +178,6 @@ class TestConfigFromMongoDb(unittest.TestCase):
                     "token_uri": "https://new.token.uri",
                     "client_id": "new_client_id_1",
                     "client_secret": "new_client_secret_1",
-                },
-                "read_only_credentials": {
-                    "token": "new_token_2",
-                    "refresh_token": "new_refresh_token_2",
-                    "token_uri": "https://new.token.uri",
-                    "client_id": "new_client_id_2",
-                    "client_secret": "new_client_secret_2",
                 },
             }
         )
@@ -227,16 +197,6 @@ class TestConfigFromMongoDb(unittest.TestCase):
                 client_secret="new_client_secret_1",
             ),
         )
-        self.assert_credentials_are_equal(
-            configs[0].read_only_credentials,
-            Credentials(
-                token="new_token_2",
-                refresh_token="new_refresh_token_2",
-                token_uri="https://new.token.uri",
-                client_id="new_client_id_2",
-                client_secret="new_client_secret_2",
-            ),
-        )
 
     def test_update_gphotos_config(self):
         doc = self.mock_client["photos_drive"]["gphotos_configs"].insert_one(
@@ -248,13 +208,6 @@ class TestConfigFromMongoDb(unittest.TestCase):
                     "token_uri": "https://new.token.uri",
                     "client_id": "new_client_id_1",
                     "client_secret": "new_client_secret_1",
-                },
-                "read_only_credentials": {
-                    "token": "new_token_2",
-                    "refresh_token": "new_refresh_token_2",
-                    "token_uri": "https://new.token.uri",
-                    "client_id": "new_client_id_2",
-                    "client_secret": "new_client_secret_2",
                 },
             }
         )
@@ -268,13 +221,6 @@ class TestConfigFromMongoDb(unittest.TestCase):
                 token_uri="https://new.token.uri",
                 client_id="new_client_id_1b",
                 client_secret="new_client_secret_1b",
-            ),
-            new_read_only_credentials=Credentials(
-                token="new_token_2b",
-                refresh_token="new_refresh_token_2b",
-                token_uri="https://new.token.uri",
-                client_id="new_client_id_2b",
-                client_secret="new_client_secret_2b",
             ),
         )
         self.config.update_gphotos_config(request)
@@ -297,17 +243,6 @@ class TestConfigFromMongoDb(unittest.TestCase):
                 'client_secret': new_read_write_creds.client_secret,
             },
         )
-        new_read_only_creds = cast(Credentials, request.new_read_only_credentials)
-        self.assertEqual(
-            new_doc['read_only_credentials'],
-            {
-                'token': new_read_only_creds.token,
-                'refresh_token': new_read_only_creds.refresh_token,
-                'token_uri': new_read_only_creds.token_uri,
-                'client_id': new_read_only_creds.client_id,
-                'client_secret': new_read_only_creds.client_secret,
-            },
-        )
 
     def test_update_gphotos_config_with_unknown_id(self):
         update_request = UpdateGPhotosConfigRequest(
@@ -319,13 +254,6 @@ class TestConfigFromMongoDb(unittest.TestCase):
                 token_uri="https://new.token.uri",
                 client_id="new_client_id_1b",
                 client_secret="new_client_secret_1b",
-            ),
-            new_read_only_credentials=Credentials(
-                token="new_token_2b",
-                refresh_token="new_refresh_token_2b",
-                token_uri="https://new.token.uri",
-                client_id="new_client_id_2b",
-                client_secret="new_client_secret_2b",
             ),
         )
 
