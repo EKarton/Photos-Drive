@@ -1,0 +1,12 @@
+services:
+  playwright:
+    # Keep the Playwright version tag pinned to match @playwright/test in apps/web-ui/package.json.
+    image: mcr.microsoft.com/playwright:v1.66.1-noble
+    platform: linux/amd64
+    ipc: host
+    working_dir: /work
+    volumes:
+      - ..:/work
+    environment:
+      CI: ${CI:-}
+    command: npx playwright test

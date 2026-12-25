@@ -78,7 +78,6 @@ class InMemoryConfig(Config):
             id=new_id,
             name=request.name,
             read_write_credentials=request.read_write_credentials,
-            read_only_credentials=request.read_only_credentials,
         )
         self.__id_to_gphotos_config[new_id] = config
         return config
@@ -96,11 +95,6 @@ class InMemoryConfig(Config):
                 request.new_read_write_credentials
                 if request.new_read_write_credentials
                 else old_config.read_write_credentials
-            ),
-            read_only_credentials=(
-                request.new_read_only_credentials
-                if request.new_read_only_credentials
-                else old_config.read_only_credentials
             ),
         )
 

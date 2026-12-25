@@ -3,7 +3,11 @@ import { provideMockStore } from '@ngrx/store/testing';
 import { of } from 'rxjs';
 
 import { authState } from '../../../../auth/store';
-import { toFailure, toSuccess } from '../../../../shared/results/results';
+import {
+  toFailure,
+  toPending,
+  toSuccess,
+} from '../../../../shared/results/results';
 import {
   ListMediaItemsResponse,
   ListMediaItemsSortByFields,
@@ -69,13 +73,33 @@ describe('ImagesListStore', () => {
     store = TestBed.inject(ImagesListStore);
   });
 
-  it('should load initial page successfully', () => {
+  it('should set loading state while initial page is pending', () => {
+    mockWebApiService.listMediaItems.and.returnValue(
+      of(toPending<ListMediaItemsResponse>()),
+    );
+
+    store.loadInitialPage({ albumId: dummyAlbumId });
+
+    expect(store.isLoading()).toBeTrue();
+    expect(store.hasLoaded()).toBeFalse();
+    expect(store.error()).toBeUndefined();
+    expect(store.mediaItems()).toEqual([]);
+  });
+
+  it('should load initial page successfully with filter params', () => {
     mockWebApiService.listMediaItems.and.returnValue(
       of(toSuccess(dummyResponse)),
     );
+    const earliestDateTaken = new Date('2025-01-01T00:00:00.000Z');
+    const latestDateTaken = new Date('2025-12-31T23:59:59.000Z');
+    const locationRange = { latitude: 37.77, longitude: -122.41, range: 5000 };
 
     store.loadInitialPage({
       albumId: dummyAlbumId,
+      includeSubAlbums: true,
+      earliestDateTaken,
+      latestDateTaken,
+      locationRange,
       sortBy: {
         field: ListMediaItemsSortByFields.DATE_TAKEN,
         direction: ListMediaItemsSortDirection.ASCENDING,
@@ -84,6 +108,10 @@ describe('ImagesListStore', () => {
 
     expect(mockWebApiService.listMediaItems).toHaveBeenCalledWith(dummyToken, {
       albumId: dummyAlbumId,
+      includeSubAlbums: true,
+      earliestDateTaken,
+      latestDateTaken,
+      locationRange,
       sortBy: {
         field: ListMediaItemsSortByFields.DATE_TAKEN,
         direction: ListMediaItemsSortDirection.ASCENDING,
@@ -92,11 +120,15 @@ describe('ImagesListStore', () => {
       pageToken: undefined,
     });
     expect(store.mediaItems()).toEqual(dummyMediaItems);
+    expect(store.isLoading()).toBeFalse();
+    expect(store.hasLoaded()).toBeTrue();
+    expect(store.error()).toBeUndefined();
   });
 
-  it('should reset state on failed initial load', () => {
+  it('should set error state on failed initial load', () => {
+    const apiError = new Error('API error');
     mockWebApiService.listMediaItems.and.returnValue(
-      of(toFailure<ListMediaItemsResponse>(new Error('API error'))),
+      of(toFailure<ListMediaItemsResponse>(apiError)),
     );
 
     store.loadInitialPage({
@@ -107,19 +139,13 @@ describe('ImagesListStore', () => {
       },
     });
 
-    expect(mockWebApiService.listMediaItems).toHaveBeenCalledWith(dummyToken, {
-      albumId: dummyAlbumId,
-      sortBy: {
-        field: ListMediaItemsSortByFields.DATE_TAKEN,
-        direction: ListMediaItemsSortDirection.ASCENDING,
-      },
-      pageSize: undefined,
-      pageToken: undefined,
-    });
     expect(store.mediaItems()).toEqual([]);
+    expect(store.isLoading()).toBeFalse();
+    expect(store.hasLoaded()).toBeTrue();
+    expect(store.error()).toEqual(apiError);
   });
 
-  it('should append media items on load more', () => {
+  it('should append media items on load more and preserve filter params', () => {
     const firstPage: ListMediaItemsResponse = {
       mediaItems: dummyMediaItems,
       nextPageToken: 'next123',
@@ -141,31 +167,32 @@ describe('ImagesListStore', () => {
       nextPageToken: undefined,
     };
 
-    // Set up initial state manually
     mockWebApiService.listMediaItems.and.returnValue(of(toSuccess(firstPage)));
     store.loadInitialPage({
       albumId: dummyAlbumId,
+      includeSubAlbums: true,
       sortBy: {
         field: ListMediaItemsSortByFields.DATE_TAKEN,
         direction: ListMediaItemsSortDirection.ASCENDING,
       },
     });
+
+    mockWebApiService.listMediaItems.and.returnValue(
+      of(toPending<ListMediaItemsResponse>()),
+    );
+    store.loadMoreMediaItems();
+    expect(store.mediaItems()).toEqual(dummyMediaItems);
 
     mockWebApiService.listMediaItems.and.returnValue(of(toSuccess(secondPage)));
     store.loadMoreMediaItems();
 
-    expect(mockWebApiService.listMediaItems).toHaveBeenCalledTimes(2);
+    expect(mockWebApiService.listMediaItems).toHaveBeenCalledTimes(3);
     expect(mockWebApiService.listMediaItems).toHaveBeenCalledWith(dummyToken, {
       albumId: dummyAlbumId,
-      sortBy: {
-        field: ListMediaItemsSortByFields.DATE_TAKEN,
-        direction: ListMediaItemsSortDirection.ASCENDING,
-      },
-      pageSize: undefined,
-      pageToken: undefined,
-    });
-    expect(mockWebApiService.listMediaItems).toHaveBeenCalledWith(dummyToken, {
-      albumId: dummyAlbumId,
+      includeSubAlbums: true,
+      earliestDateTaken: undefined,
+      latestDateTaken: undefined,
+      locationRange: undefined,
       sortBy: {
         field: ListMediaItemsSortByFields.DATE_TAKEN,
         direction: ListMediaItemsSortDirection.ASCENDING,
@@ -177,6 +204,7 @@ describe('ImagesListStore', () => {
       ...dummyMediaItems,
       ...secondPage.mediaItems,
     ]);
+    expect(store.error()).toBeUndefined();
   });
 
   it('should handle errors when loading more media items fail', () => {
@@ -184,17 +212,18 @@ describe('ImagesListStore', () => {
       mediaItems: dummyMediaItems,
       nextPageToken: 'next123',
     };
+    const loadMoreError = new Error('API Error');
 
-    // Set up initial state manually
     mockWebApiService.listMediaItems.and.returnValue(of(toSuccess(firstPage)));
     store.loadInitialPage({ albumId: dummyAlbumId });
 
     mockWebApiService.listMediaItems.and.returnValue(
-      of(toFailure<ListMediaItemsResponse>(new Error('API Error'))),
+      of(toFailure<ListMediaItemsResponse>(loadMoreError)),
     );
     store.loadMoreMediaItems();
 
     expect(store.mediaItems()).toEqual([...dummyMediaItems]);
+    expect(store.error()).toEqual(loadMoreError);
   });
 
   it('should not load more if already at end of list', () => {
@@ -216,6 +245,10 @@ describe('ImagesListStore', () => {
     expect(mockWebApiService.listMediaItems).toHaveBeenCalledTimes(1);
     expect(mockWebApiService.listMediaItems).toHaveBeenCalledWith(dummyToken, {
       albumId: dummyAlbumId,
+      includeSubAlbums: undefined,
+      earliestDateTaken: undefined,
+      latestDateTaken: undefined,
+      locationRange: undefined,
       sortBy: {
         field: ListMediaItemsSortByFields.DATE_TAKEN,
         direction: ListMediaItemsSortDirection.ASCENDING,

@@ -30,13 +30,6 @@ class TestGPhotosClientsRepository(unittest.TestCase):
                     client_id="clientId1",
                     client_secret="clientSecret1",
                 ),
-                read_only_credentials=Credentials(
-                    token="token2",
-                    refresh_token="refreshToken2",
-                    token_uri="google.com",
-                    client_id="clientId2",
-                    client_secret="clientSecret2",
-                ),
             )
         )
         self.config.add_gphotos_config(
@@ -48,13 +41,6 @@ class TestGPhotosClientsRepository(unittest.TestCase):
                     token_uri="google.com",
                     client_id="clientId3",
                     client_secret="clientSecret3",
-                ),
-                read_only_credentials=Credentials(
-                    token="token4",
-                    refresh_token="refreshToken4",
-                    token_uri="google.com",
-                    client_id="clientId4",
-                    client_secret="clientSecret4",
                 ),
             )
         )

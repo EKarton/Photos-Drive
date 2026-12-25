@@ -211,6 +211,7 @@ describe('WebApiService', () => {
       const latestDateTaken = new Date(2025, 4, 2);
       const request: ListMediaItemsRequest = {
         albumId: 'album123',
+        includeSubAlbums: true,
         earliestDateTaken,
         latestDateTaken,
         locationRange: {
@@ -237,6 +238,7 @@ describe('WebApiService', () => {
           req.url ===
             `${environment.webApiEndpoint}/api/v1/media-items/search` &&
           req.params.get('albumId') === 'album123' &&
+          req.params.get('includeSubAlbums') === 'true' &&
           req.params.get('pageSize') === '10' &&
           req.params.get('pageToken') === 'page123' &&
           req.params.get('sortBy') === 'id' &&
@@ -467,12 +469,22 @@ describe('WebApiService', () => {
       req.flush(heatmap);
     });
 
-    it('should make a GET request to fetch heat map with albumId', () => {
+    it('should make a GET request to fetch heat map with albumId and filters', () => {
+      const earliestDateTaken = new Date('2025-01-01T00:00:00.000Z');
+      const latestDateTaken = new Date('2025-12-31T23:59:59.000Z');
       const request: GetHeatmapRequest = {
         x: 0,
         y: 0,
         z: 1,
         albumId: 'client1:album1',
+        includeSubAlbums: true,
+        earliestDateTaken,
+        latestDateTaken,
+        locationRange: {
+          latitude: 37.7749,
+          longitude: -122.4194,
+          range: 5000,
+        },
       };
       service.getHeatmap(accessToken, request).subscribe((response) => {
         expect(response).toEqual(toSuccess(heatmap));
@@ -484,7 +496,13 @@ describe('WebApiService', () => {
           req.params.get('x') === '0' &&
           req.params.get('y') === '0' &&
           req.params.get('z') === '1' &&
-          req.params.get('albumId') === 'client1:album1'
+          req.params.get('albumId') === 'client1:album1' &&
+          req.params.get('includeSubAlbums') === 'true' &&
+          req.params.get('earliest') === earliestDateTaken.toISOString() &&
+          req.params.get('latest') === latestDateTaken.toISOString() &&
+          req.params.get('latitude') === '37.7749' &&
+          req.params.get('longitude') === '-122.4194' &&
+          req.params.get('range') === '5000'
         );
       });
 
