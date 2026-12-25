@@ -118,15 +118,33 @@ For instance, to only run tests under `src/app/content-page/store/media-items`, 
 npm run test:in src/app/content-page/store/media-items
 ```
 
-### Running end-to-end tests
+### Running visual regression tests (light & dark mode)
 
-For end-to-end (e2e) testing, run:
+Full-page UI screenshot tests live in `e2e/visual/` and run inside a pinned Linux Playwright Docker container (`mcr.microsoft.com/playwright:v1.66.1-noble`, `linux/amd64`) so screenshots are deterministic across macOS, Linux, Windows, and GitHub Actions.
+
+Every test runs in Chromium across four viewport/theme projects (`desktop-light`, `desktop-dark`, `mobile-light`, `mobile-dark`) against mocked Web API, Google Photos, Mapbox, and Gemini fixtures—no backend or API secrets required.
+
+> **macOS tip:** Lightweight Docker runtimes like [OrbStack](https://orbstack.dev) or [Colima](https://github.com/abiosoft/colima) are recommended over Docker Desktop.
+
+To assert screenshots locally against the checked-in baselines:
 
 ```bash
-ng e2e
+npm run test:visual
 ```
 
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
+When you make an intentional UI change, regenerate the golden screenshots on your branch and commit the updated PNGs under `e2e/visual/__screenshots__/`:
+
+```bash
+npm run test:visual:update
+```
+
+To inspect visual diffs in Playwright's interactive HTML report after a failure:
+
+```bash
+npm run test:visual:report
+```
+
+> **Note:** Keep the `@playwright/test` version in `package.json`, the Docker image tag in `e2e/docker-compose.yml`, and the container image in `.github/workflows/check-pull-request-web-ui.yaml` pinned to the exact same version.
 
 ### Additional Resources
 
