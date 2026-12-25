@@ -3,6 +3,7 @@ import { Component, HostListener, inject, signal } from '@angular/core';
 
 import { environment } from '../../environments/environment';
 import { WINDOW } from '../app.tokens';
+import { generateOAuthState } from '../auth/oauth-state';
 import { ThemeToggleButtonComponent } from '../themes/components/theme-toggle-button/theme-toggle-button.component';
 
 @Component({
@@ -22,10 +23,8 @@ export class HomePageComponent {
 
   handleLoginClick() {
     this.window.localStorage.removeItem('auth_redirect_path');
-    const state =
-      Math.random().toString(36).substring(2) +
-      Math.random().toString(36).substring(2);
+    const state = generateOAuthState();
     this.window.sessionStorage.setItem('oauth_state', state);
-    this.window.location.href = `${environment.loginUrl}?select_account=true&state=${state}`;
+    this.window.location.href = `${environment.loginUrl}?select_account=true&state=${encodeURIComponent(state)}`;
   }
 }
