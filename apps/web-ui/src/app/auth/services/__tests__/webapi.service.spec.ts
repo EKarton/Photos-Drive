@@ -6,6 +6,7 @@ import {
 import { TestBed } from '@angular/core/testing';
 
 import { environment } from '../../../../environments/environment';
+import { WEB_UI_OAUTH_CLIENT_ID } from '../../oauth-state';
 import { TokenResponse, WebApiService } from '../webapi.service';
 
 describe('WebApiService', () => {
@@ -34,41 +35,99 @@ describe('WebApiService', () => {
     expect(service).toBeTruthy();
   });
 
-  it('should fetch access token', () => {
+  it('should exchange OAuth 2.1 PKCE code and load user profile + mapbox token from /api/v1/auth/me', () => {
     const mockCode = 'test-auth-code';
-    const mockResponse: TokenResponse = {
+    const mockVerifier = 'test-code-verifier';
+    const mockRedirectUri = 'http://localhost:4200/auth/v1/oauth/callback';
+    const expectedResponse: TokenResponse = {
       accessToken: 'mockAccessToken',
       userProfileUrl: 'mockUserProfileUrl',
       mapboxApiToken: 'mockMapboxApiToken',
     };
 
-    service.fetchAccessToken(mockCode).subscribe((response) => {
-      expect(response).toEqual(mockResponse);
+    service
+      .fetchAccessToken(mockCode, mockVerifier, mockRedirectUri)
+      .subscribe((response) => {
+        expect(response).toEqual(expectedResponse);
+      });
+
+    const tokenReq = httpMock.expectOne(
+      `${environment.webApiEndpoint}/auth/v1/oauth/token`,
+    );
+    expect(tokenReq.request.method).toBe('POST');
+    expect(tokenReq.request.body).toEqual({
+      grant_type: 'authorization_code',
+      client_id: WEB_UI_OAUTH_CLIENT_ID,
+      code: mockCode,
+      code_verifier: mockVerifier,
+      redirect_uri: mockRedirectUri,
+    });
+    tokenReq.flush({
+      access_token: 'mockAccessToken',
+      token_type: 'Bearer',
+      expires_in: 3600,
     });
 
-    const req = httpMock.expectOne(
-      `${environment.webApiEndpoint}/auth/v1/google/token`,
+    const meReq = httpMock.expectOne(
+      `${environment.webApiEndpoint}/api/v1/auth/me`,
     );
-
-    expect(req.request.method).toBe('POST');
-    expect(req.request.body).toEqual({ code: mockCode });
-
-    req.flush(mockResponse);
+    expect(meReq.request.method).toBe('GET');
+    expect(meReq.request.headers.get('Authorization')).toBe(
+      'Bearer mockAccessToken',
+    );
+    meReq.flush({
+      userId: 'user-1',
+      userProfileUrl: 'mockUserProfileUrl',
+      mapboxApiToken: 'mockMapboxApiToken',
+    });
   });
 
-  it('should handle error response', () => {
-    const mockCode = 'test-auth-code';
+  it('should default mapboxApiToken to empty string when omitted by /api/v1/auth/me', () => {
+    service
+      .fetchAccessToken(
+        'test-auth-code',
+        'test-code-verifier',
+        'http://localhost:4200/auth/v1/oauth/callback',
+      )
+      .subscribe((response) => {
+        expect(response).toEqual({
+          accessToken: 'mockAccessToken',
+          userProfileUrl: 'mockUserProfileUrl',
+          mapboxApiToken: '',
+        });
+      });
 
-    service.fetchAccessToken(mockCode).subscribe({
-      next: () => fail('expected an error, not token'),
-      error: (error) => {
-        expect(error.status).toBe(500);
-        expect(error.error).toContain('Server error');
-      },
+    httpMock
+      .expectOne(`${environment.webApiEndpoint}/auth/v1/oauth/token`)
+      .flush({
+        access_token: 'mockAccessToken',
+        token_type: 'Bearer',
+        expires_in: 3600,
+      });
+
+    httpMock.expectOne(`${environment.webApiEndpoint}/api/v1/auth/me`).flush({
+      userId: 'user-1',
+      userProfileUrl: 'mockUserProfileUrl',
     });
+  });
+
+  it('should handle error response from token exchange', () => {
+    service
+      .fetchAccessToken(
+        'test-auth-code',
+        'test-code-verifier',
+        'http://localhost:4200/auth/v1/oauth/callback',
+      )
+      .subscribe({
+        next: () => fail('expected an error, not token'),
+        error: (error) => {
+          expect(error.status).toBe(500);
+          expect(error.error).toContain('Server error');
+        },
+      });
 
     const req = httpMock.expectOne(
-      `${environment.webApiEndpoint}/auth/v1/google/token`,
+      `${environment.webApiEndpoint}/auth/v1/oauth/token`,
     );
 
     req.flush('Server error', {

@@ -33,6 +33,8 @@ describe('AuthEffects', () => {
 
   it('should dispatch loadAuthResult action on successful token fetch', (done) => {
     const code = 'test-auth-code';
+    const codeVerifier = 'test-code-verifier';
+    const redirectUri = 'http://localhost:4200/auth/v1/oauth/callback';
     const tokenResponse: TokenResponse = {
       accessToken: 'mockAccessToken',
       userProfileUrl: 'http://profile.com/1',
@@ -40,10 +42,15 @@ describe('AuthEffects', () => {
     };
     const result: Result<TokenResponse> = toSuccess(tokenResponse);
 
-    actions$ = of(authActions.loadAuth({ code }));
+    actions$ = of(authActions.loadAuth({ code, codeVerifier, redirectUri }));
     webApiService.fetchAccessToken.and.returnValue(of(tokenResponse));
 
     effects.loadAlbumDetails$.subscribe((action) => {
+      expect(webApiService.fetchAccessToken).toHaveBeenCalledWith(
+        code,
+        codeVerifier,
+        redirectUri,
+      );
       expect(action).toEqual(authActions.loadAuthResult({ result }));
       done();
     });
@@ -52,8 +59,10 @@ describe('AuthEffects', () => {
   it('should handle errors gracefully', (done) => {
     const error = new Error('Some error');
     const code = 'test-auth-code';
+    const codeVerifier = 'test-code-verifier';
+    const redirectUri = 'http://localhost:4200/auth/v1/oauth/callback';
 
-    actions$ = of(authActions.loadAuth({ code }));
+    actions$ = of(authActions.loadAuth({ code, codeVerifier, redirectUri }));
     webApiService.fetchAccessToken.and.returnValue(throwError(() => error));
 
     effects.loadAlbumDetails$.subscribe((action) => {

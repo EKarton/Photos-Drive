@@ -4,7 +4,12 @@ import { Store } from '@ngrx/store';
 import { filter, map, Subscription } from 'rxjs';
 
 import { WINDOW } from '../../app.tokens';
-import { getSafeRedirectPath } from '../oauth-state';
+import {
+  getSafeRedirectPath,
+  OAUTH_CODE_VERIFIER_STORAGE_KEY,
+  OAUTH_STATE_STORAGE_KEY,
+  WEB_UI_OAUTH_CALLBACK_PATH,
+} from '../oauth-state';
 import { authActions, authState } from '../store';
 
 @Component({
@@ -30,16 +35,33 @@ export class CallbackPageComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.subscription.add(
       this.codeAndState$.subscribe(({ code, state }) => {
-        const expectedState = this.window.sessionStorage.getItem('oauth_state');
-        this.window.sessionStorage.removeItem('oauth_state');
+        const expectedState = this.window.sessionStorage.getItem(
+          OAUTH_STATE_STORAGE_KEY,
+        );
+        const codeVerifier = this.window.sessionStorage.getItem(
+          OAUTH_CODE_VERIFIER_STORAGE_KEY,
+        );
+        this.window.sessionStorage.removeItem(OAUTH_STATE_STORAGE_KEY);
+        this.window.sessionStorage.removeItem(OAUTH_CODE_VERIFIER_STORAGE_KEY);
 
-        if (!code || !expectedState || !state || state !== expectedState) {
-          console.error('OAuth state mismatch or missing authorization code');
+        if (
+          !code ||
+          !expectedState ||
+          !state ||
+          state !== expectedState ||
+          !codeVerifier
+        ) {
+          console.error(
+            'OAuth state mismatch, missing code verifier, or missing authorization code',
+          );
           this.router.navigate(['/'], { replaceUrl: true });
           return;
         }
 
-        this.store.dispatch(authActions.loadAuth({ code }));
+        const redirectUri = `${this.window.location.origin}${WEB_UI_OAUTH_CALLBACK_PATH}`;
+        this.store.dispatch(
+          authActions.loadAuth({ code, codeVerifier, redirectUri }),
+        );
       }),
     );
 

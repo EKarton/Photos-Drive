@@ -5,6 +5,11 @@ import { Map as ImmutableMap } from 'immutable';
 import { BehaviorSubject } from 'rxjs';
 
 import { WINDOW } from '../../../app.tokens';
+import {
+  OAUTH_CODE_VERIFIER_STORAGE_KEY,
+  OAUTH_STATE_STORAGE_KEY,
+  WEB_UI_OAUTH_CALLBACK_PATH,
+} from '../../oauth-state';
 import { authActions, authState } from '../../store';
 import { CallbackPageComponent } from '../callback-page.component';
 
@@ -29,7 +34,15 @@ describe('CallbackPageComponent', () => {
         state: 'test-state',
       }) as unknown as Params,
     );
-    mockSessionStorageGetItem.and.returnValue('test-state');
+    mockSessionStorageGetItem.and.callFake((key: string) => {
+      if (key === OAUTH_STATE_STORAGE_KEY) {
+        return 'test-state';
+      }
+      if (key === OAUTH_CODE_VERIFIER_STORAGE_KEY) {
+        return 'test-code-verifier';
+      }
+      return null;
+    });
 
     TestBed.configureTestingModule({
       imports: [CallbackPageComponent],
@@ -47,6 +60,7 @@ describe('CallbackPageComponent', () => {
         {
           provide: WINDOW,
           useValue: {
+            location: { origin: 'http://localhost:4200' },
             localStorage: {
               getItem: mockLocalStorageGetItem,
               removeItem: mockLocalStorageRemoveItem,
@@ -61,16 +75,25 @@ describe('CallbackPageComponent', () => {
     }).compileComponents();
   });
 
-  it('should dispatch auth.loadAuth action given valid code and state', () => {
+  it('should dispatch auth.loadAuth action given valid code, state, and PKCE verifier', () => {
     const store = TestBed.inject(MockStore);
     spyOn(store, 'dispatch');
 
     const fixture = TestBed.createComponent(CallbackPageComponent);
     fixture.detectChanges();
 
-    expect(mockSessionStorageRemoveItem).toHaveBeenCalledWith('oauth_state');
+    expect(mockSessionStorageRemoveItem).toHaveBeenCalledWith(
+      OAUTH_STATE_STORAGE_KEY,
+    );
+    expect(mockSessionStorageRemoveItem).toHaveBeenCalledWith(
+      OAUTH_CODE_VERIFIER_STORAGE_KEY,
+    );
     expect(store.dispatch).toHaveBeenCalledWith(
-      authActions.loadAuth({ code: 'test-auth-code' }),
+      authActions.loadAuth({
+        code: 'test-auth-code',
+        codeVerifier: 'test-code-verifier',
+        redirectUri: `http://localhost:4200${WEB_UI_OAUTH_CALLBACK_PATH}`,
+      }),
     );
   });
 
@@ -128,7 +151,11 @@ describe('CallbackPageComponent', () => {
   it('should fail closed and navigate to / if oauth state mismatches', () => {
     const store = TestBed.inject(MockStore);
     spyOn(store, 'dispatch');
-    mockSessionStorageGetItem.and.returnValue('different-state');
+    mockSessionStorageGetItem.and.callFake((key: string) =>
+      key === OAUTH_STATE_STORAGE_KEY
+        ? 'different-state'
+        : 'test-code-verifier',
+    );
 
     const fixture = TestBed.createComponent(CallbackPageComponent);
     fixture.detectChanges();
@@ -141,6 +168,20 @@ describe('CallbackPageComponent', () => {
     const store = TestBed.inject(MockStore);
     spyOn(store, 'dispatch');
     mockSessionStorageGetItem.and.returnValue(null);
+
+    const fixture = TestBed.createComponent(CallbackPageComponent);
+    fixture.detectChanges();
+
+    expect(store.dispatch).not.toHaveBeenCalled();
+    expect(router.navigate).toHaveBeenCalledWith(['/'], { replaceUrl: true });
+  });
+
+  it('should fail closed and navigate to / if sessionStorage has no oauth_code_verifier', () => {
+    const store = TestBed.inject(MockStore);
+    spyOn(store, 'dispatch');
+    mockSessionStorageGetItem.and.callFake((key: string) =>
+      key === OAUTH_STATE_STORAGE_KEY ? 'test-state' : null,
+    );
 
     const fixture = TestBed.createComponent(CallbackPageComponent);
     fixture.detectChanges();

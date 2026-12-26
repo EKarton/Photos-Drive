@@ -7,7 +7,7 @@ import { NotFoundPageComponent } from './not-found-page/not-found-page.component
 export const routes: Routes = [
   { path: '', component: HomePageComponent, pathMatch: 'full' },
   {
-    path: 'auth/v1/google/callback',
+    path: 'auth/v1/oauth/callback',
     component: CallbackPageComponent,
     pathMatch: 'prefix',
   },
