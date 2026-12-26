@@ -21,7 +21,7 @@ describe('MongoDbMediaItemsStore', () => {
     mongoClient1 = await MongoClient.connect(mongoServer1.getUri(), {});
 
     mediaItemsRepo = new MongoDbMediaItemsStore('client1', mongoClient1);
-  });
+  }, 20000);
 
   afterEach(async () => {
     if (mongoClient1) {

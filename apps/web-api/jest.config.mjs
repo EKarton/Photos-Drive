@@ -1,5 +1,6 @@
 export default {
   testEnvironment: 'node',
+  setupFiles: ['<rootDir>/tests/setup/mongodbRuntimeAdapters.ts'],
   verbose: true,
   transform: {
     '^.+\\.tsx?$': 'ts-jest'
