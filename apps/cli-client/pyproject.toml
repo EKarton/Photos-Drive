@@ -1,6 +1,6 @@
 [project]
 name = "photos_drive"
-version = "9.3.2"
+version = "9.3.3"
 description = ""
 authors = [{ name = "Emilio Kartono", email = "e.kartonoe@gmail.com" }]
 packages = [{include = "photos_drive"}]
@@ -64,7 +64,6 @@ dev = [
     "pytest-mock>=3.14.0,<4",
     "requests-mock>=1.12.1,<2",
     "freezegun>=1.5.1,<2",
-    "mongomock>=4.3.0,<5",
     "pyfakefs>=5.7.4,<6",
     "unittest-parametrize>=1.6.0,<2",
     "isort>=6.0.1,<7",

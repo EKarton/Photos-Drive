@@ -1,7 +1,6 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-import mongomock
 from pymongo import MongoClient
 
 from photos_drive.cli.shared.config import build_config_from_options
@@ -28,7 +27,7 @@ class TestBuildConfigFromOptions(unittest.TestCase):
         mock_config_from_file.assert_called_once_with("test_config.yaml")
 
     @patch.object(MongoClient, '__init__', return_value=None)
-    @patch.object(MongoClient, '__new__', return_value=mongomock.MongoClient())
+    @patch.object(MongoClient, '__new__', return_value=Mock(spec=MongoClient))
     @patch.object(ConfigFromMongoDb, '__init__', return_value=None)
     def test_build_config_from_mongodb(
         self, mock_config_from_mongodb, mock_mongo_client, _
