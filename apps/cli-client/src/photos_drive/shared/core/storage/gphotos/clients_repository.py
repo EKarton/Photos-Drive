@@ -3,42 +3,35 @@ from typing import Dict, Optional
 
 from bson.objectid import ObjectId
 from google.auth.transport.requests import AuthorizedSession
-from google.oauth2.credentials import Credentials
 
-from photos_drive.shared.core.config.config import (
-    Config,
-    GPhotosConfig,
-    UpdateGPhotosConfigRequest,
+from photos_drive.shared.core.config.config import Config
+from photos_drive.shared.core.config.config_from_file import ConfigFromFile
+from photos_drive.shared.core.config.config_from_mongodb import ConfigFromMongoDb
+from photos_drive.shared.core.locks.distributed_lock import DistributedLockStore
+from photos_drive.shared.core.locks.distributed_lock_from_file import (
+    DistributedLockFromFile,
 )
-from photos_drive.shared.core.storage.gphotos.client import (
-    GPhotosClientV2,
-    ListenableCredentials,
-    TokenRefreshCallback,
+from photos_drive.shared.core.locks.distributed_lock_from_mongodb import (
+    DistributedLockFromMongoDb,
+)
+from photos_drive.shared.core.locks.inmemory_distributed_lock import (
+    InMemoryDistributedLockStore,
+)
+from photos_drive.shared.core.storage.gphotos.client import GPhotosClientV2
+from photos_drive.shared.core.storage.gphotos.token_refresh_coordinator import (
+    CoordinatedCredentials,
+    TokenRefreshCoordinator,
 )
 
 logger = logging.getLogger(__name__)
 
 
-class TokenCallback(TokenRefreshCallback):
-    def __init__(self, config_repo: Config, config: GPhotosConfig, creds: Credentials):
-        self._config_repo = config_repo
-        self._config = config
-        self._creds = creds
-
-    def before_refresh(self) -> None:
-        pass
-
-    def after_refresh(self, error: Optional[Exception]) -> None:
-        if not error:
-            logger.debug(f"Updated gphotos credentials for {self._config.id}")
-            self._config_repo.update_gphotos_config(
-                UpdateGPhotosConfigRequest(
-                    id=self._config.id,
-                    new_read_write_credentials=self._creds,
-                )
-            )
-        else:
-            logger.error(f"Error while updating gphotos credentials: {error}")
+def _create_default_lock_store(config_repo: Config) -> DistributedLockStore:
+    if isinstance(config_repo, ConfigFromMongoDb):
+        return DistributedLockFromMongoDb(config_repo.get_mongodb_client())
+    if isinstance(config_repo, ConfigFromFile):
+        return DistributedLockFromFile(config_repo.get_config_file_path())
+    return InMemoryDistributedLockStore()
 
 
 class GPhotosClientsRepository:
@@ -48,34 +41,41 @@ class GPhotosClientsRepository:
     @staticmethod
     def build_from_config(
         config_repo: Config,
+        lock_store: Optional[DistributedLockStore] = None,
     ) -> "GPhotosClientsRepository":
         """
         A factory method that builds the GPhotosClientsRepository from the Config.
 
         Args:
-            config_repo (Config): The config repository
+            config_repo (Config): The config repository.
+            lock_store (Optional[DistributedLockStore]): Optional distributed lock
+                store for coordinating OAuth2 refreshes across processes. When
+                omitted, a matching store is derived from `config_repo`.
 
         Returns:
             GPhotosClientsRepository: An instance of the GPhotos clients repo.
         """
         gphotos_clients_repo = GPhotosClientsRepository()
+        resolved_lock_store = (
+            lock_store
+            if lock_store is not None
+            else _create_default_lock_store(config_repo)
+        )
+        coordinator = TokenRefreshCoordinator(
+            config_repo=config_repo,
+            lock_store=resolved_lock_store,
+        )
 
         for gphotos_config in config_repo.get_gphotos_configs():
-            listenable_credentials = ListenableCredentials(
-                token=gphotos_config.read_write_credentials.token,
-                refresh_token=gphotos_config.read_write_credentials.refresh_token,
-                token_uri=gphotos_config.read_write_credentials.token_uri,
-                client_id=gphotos_config.read_write_credentials.client_id,
-                client_secret=gphotos_config.read_write_credentials.client_secret,
+            coordinated_credentials = CoordinatedCredentials(
+                account_id=gphotos_config.id,
+                initial_config=gphotos_config,
+                coordinator=coordinator,
             )
 
             gphotos_client = GPhotosClientV2(
                 name=gphotos_config.name,
-                session=AuthorizedSession(listenable_credentials),
-            )
-
-            listenable_credentials.set_token_refresh_callback(
-                TokenCallback(config_repo, gphotos_config, listenable_credentials)
+                session=AuthorizedSession(coordinated_credentials),
             )
 
             gphotos_clients_repo.add_gphotos_client(gphotos_config.id, gphotos_client)
@@ -117,6 +117,6 @@ class GPhotosClientsRepository:
         Returns all Google Photos client from the repository.
 
         Returns:
-            ist[(ObjectId, GPhotosClientV2)]: A list of clients with their ids
+            list[(ObjectId, GPhotosClientV2)]: A list of clients with their ids
         """
         return [(id, client) for id, client in self.__id_to_client.items()]
