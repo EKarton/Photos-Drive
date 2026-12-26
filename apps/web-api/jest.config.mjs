@@ -5,7 +5,6 @@ export default {
   transform: {
     '^.+\\.tsx?$': 'ts-jest'
   },
-  transformIgnorePatterns: ['node_modules/(?!(jose)/)'],
   coverageThreshold: {
     global: {
       branches: 80,

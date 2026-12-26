@@ -27,6 +27,15 @@ describe('GPhotosClientsRepository', () => {
   let mockConfigStore: jest.Mocked<ConfigStore>;
   let gphotosClientsRepo: GPhotosClientsRepository;
 
+  afterEach(() => {
+    nock.cleanAll();
+  });
+
+  afterAll(() => {
+    nock.cleanAll();
+    nock.restore();
+  });
+
   beforeEach(async () => {
     mockConfigStore = mock<ConfigStore>();
     mockConfigStore.getGPhotosConfigs.mockResolvedValue([
