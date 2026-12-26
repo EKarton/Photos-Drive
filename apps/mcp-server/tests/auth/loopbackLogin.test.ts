@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { startLoopbackLogin } from '../../src/auth/loopbackLogin.js';
+import {
+  CLI_OAUTH_CLIENT_ID,
+  startLoopbackLogin
+} from '../../src/auth/loopbackLogin.js';
 import { computeCodeChallenge } from '../../src/auth/pkce.js';
 
 describe('startLoopbackLogin', () => {
@@ -22,8 +25,10 @@ describe('startLoopbackLogin', () => {
 
     const authUrl = new URL(pending.authorizeUrl);
     expect(authUrl.origin + authUrl.pathname).toBe(
-      'https://api.example.com/auth/v1/cli/authorize'
+      'https://api.example.com/auth/v1/oauth/authorize'
     );
+    expect(authUrl.searchParams.get('response_type')).toBe('code');
+    expect(authUrl.searchParams.get('client_id')).toBe(CLI_OAUTH_CLIENT_ID);
     const redirectUri = authUrl.searchParams.get('redirect_uri')!;
     const state = authUrl.searchParams.get('state')!;
     const codeChallenge = authUrl.searchParams.get('code_challenge')!;
@@ -59,9 +64,10 @@ describe('startLoopbackLogin', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [tokenUrl, init] = fetchMock.mock.calls[0]!;
-    expect(tokenUrl).toBe('https://api.example.com/auth/v1/cli/token');
+    expect(tokenUrl).toBe('https://api.example.com/auth/v1/oauth/token');
     const body = JSON.parse(init!.body as string);
     expect(body.grant_type).toBe('authorization_code');
+    expect(body.client_id).toBe(CLI_OAUTH_CLIENT_ID);
     expect(body.code).toBe('exchange-jwt');
     expect(body.redirect_uri).toBe(redirectUri);
     expect(computeCodeChallenge(body.code_verifier)).toBe(codeChallenge);
