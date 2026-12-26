@@ -3,6 +3,11 @@ import { provideMockStore } from '@ngrx/store/testing';
 
 import { environment } from '../../../environments/environment';
 import { WINDOW } from '../../app.tokens';
+import {
+  OAUTH_CODE_VERIFIER_STORAGE_KEY,
+  OAUTH_STATE_STORAGE_KEY,
+  WEB_UI_OAUTH_CLIENT_ID,
+} from '../../auth/oauth-state';
 import { themeState } from '../../themes/store';
 import { HomePageComponent } from '../home-page.component';
 
@@ -13,12 +18,12 @@ describe('HomePageComponent', () => {
     localStorage: { removeItem: jasmine.Spy };
     sessionStorage: { setItem: jasmine.Spy };
     pageYOffset: number;
-    location: { href: string; pathname: string };
+    location: { origin: string; href: string; pathname: string };
   };
 
   beforeEach(async () => {
     mockWindow = {
-      location: { href: '', pathname: '' },
+      location: { origin: 'http://localhost:4200', href: '', pathname: '' },
       pageYOffset: 0,
       localStorage: { removeItem: jasmine.createSpy('removeItem') },
       sessionStorage: { setItem: jasmine.createSpy('setItem') },
@@ -99,16 +104,31 @@ describe('HomePageComponent', () => {
     expect(header.classList.contains('bg-base-200')).toBeFalse();
   });
 
-  it('should clear auth redirect local storage and redirect to login URL on handleLoginClick', () => {
+  it('should clear auth redirect local storage and redirect to unified OAuth authorize URL on login click', async () => {
     const button = fixture.nativeElement.querySelector(
       '[data-test-id="login-button"]',
     );
     button.click();
 
-    const expectedHref = `${environment.loginUrl}?select_account=true&state=`;
-    expect(mockWindow.location.href).toContain(expectedHref);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const redirected = new URL(mockWindow.location.href);
+    expect(redirected.origin + redirected.pathname).toEqual(
+      `${environment.webApiEndpoint}/auth/v1/oauth/authorize`,
+    );
+    expect(redirected.searchParams.get('client_id')).toEqual(
+      WEB_UI_OAUTH_CLIENT_ID,
+    );
+    expect(redirected.searchParams.get('prompt')).toEqual('select_account');
+    expect(redirected.searchParams.get('code_challenge_method')).toEqual(
+      'S256',
+    );
     expect(mockWindow.sessionStorage.setItem).toHaveBeenCalledWith(
-      'oauth_state',
+      OAUTH_STATE_STORAGE_KEY,
+      jasmine.any(String),
+    );
+    expect(mockWindow.sessionStorage.setItem).toHaveBeenCalledWith(
+      OAUTH_CODE_VERIFIER_STORAGE_KEY,
       jasmine.any(String),
     );
     expect(mockWindow.localStorage.removeItem).toHaveBeenCalledWith(

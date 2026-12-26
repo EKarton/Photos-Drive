@@ -15,7 +15,7 @@ import { Store } from '@ngrx/store';
 import range from 'lodash/range';
 import * as mapboxgl from 'mapbox-gl';
 import { Subscription } from 'rxjs';
-import Supercluster from 'supercluster';
+import Supercluster, { PointFeature } from 'supercluster';
 
 import { MAPBOX_FACTORY_TOKEN } from '../../../../app.tokens';
 import { authState } from '../../../../auth/store';
@@ -24,6 +24,15 @@ import { Heatmap } from '../../../services/web-api/types/heatmap';
 import { ListMediaItemsLocationRange } from '../../../services/web-api/types/list-media-items';
 import { dialogsActions } from '../../../store/dialogs';
 import { ImageMapMarkerComponent } from './image-map-marker/image-map-marker.component';
+
+interface MapPointProperties {
+  sampledMediaItemId: string;
+  count: number;
+}
+
+interface MapClusterProperties {
+  count: number;
+}
 
 export interface TileId {
   x: number;
@@ -79,7 +88,7 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
 
   private map!: mapboxgl.Map;
   private heatmapGeoJson!: GeoJSON.GeoJSON;
-  private supercluster!: Supercluster;
+  private supercluster!: Supercluster<MapPointProperties, MapClusterProperties>;
   private imageMarkers: mapboxgl.Marker[] = [];
   private tilesGeoJson!: GeoJSON.GeoJSON;
 
@@ -263,29 +272,30 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
   }
 
   private prepareSupercluster() {
-    const geojsonPoints: Supercluster.PointFeature<{
-      sampledMediaItemId: string;
-      count: number;
-    }>[] = this.heatmap().points.map((point) => {
-      return {
-        type: 'Feature',
-        geometry: {
-          type: 'Point',
-          coordinates: [point.longitude, point.latitude],
-        },
-        properties: {
-          sampledMediaItemId: point.sampledMediaItemId,
-          count: point.count,
-        },
-      };
-    });
+    const geojsonPoints: PointFeature<MapPointProperties>[] =
+      this.heatmap().points.map((point) => {
+        return {
+          type: 'Feature',
+          geometry: {
+            type: 'Point',
+            coordinates: [point.longitude, point.latitude],
+          },
+          properties: {
+            sampledMediaItemId: point.sampledMediaItemId,
+            count: point.count,
+          },
+        };
+      });
 
-    this.supercluster = new Supercluster({
+    this.supercluster = new Supercluster<
+      MapPointProperties,
+      MapClusterProperties
+    >({
       radius: 60,
       maxZoom: this.map.getMaxZoom() - 1,
       map: (props) => {
         return {
-          count: props['count'] as number,
+          count: props.count,
         };
       },
       reduce: (accumulated, props) => {
@@ -322,17 +332,17 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
       let count: number;
       let expansionZoom: number;
 
-      if (cluster.properties.cluster) {
+      if ('cluster' in cluster.properties) {
         const leaf = this.supercluster.getLeaves(cluster.id as number, 1)[0];
-        mediaItemId = leaf.properties['sampledMediaItemId'] as string;
+        mediaItemId = leaf.properties.sampledMediaItemId;
 
-        count = cluster.properties['count'] as number;
+        count = cluster.properties.count;
         expansionZoom = this.supercluster.getClusterExpansionZoom(
           cluster.id as number,
         );
       } else {
-        mediaItemId = cluster.properties['sampledMediaItemId'] as string;
-        count = cluster.properties['count'] as number;
+        mediaItemId = cluster.properties.sampledMediaItemId;
+        count = cluster.properties.count;
         expansionZoom = this.map.getZoom() + 1;
       }
 
@@ -430,8 +440,7 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
     } else {
       // Update the data if the source already exists
       const source = this.map.getSource(HEATMAP_SOURCE_ID) as
-        | mapboxgl.GeoJSONSource
-        | undefined;
+        mapboxgl.GeoJSONSource | undefined;
       source?.setData(this.heatmapGeoJson);
     }
 

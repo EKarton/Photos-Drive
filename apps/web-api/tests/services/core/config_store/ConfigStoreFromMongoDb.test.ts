@@ -18,7 +18,7 @@ describe('ConfigStoreFromMongoDb', () => {
     mongoServer = await MongoMemoryServer.create();
     mongoClient = await MongoClient.connect(mongoServer.getUri());
     vaultStore = new ConfigStoreFromMongoDb(mongoClient);
-  });
+  }, 20000);
 
   afterAll(async () => {
     if (mongoClient) {
@@ -27,7 +27,7 @@ describe('ConfigStoreFromMongoDb', () => {
     if (mongoServer) {
       await mongoServer.stop({ force: true });
     }
-  });
+  }, 20000);
 
   beforeEach(async () => {
     const db = mongoClient.db(DatabaseName);

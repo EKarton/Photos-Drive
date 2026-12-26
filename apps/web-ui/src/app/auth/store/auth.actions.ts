@@ -3,10 +3,10 @@ import { createAction, props } from '@ngrx/store';
 import { Result } from '../../shared/results/results';
 import { TokenResponse } from '../services/webapi.service';
 
-/** An action that authenticates user via Google OAuth2 code. */
+/** An action that authenticates user via unified OAuth 2.1 + PKCE code. */
 export const loadAuth = createAction(
   '[Auth] Load auth details from auth code',
-  props<{ code: string }>(),
+  props<{ code: string; codeVerifier: string; redirectUri: string }>(),
 );
 
 /** An action that saves the results of authenticating with Web Api. */

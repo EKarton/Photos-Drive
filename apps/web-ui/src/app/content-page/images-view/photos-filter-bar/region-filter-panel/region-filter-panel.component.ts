@@ -68,8 +68,8 @@ export class RegionFilterPanelComponent {
 
     return Boolean(
       this.latitudeInput().trim() &&
-        this.longitudeInput().trim() &&
-        this.radiusInput().trim(),
+      this.longitudeInput().trim() &&
+      this.radiusInput().trim(),
     );
   });
 

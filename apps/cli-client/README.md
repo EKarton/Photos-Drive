@@ -23,7 +23,7 @@ Refer to [this doc](./docs/getting_started.md) on step-by-step instructions on h
 
 ## Getting Started to Contribute
 
-1. Ensure Python, [UV](https://docs.astral.sh/uv), [Exiftool](https://exiftool.org), and [Libmagic](https://man7.org/linux/man-pages/man3/libmagic.3.html) are installed on your machine
+1. Ensure Python, [UV](https://docs.astral.sh/uv), [Exiftool](https://exiftool.org), [Libmagic](https://man7.org/linux/man-pages/man3/libmagic.3.html), and a Docker runtime (such as [Docker Desktop](https://www.docker.com/products/docker-desktop/) or [OrbStack](https://orbstack.dev/)) are installed on your machine
 
    Note: if you are using homebrew, you can install them via:
 
@@ -43,7 +43,7 @@ Refer to [this doc](./docs/getting_started.md) on step-by-step instructions on h
    uv run mypy ./src ./tests && uv run flake8 ./src ./tests && uv run isort ./src ./tests && uv run black ./src ./tests
    ```
 
-1. To run all tests and code coverage, run:
+1. Make sure Docker is running (tests use `testcontainers` to run MongoDB in Docker), then run all tests and code coverage:
 
    ```bash
    uv run coverage run  --source=photos_drive -m pytest tests/ && uv run coverage report -m
