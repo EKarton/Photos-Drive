@@ -46,7 +46,7 @@ dependencies = [
     "langgraph>=0.5.4,<0.6",
     "langmem>=0.0.28,<0.0.29",
     "rich>=14.0.0,<15",
-    "pymongo<4.11",
+    "pymongo<4.19",
     "typing-extensions>=4.14.1,<5",
 ]
 
