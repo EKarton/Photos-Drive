@@ -1,4 +1,5 @@
-import { BrowserOpener, openInBrowser } from './browser.js';
+import { BrowserOpener, SystemBrowserOpener } from './browser.js';
+import { Clock, SystemClock } from './clock.js';
 import {
   LoopbackLoginOptions,
   PendingLogin,
@@ -8,6 +9,11 @@ import {
 /** Tokens within this window of expiry are treated as expired. */
 const EXPIRY_SKEW_MS = 30_000;
 
+export interface ActiveSession {
+  readonly accessToken: string;
+  readonly expiresAtMs: number;
+}
+
 export interface SessionStatus {
   readonly signedIn: boolean;
   readonly apiUrl: string;
@@ -16,18 +22,20 @@ export interface SessionStatus {
   readonly pendingLoginUrl?: string;
 }
 
-export type BeginSignInResult =
-  | {
-      readonly status: 'already_signed_in';
-      readonly expiresAt: string;
-      readonly remainingSeconds: number;
-    }
-  | {
-      readonly status: 'sign_in_required';
-      readonly authorizeUrl: string;
-      readonly browserOpened: boolean;
-      readonly reusedPendingLogin: boolean;
-    };
+export interface AlreadySignedInResult {
+  readonly status: 'already_signed_in';
+  readonly expiresAt: string;
+  readonly remainingSeconds: number;
+}
+
+export interface SignInRequiredResult {
+  readonly status: 'sign_in_required';
+  readonly authorizeUrl: string;
+  readonly browserOpened: boolean;
+  readonly reusedPendingLogin: boolean;
+}
+
+export type BeginSignInResult = AlreadySignedInResult | SignInRequiredResult;
 
 export interface SessionManagerOptions {
   readonly apiUrl: string;
@@ -36,7 +44,7 @@ export interface SessionManagerOptions {
     options: LoopbackLoginOptions
   ) => Promise<PendingLogin>;
   readonly browserOpener?: BrowserOpener;
-  readonly now?: () => number;
+  readonly clock?: Clock;
 }
 
 /**
@@ -50,9 +58,9 @@ export class SessionManager {
     options: LoopbackLoginOptions
   ) => Promise<PendingLogin>;
   private readonly browserOpener: BrowserOpener;
-  private readonly now: () => number;
+  private readonly clock: Clock;
 
-  private session: { accessToken: string; expiresAtMs: number } | null = null;
+  private session: ActiveSession | null = null;
   private pendingLogin: PendingLogin | null = null;
   private lastLoginError: string | null = null;
 
@@ -60,8 +68,8 @@ export class SessionManager {
     this.apiUrl = options.apiUrl;
     this.shouldOpenBrowser = options.openBrowser;
     this.startLoginFn = options.startLoginFn ?? startLoopbackLogin;
-    this.browserOpener = options.browserOpener ?? openInBrowser;
-    this.now = options.now ?? (() => Date.now());
+    this.browserOpener = options.browserOpener ?? new SystemBrowserOpener();
+    this.clock = options.clock ?? new SystemClock();
   }
 
   /** Returns a valid access token from memory, or null if signed out/expired. */
@@ -70,7 +78,7 @@ export class SessionManager {
       return null;
     }
 
-    if (this.session.expiresAtMs - EXPIRY_SKEW_MS <= this.now()) {
+    if (this.session.expiresAtMs - EXPIRY_SKEW_MS <= this.clock.now()) {
       this.session = null;
       return null;
     }
@@ -84,7 +92,7 @@ export class SessionManager {
     if (token && this.session) {
       const remainingSeconds = Math.max(
         0,
-        Math.floor((this.session.expiresAtMs - this.now()) / 1000)
+        Math.floor((this.session.expiresAtMs - this.clock.now()) / 1000)
       );
       return {
         signedIn: true,
@@ -117,7 +125,7 @@ export class SessionManager {
         expiresAt: new Date(this.session.expiresAtMs).toISOString(),
         remainingSeconds: Math.max(
           0,
-          Math.floor((this.session.expiresAtMs - this.now()) / 1000)
+          Math.floor((this.session.expiresAtMs - this.clock.now()) / 1000)
         )
       };
     }
@@ -143,7 +151,7 @@ export class SessionManager {
         this.lastLoginError = null;
         this.session = {
           accessToken: tokens.access_token,
-          expiresAtMs: this.now() + tokens.expires_in * 1000
+          expiresAtMs: this.clock.now() + tokens.expires_in * 1000
         };
       },
       (error: Error) => {
@@ -155,7 +163,7 @@ export class SessionManager {
     );
 
     const browserOpened = this.shouldOpenBrowser
-      ? this.browserOpener(pending.authorizeUrl)
+      ? this.browserOpener.open(pending.authorizeUrl)
       : false;
 
     return {

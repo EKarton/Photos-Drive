@@ -1,58 +1,72 @@
 import { execFile } from 'node:child_process';
 
-export type BrowserOpener = (url: string) => boolean;
+const LOCALHOST_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** Opens an HTTP(S) URL in the user's default browser. */
+export interface BrowserOpener {
+  open(rawUrl: string): boolean;
+}
 
 /**
  * Safely opens an HTTP(S) URL in the user's default browser without invoking a
  * shell. Only accepts https:// or loopback http:// URLs.
  */
-export function openInBrowser(
-  rawUrl: string,
-  platform: NodeJS.Platform = process.platform,
-  execFileFn: typeof execFile = execFile
-): boolean {
+export class SystemBrowserOpener implements BrowserOpener {
+  private readonly platform: NodeJS.Platform;
+  private readonly execFileFn: typeof execFile;
+
+  constructor(
+    platform: NodeJS.Platform = process.platform,
+    execFileFn: typeof execFile = execFile
+  ) {
+    this.platform = platform;
+    this.execFileFn = execFileFn;
+  }
+
+  open(rawUrl: string): boolean {
+    const parsed = parseSafeBrowserUrl(rawUrl);
+    if (!parsed) {
+      return false;
+    }
+
+    const url = parsed.toString();
+    if (this.platform === 'darwin') {
+      return this.runCommand('open', [url]);
+    } else if (this.platform === 'win32') {
+      return this.runCommand('rundll32', ['url.dll,FileProtocolHandler', url]);
+    } else {
+      return this.runCommand('xdg-open', [url]);
+    }
+  }
+
+  private runCommand(command: string, args: string[]): boolean {
+    try {
+      const child = this.execFileFn(command, args, (error) => {
+        if (error) {
+          console.error(
+            `Could not open browser automatically (${error.message}). Open the sign-in URL manually.`
+          );
+        }
+      });
+      child.unref();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+function parseSafeBrowserUrl(rawUrl: string): URL | null {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
   } catch {
-    return false;
+    return null;
   }
 
-  const isLocalhost = ['localhost', '127.0.0.1', '[::1]'].includes(
-    parsed.hostname
-  );
-  if (
-    parsed.protocol !== 'https:' &&
-    !(parsed.protocol === 'http:' && isLocalhost)
-  ) {
-    return false;
-  }
+  const isAllowed =
+    parsed.protocol === 'https:' ||
+    (parsed.protocol === 'http:' && LOCALHOST_HOSTNAMES.has(parsed.hostname));
 
-  let command: string;
-  let args: string[];
-
-  if (platform === 'darwin') {
-    command = 'open';
-    args = [parsed.toString()];
-  } else if (platform === 'win32') {
-    command = 'rundll32';
-    args = ['url.dll,FileProtocolHandler', parsed.toString()];
-  } else {
-    command = 'xdg-open';
-    args = [parsed.toString()];
-  }
-
-  try {
-    const child = execFileFn(command, args, (error) => {
-      if (error) {
-        console.error(
-          `Could not open browser automatically (${error.message}). Open the sign-in URL manually.`
-        );
-      }
-    });
-    child.unref();
-    return true;
-  } catch {
-    return false;
-  }
+  return isAllowed ? parsed : null;
 }

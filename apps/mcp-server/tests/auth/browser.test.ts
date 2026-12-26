@@ -1,8 +1,8 @@
 import type { ChildProcess, execFile } from 'node:child_process';
 import { describe, expect, it, vi } from 'vitest';
-import { openInBrowser } from '../../src/auth/browser.js';
+import { SystemBrowserOpener } from '../../src/auth/browser.js';
 
-describe('openInBrowser', () => {
+describe('SystemBrowserOpener', () => {
   const createMockExecFile = () => {
     const unref = vi.fn();
     const mock = vi.fn(
@@ -17,11 +17,10 @@ describe('openInBrowser', () => {
 
   it('opens HTTPS URLs on macOS using open without a shell', () => {
     const { execFileFn, mock, unref } = createMockExecFile();
+    const opener = new SystemBrowserOpener('darwin', execFileFn);
 
-    const opened = openInBrowser(
-      'https://api.example.com/auth/v1/cli/authorize?state=abc',
-      'darwin',
-      execFileFn
+    const opened = opener.open(
+      'https://api.example.com/auth/v1/cli/authorize?state=abc'
     );
 
     expect(opened).toBe(true);
@@ -35,9 +34,8 @@ describe('openInBrowser', () => {
 
   it('opens loopback HTTP URLs on Linux and Windows', () => {
     const linux = createMockExecFile();
-    expect(
-      openInBrowser('http://127.0.0.1:3000/auth', 'linux', linux.execFileFn)
-    ).toBe(true);
+    const linuxOpener = new SystemBrowserOpener('linux', linux.execFileFn);
+    expect(linuxOpener.open('http://127.0.0.1:3000/auth')).toBe(true);
     expect(linux.mock).toHaveBeenCalledWith(
       'xdg-open',
       ['http://127.0.0.1:3000/auth'],
@@ -45,9 +43,8 @@ describe('openInBrowser', () => {
     );
 
     const win = createMockExecFile();
-    expect(
-      openInBrowser('http://localhost:3000/auth', 'win32', win.execFileFn)
-    ).toBe(true);
+    const winOpener = new SystemBrowserOpener('win32', win.execFileFn);
+    expect(winOpener.open('http://localhost:3000/auth')).toBe(true);
     expect(win.mock).toHaveBeenCalledWith(
       'rundll32',
       ['url.dll,FileProtocolHandler', 'http://localhost:3000/auth'],
@@ -62,8 +59,9 @@ describe('openInBrowser', () => {
     'http://evil.com/phish'
   ])('refuses unsafe URL %s', (badUrl) => {
     const { execFileFn, mock } = createMockExecFile();
+    const opener = new SystemBrowserOpener('darwin', execFileFn);
 
-    expect(openInBrowser(badUrl, 'darwin', execFileFn)).toBe(false);
+    expect(opener.open(badUrl)).toBe(false);
     expect(mock).not.toHaveBeenCalled();
   });
 
@@ -71,10 +69,9 @@ describe('openInBrowser', () => {
     const throwingExecFile = vi.fn(() => {
       throw new Error('ENOENT');
     }) as unknown as typeof execFile;
+    const opener = new SystemBrowserOpener('darwin', throwingExecFile);
 
-    expect(
-      openInBrowser('https://api.example.com/login', 'darwin', throwingExecFile)
-    ).toBe(false);
+    expect(opener.open('https://api.example.com/login')).toBe(false);
   });
 
   it('logs to stderr when execFile callback receives an error', () => {
@@ -83,10 +80,9 @@ describe('openInBrowser', () => {
       cb(new Error('spawn failed'));
       return { unref: vi.fn() } as unknown as ChildProcess;
     }) as unknown as typeof execFile;
+    const opener = new SystemBrowserOpener('linux', mockExecFile);
 
-    expect(
-      openInBrowser('https://api.example.com/login', 'linux', mockExecFile)
-    ).toBe(true);
+    expect(opener.open('https://api.example.com/login')).toBe(true);
     expect(errorSpy).toHaveBeenCalledWith(
       expect.stringContaining('spawn failed')
     );

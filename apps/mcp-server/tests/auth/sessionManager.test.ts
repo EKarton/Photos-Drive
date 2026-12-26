@@ -25,14 +25,14 @@ describe('SessionManager', () => {
     let currentMs = 1_700_000_000_000;
     const deferred = createDeferredLogin();
     const startLoginFn = vi.fn().mockResolvedValue(deferred.pending);
-    const browserOpener = vi.fn().mockReturnValue(true);
+    const open = vi.fn().mockReturnValue(true);
 
     const manager = new SessionManager({
       apiUrl: 'https://api.example.com',
       openBrowser: true,
       startLoginFn,
-      browserOpener,
-      now: () => currentMs
+      browserOpener: { open },
+      clock: { now: () => currentMs }
     });
 
     expect(manager.getAccessToken()).toBeNull();
@@ -50,7 +50,7 @@ describe('SessionManager', () => {
       browserOpened: true,
       reusedPendingLogin: false
     });
-    expect(browserOpener).toHaveBeenCalledWith(deferred.pending.authorizeUrl);
+    expect(open).toHaveBeenCalledWith(deferred.pending.authorizeUrl);
 
     // Second beginSignIn reuses the active listener without spawning a second one.
     const second = await manager.beginSignIn();
