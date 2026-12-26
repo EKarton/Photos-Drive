@@ -31,7 +31,7 @@
     "@angular/material": "^19.2.0",
     "@angular/platform-browser": "^19.2.0",
     "@angular/platform-browser-dynamic": "^19.2.0",
-    "@angular/router": "^19.2.0",
+    "@angular/router": "^20.3.33",
     "@huggingface/transformers": "^3.7.1",
     "@langchain/community": "^0.3.50",
     "@langchain/core": "^0.3.68",
