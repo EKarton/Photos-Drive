@@ -17,7 +17,7 @@ export default async function () {
     redirect_uri: createCliRedirectUriSchema(
       config.cliLoginAllowedRedirectUris
     ),
-    state: z.string().regex(/^[\w.~-]{16,256}$/),
+    state: z.string().regex(/^[\w.~-]{16,2048}$/),
     code_challenge: z.string().regex(/^[\w-]{43,128}$/),
     code_challenge_method: z.literal('S256')
   });

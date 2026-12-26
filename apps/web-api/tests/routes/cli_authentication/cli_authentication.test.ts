@@ -461,12 +461,13 @@ describe('CLI authentication routes (stateless PKCE)', () => {
 
       const codeVerifier = generateVerifier();
       const codeChallenge = sha256Base64Url(codeVerifier);
+      const jweSizedState = `eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIn0..${'a'.repeat(400)}.${'b'.repeat(43)}`;
       const app = await buildApp();
 
-      // 1. Authorize with allowlisted hosted callback URI succeeds.
+      // 1. Authorize with allowlisted hosted callback URI and compact JWE state succeeds.
       const authRes = await request(app).get('/auth/v1/cli/authorize').query({
         redirect_uri: HOSTED_CALLBACK_URI,
-        state: CLIENT_STATE,
+        state: jweSizedState,
         code_challenge: codeChallenge,
         code_challenge_method: 'S256'
       });
@@ -479,7 +480,7 @@ describe('CLI authentication routes (stateless PKCE)', () => {
         .get('/auth/v1/cli/authorize')
         .query({
           redirect_uri: 'https://evil.example.com/oauth/callback',
-          state: CLIENT_STATE,
+          state: jweSizedState,
           code_challenge: codeChallenge,
           code_challenge_method: 'S256'
         });
@@ -495,7 +496,7 @@ describe('CLI authentication routes (stateless PKCE)', () => {
       expect(hostedRedirect.origin + hostedRedirect.pathname).toEqual(
         HOSTED_CALLBACK_URI
       );
-      expect(hostedRedirect.searchParams.get('state')).toEqual(CLIENT_STATE);
+      expect(hostedRedirect.searchParams.get('state')).toEqual(jweSizedState);
 
       // 3. Token exchange succeeds for the allowlisted hosted callback URI.
       const tokenRes = await request(app)
