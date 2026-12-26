@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "photos-drive": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/../dist/index.js"],
+      "env": {
+        "PHOTOS_DRIVE_API_URL": "${PHOTOS_DRIVE_API_URL}"
+      },
+      "variables": [
+        {
+          "name": "PHOTOS_DRIVE_API_URL",
+          "title": "Photos Drive Web API URL",
+          "description": "Base URL of your Photos Drive Web API (e.g. https://your-api.example.com or http://localhost:3000).",
+          "required": true
+        }
+      ]
+    }
+  }
+}
