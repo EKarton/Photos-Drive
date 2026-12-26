@@ -84,6 +84,13 @@ export class ClipModelRunner {
     return this.isDisposed;
   }
 
+  async preload(): Promise<void> {
+    if (this.isDisposed) {
+      return;
+    }
+    await this.getModels();
+  }
+
   async embed(text: string): Promise<Float32Array> {
     if (this.isDisposed) {
       throw new Error('CLIP embedder has been disposed');
@@ -199,10 +206,21 @@ export class ClipModelRunner {
 
 /** Dispatches a single Web Worker request to a {@link ClipModelRunner}. */
 export async function dispatchEmbedderRequest(
-  runner: Pick<ClipModelRunner, 'embed' | 'dispose' | 'disposed'>,
+  runner: Pick<ClipModelRunner, 'preload' | 'embed' | 'dispose' | 'disposed'>,
   request: EmbedderWorkerRequest,
   postMessage: WorkerPostMessage,
 ): Promise<void> {
+  if (request.type === 'preload') {
+    try {
+      await runner.preload();
+    } catch (error: unknown) {
+      if (!runner.disposed) {
+        console.warn('Failed to preload CLIP model:', error);
+      }
+    }
+    return;
+  }
+
   if (request.type === 'dispose') {
     await runner.dispose();
     postMessage({ type: 'disposed' });

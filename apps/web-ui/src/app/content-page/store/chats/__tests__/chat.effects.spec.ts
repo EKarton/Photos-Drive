@@ -2,38 +2,73 @@ import { TestBed } from '@angular/core/testing';
 import { Actions } from '@ngrx/effects';
 import { provideMockActions } from '@ngrx/effects/testing';
 import { Action } from '@ngrx/store';
-import { provideMockStore } from '@ngrx/store/testing';
+import { MockStore, provideMockStore } from '@ngrx/store/testing';
 import { of } from 'rxjs';
 
+import { authState } from '../../../../auth/store';
 import { toPending, toSuccess } from '../../../../shared/results/results';
 import {
   BotMessage,
   ChatAgentService,
 } from '../../../services/chat-agent/chat-agent.service';
+import { OpenClipEmbedderService } from '../../../services/text-embedding/open-clip-embedder.service';
 import * as chatActions from '../chats.actions';
 import { ChatsEffects } from '../chats.effects';
 
 describe('ChatsEffects', () => {
   let actions$: Actions;
   let effects: ChatsEffects;
+  let store: MockStore;
   let chatAgentServiceSpy: jasmine.SpyObj<ChatAgentService>;
+  let openClipEmbedderServiceSpy: jasmine.SpyObj<OpenClipEmbedderService>;
 
   beforeEach(() => {
     chatAgentServiceSpy = jasmine.createSpyObj('ChatAgentService', [
       'clearMemory',
       'getAgentResponse',
     ]);
+    openClipEmbedderServiceSpy = jasmine.createSpyObj(
+      'OpenClipEmbedderService',
+      ['preload'],
+    );
 
     TestBed.configureTestingModule({
       providers: [
         ChatsEffects,
         provideMockActions(() => actions$),
-        provideMockStore(),
+        provideMockStore({
+          selectors: [{ selector: authState.selectAuthToken, value: '' }],
+        }),
         { provide: ChatAgentService, useValue: chatAgentServiceSpy },
+        {
+          provide: OpenClipEmbedderService,
+          useValue: openClipEmbedderServiceSpy,
+        },
       ],
     });
 
     effects = TestBed.inject(ChatsEffects);
+    store = TestBed.inject(MockStore);
+  });
+
+  describe('preloadClipEmbedder$', () => {
+    it('should not preload while unauthenticated and preload once after login', () => {
+      const sub = effects.preloadClipEmbedder$.subscribe();
+
+      expect(openClipEmbedderServiceSpy.preload).not.toHaveBeenCalled();
+
+      store.overrideSelector(authState.selectAuthToken, 'access-token-1');
+      store.refreshState();
+
+      expect(openClipEmbedderServiceSpy.preload).toHaveBeenCalledTimes(1);
+
+      // Subsequent token updates do not trigger duplicate preloads
+      store.overrideSelector(authState.selectAuthToken, 'access-token-2');
+      store.refreshState();
+
+      expect(openClipEmbedderServiceSpy.preload).toHaveBeenCalledTimes(1);
+      sub.unsubscribe();
+    });
   });
 
   describe('startNewChat$', () => {
