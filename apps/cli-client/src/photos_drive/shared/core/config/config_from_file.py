@@ -1,4 +1,11 @@
 import configparser
+from datetime import datetime, timezone
+import logging
+import os
+import threading
+import time
+from typing import Callable, Optional
+import uuid
 
 from bson.objectid import ObjectId
 from google.oauth2.credentials import Credentials
@@ -10,8 +17,11 @@ from photos_drive.shared.core.config.config import (
     AddMongoDbConfigRequest,
     AddMongoDbVectorStoreConfigRequest,
     AddVectorStoreConfigRequest,
+    CommitRefreshedCredentialsRequest,
     Config,
+    GPhotosAuthStatus,
     GPhotosConfig,
+    MarkGPhotosReauthRequiredRequest,
     MongoDbConfig,
     MongoDbVectorStoreConfig,
     UpdateGPhotosConfigRequest,
@@ -20,6 +30,9 @@ from photos_drive.shared.core.config.config import (
     UpdateVectorStoreConfigRequest,
     VectorStoreConfig,
 )
+from photos_drive.shared.core.locks.distributed_lock_from_file import (
+    DistributedLockFromFile,
+)
 
 GPHOTOS_CONFIG_TYPE = "gphotos_config"
 MONGODB_CONFIG_TYPE = "mongodb_config"
@@ -27,6 +40,34 @@ ROOT_ALBUM_TYPE = "root_album"
 
 VECTOR_STORE_TYPE = 'vector_store_config'
 MONGODB_VECTOR_STORE_TYPE = 'mongodb_vector_store'
+
+INI_WRITE_LOCK_KEY = "ini_write"
+INI_WRITE_LOCK_TTL_SECONDS = 15
+INI_WRITE_MAX_WAIT_SECONDS = 10.0
+INI_WRITE_POLL_SECONDS = 0.025
+
+logger = logging.getLogger(__name__)
+
+
+def _parse_iso_to_naive_utc(raw: Optional[str]) -> Optional[datetime]:
+    if not raw:
+        return None
+    normalized = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
+    dt = datetime.fromisoformat(normalized)
+    if dt.tzinfo is not None:
+        return dt.astimezone(timezone.utc).replace(tzinfo=None)
+    return dt
+
+
+def _format_expiry_iso(dt: Optional[datetime]) -> Optional[str]:
+    if dt is None:
+        return None
+    aware = (
+        dt.replace(tzinfo=timezone.utc)
+        if dt.tzinfo is None
+        else dt.astimezone(timezone.utc)
+    )
+    return aware.isoformat().replace("+00:00", "Z")
 
 
 class ConfigFromFile(Config):
@@ -40,47 +81,69 @@ class ConfigFromFile(Config):
             config_file_path (str): The file path to the config file
         """
         self._config_file_path = config_file_path
-        self._config = configparser.ConfigParser()
-        self._config.read(config_file_path)
+        self._thread_lock = threading.RLock()
+        self._write_lock_store = DistributedLockFromFile(config_file_path)
+        self._config = self.__read_parser_from_disk()
+
+    def __read_parser_from_disk(self) -> configparser.ConfigParser:
+        parser = configparser.ConfigParser(interpolation=None)
+        parser.read(self._config_file_path)
+        return parser
+
+    def __reload_from_disk(self) -> configparser.ConfigParser:
+        self._config = self.__read_parser_from_disk()
+        return self._config
 
     @override
     def get_mongodb_configs(self) -> list[MongoDbConfig]:
-        configs = []
-        for section_id in self._config.sections():
-            if self._config.get(section_id, "type") != MONGODB_CONFIG_TYPE:
-                continue
+        with self._thread_lock:
+            parser = self.__reload_from_disk()
+            configs = []
+            for section_id in parser.sections():
+                if parser.get(section_id, "type") != MONGODB_CONFIG_TYPE:
+                    continue
 
-            config = MongoDbConfig(
-                id=ObjectId(section_id.strip()),
-                name=self._config.get(section_id, "name"),
-                read_write_connection_string=self._config.get(
-                    section_id, "read_write_connection_string"
-                ),
-                read_only_connection_string=self._config.get(
-                    section_id, "read_only_connection_string"
-                ),
-            )
-            configs.append(config)
+                config = MongoDbConfig(
+                    id=ObjectId(section_id.strip()),
+                    name=parser.get(section_id, "name"),
+                    read_write_connection_string=parser.get(
+                        section_id, "read_write_connection_string"
+                    ),
+                    read_only_connection_string=parser.get(
+                        section_id, "read_only_connection_string"
+                    ),
+                )
+                configs.append(config)
 
-        return configs
+            return configs
 
     @override
     def add_mongodb_config(self, request: AddMongoDbConfigRequest) -> MongoDbConfig:
-        id = self.__generate_unique_object_id()
-        id_str = str(id)
-        self._config.add_section(id_str)
-        self._config.set(id_str, "type", MONGODB_CONFIG_TYPE)
-        self._config.set(id_str, "name", request.name)
-        self._config.set(
-            id_str, "read_write_connection_string", request.read_write_connection_string
-        )
-        self._config.set(
-            id_str, "read_only_connection_string", request.read_only_connection_string
-        )
-        self.flush()
+        created_id: Optional[ObjectId] = None
 
+        def mutate(parser: configparser.ConfigParser) -> bool:
+            nonlocal created_id
+            created_id = self.__generate_unique_object_id(parser)
+            id_str = str(created_id)
+            parser.add_section(id_str)
+            parser.set(id_str, "type", MONGODB_CONFIG_TYPE)
+            parser.set(id_str, "name", request.name)
+            parser.set(
+                id_str,
+                "read_write_connection_string",
+                request.read_write_connection_string,
+            )
+            parser.set(
+                id_str,
+                "read_only_connection_string",
+                request.read_only_connection_string,
+            )
+            return True
+
+        self.__with_atomic_write(mutate)
+        assert created_id is not None
         return MongoDbConfig(
-            id=id,
+            id=created_id,
             name=request.name,
             read_write_connection_string=request.read_write_connection_string,
             read_only_connection_string=request.read_only_connection_string,
@@ -88,144 +151,317 @@ class ConfigFromFile(Config):
 
     @override
     def update_mongodb_config(self, request: UpdateMongoDbConfigRequest):
-        id_str = str(request.id)
-        if not self._config.has_section(id_str):
-            raise ValueError(f"Cannot find MongoDB config {request.id}")
+        def mutate(parser: configparser.ConfigParser) -> bool:
+            id_str = str(request.id)
+            if not parser.has_section(id_str):
+                raise ValueError(f"Cannot find MongoDB config {request.id}")
 
-        if self._config.get(id_str, "type") != MONGODB_CONFIG_TYPE:
-            raise ValueError(f"ID {request.id} is not a MongoDB config")
+            if parser.get(id_str, "type") != MONGODB_CONFIG_TYPE:
+                raise ValueError(f"ID {request.id} is not a MongoDB config")
 
-        if request.new_name:
-            self._config.set(id_str, "name", request.new_name)
+            if request.new_name:
+                parser.set(id_str, "name", request.new_name)
 
-        if request.new_read_write_connection_string:
-            self._config.set(
-                id_str,
-                "read_write_connection_string",
-                request.new_read_write_connection_string,
-            )
+            if request.new_read_write_connection_string:
+                parser.set(
+                    id_str,
+                    "read_write_connection_string",
+                    request.new_read_write_connection_string,
+                )
 
-        if request.new_read_only_connection_string:
-            self._config.set(
-                id_str,
-                "read_only_connection_string",
-                request.new_read_only_connection_string,
-            )
+            if request.new_read_only_connection_string:
+                parser.set(
+                    id_str,
+                    "read_only_connection_string",
+                    request.new_read_only_connection_string,
+                )
+            return True
 
-        self.flush()
+        self.__with_atomic_write(mutate)
 
     @override
     def get_gphotos_configs(self) -> list[GPhotosConfig]:
-        configs = []
-        for section_id in self._config.sections():
-            if self._config.get(section_id, "type") != GPHOTOS_CONFIG_TYPE:
-                continue
+        with self._thread_lock:
+            parser = self.__reload_from_disk()
+            configs = []
+            for section_id in parser.sections():
+                if parser.get(section_id, "type") != GPHOTOS_CONFIG_TYPE:
+                    continue
+                configs.append(self.__parse_gphotos_section(parser, section_id))
+            return configs
 
-            config = GPhotosConfig(
-                id=ObjectId(section_id.strip()),
-                name=self._config.get(section_id, "name"),
-                read_write_credentials=Credentials(
-                    token=self._config.get(section_id, "read_write_token"),
-                    refresh_token=self._config.get(
-                        section_id, "read_write_refresh_token"
-                    ),
-                    client_id=self._config.get(section_id, "read_write_client_id"),
-                    client_secret=self._config.get(
-                        section_id, "read_write_client_secret"
-                    ),
-                    token_uri=self._config.get(section_id, "read_write_token_uri"),
-                ),
-            )
-            configs.append(config)
-
-        return configs
+    @override
+    def get_gphotos_config_by_id(self, id: ObjectId) -> GPhotosConfig:
+        with self._thread_lock:
+            parser = self.__reload_from_disk()
+            id_str = str(id)
+            self.__require_gphotos_section(parser, id_str)
+            return self.__parse_gphotos_section(parser, id_str)
 
     @override
     def add_gphotos_config(self, request: AddGPhotosConfigRequest) -> GPhotosConfig:
-        id = self.__generate_unique_object_id()
-        id_str = str(id)
+        created_id: Optional[ObjectId] = None
 
-        self._config.add_section(id_str)
-        self._config.set(id_str, "type", GPHOTOS_CONFIG_TYPE)
-        self._config.set(id_str, "name", str(request.name))
-        self.__set_read_write_credentials(id_str, request.read_write_credentials)
-        self.flush()
+        def mutate(parser: configparser.ConfigParser) -> bool:
+            nonlocal created_id
+            created_id = self.__generate_unique_object_id(parser)
+            id_str = str(created_id)
+            parser.add_section(id_str)
+            parser.set(id_str, "type", GPHOTOS_CONFIG_TYPE)
+            parser.set(id_str, "name", str(request.name))
+            self.__set_read_write_credentials(
+                parser, id_str, request.read_write_credentials
+            )
+            return True
 
+        self.__with_atomic_write(mutate)
+        assert created_id is not None
         return GPhotosConfig(
-            id=id,
+            id=created_id,
             name=request.name,
             read_write_credentials=request.read_write_credentials,
+            token_version=0,
+            last_fencing_token=0,
+            auth_status="ACTIVE",
         )
 
     @override
     def update_gphotos_config(self, request: UpdateGPhotosConfigRequest):
-        id_str = str(request.id)
-        if not self._config.has_section(id_str):
-            raise ValueError(f"Cannot find GPhotos config {id_str}")
+        def mutate(parser: configparser.ConfigParser) -> bool:
+            id_str = str(request.id)
+            self.__require_gphotos_section(parser, id_str)
 
-        if self._config.get(id_str, "type") != GPHOTOS_CONFIG_TYPE:
+            if request.new_name:
+                parser.set(id_str, "name", str(request.new_name))
+
+            if request.new_read_write_credentials:
+                current_version = self.__get_int_option(parser, id_str, "token_version")
+                self.__set_read_write_credentials(
+                    parser, id_str, request.new_read_write_credentials
+                )
+                parser.set(id_str, "token_version", str(current_version + 1))
+                parser.set(id_str, "auth_status", "ACTIVE")
+
+            return True
+
+        self.__with_atomic_write(mutate)
+
+    @override
+    def commit_refreshed_credentials(
+        self, request: CommitRefreshedCredentialsRequest
+    ) -> bool:
+        committed = False
+
+        def mutate(parser: configparser.ConfigParser) -> bool:
+            nonlocal committed
+            id_str = str(request.id)
+            self.__require_gphotos_section(parser, id_str)
+
+            current_version = self.__get_int_option(parser, id_str, "token_version")
+            current_fencing = self.__get_int_option(
+                parser, id_str, "last_fencing_token"
+            )
+            if (
+                current_version != request.expected_token_version
+                or current_fencing >= request.fencing_token
+            ):
+                return False
+
+            self.__set_read_write_credentials(parser, id_str, request.new_credentials)
+            parser.set(id_str, "token_version", str(current_version + 1))
+            parser.set(id_str, "last_fencing_token", str(request.fencing_token))
+            parser.set(id_str, "auth_status", "ACTIVE")
+            committed = True
+            return True
+
+        self.__with_atomic_write(mutate)
+        return committed
+
+    @override
+    def mark_gphotos_reauth_required(
+        self, request: MarkGPhotosReauthRequiredRequest
+    ) -> None:
+        def mutate(parser: configparser.ConfigParser) -> bool:
+            id_str = str(request.id)
+            self.__require_gphotos_section(parser, id_str)
+            current_version = self.__get_int_option(parser, id_str, "token_version")
+            if current_version != request.expected_token_version:
+                return False
+            parser.set(id_str, "auth_status", "REAUTH_REQUIRED")
+            return True
+
+        self.__with_atomic_write(mutate)
+
+    def __require_gphotos_section(
+        self, parser: configparser.ConfigParser, id_str: str
+    ) -> None:
+        if not parser.has_section(id_str):
+            raise ValueError(f"Cannot find GPhotos config {id_str}")
+        if parser.get(id_str, "type") != GPHOTOS_CONFIG_TYPE:
             raise ValueError(f"ID {id_str} is not a GPhotos config")
 
-        if request.new_name:
-            self._config.set(id_str, "name", str(request.new_name))
+    def __get_with_fallback(
+        self,
+        parser: configparser.ConfigParser,
+        section_id: str,
+        primary_key: str,
+        legacy_key: str,
+    ) -> str:
+        if parser.has_option(section_id, primary_key):
+            return parser.get(section_id, primary_key)
+        return parser.get(section_id, legacy_key)
 
-        if request.new_read_write_credentials:
-            self.__set_read_write_credentials(
-                id_str, request.new_read_write_credentials
-            )
+    def __get_int_option(
+        self,
+        parser: configparser.ConfigParser,
+        section_id: str,
+        option: str,
+        default: int = 0,
+    ) -> int:
+        if not parser.has_option(section_id, option):
+            return default
+        try:
+            return int(parser.get(section_id, option).strip())
+        except ValueError:
+            return default
 
-        self.flush()
+    def __parse_gphotos_section(
+        self, parser: configparser.ConfigParser, section_id: str
+    ) -> GPhotosConfig:
+        raw_expiry = (
+            parser.get(section_id, "read_write_expires_at")
+            if parser.has_option(section_id, "read_write_expires_at")
+            else None
+        )
+        raw_status = (
+            parser.get(section_id, "auth_status").strip()
+            if parser.has_option(section_id, "auth_status")
+            else "ACTIVE"
+        )
+        auth_status: GPhotosAuthStatus = (
+            "REAUTH_REQUIRED" if raw_status == "REAUTH_REQUIRED" else "ACTIVE"
+        )
 
-    def __set_read_write_credentials(self, id_str: str, creds: Credentials):
-        self._config.set(id_str, "read_write_token", str(creds.token))
-        self._config.set(id_str, "read_write_refresh_token", str(creds.refresh_token))
-        self._config.set(id_str, "read_write_client_id", str(creds.client_id))
-        self._config.set(id_str, "read_write_client_secret", str(creds.client_secret))
-        self._config.set(id_str, "read_write_token_uri", str(creds.token_uri))
+        return GPhotosConfig(
+            id=ObjectId(section_id.strip()),
+            name=parser.get(section_id, "name"),
+            read_write_credentials=Credentials(
+                token=self.__get_with_fallback(
+                    parser,
+                    section_id,
+                    "read_write_token",
+                    "read_write_credentials_token",
+                ),
+                refresh_token=self.__get_with_fallback(
+                    parser,
+                    section_id,
+                    "read_write_refresh_token",
+                    "read_write_credentials_refresh_token",
+                ),
+                client_id=self.__get_with_fallback(
+                    parser,
+                    section_id,
+                    "read_write_client_id",
+                    "read_write_credentials_client_id",
+                ),
+                client_secret=self.__get_with_fallback(
+                    parser,
+                    section_id,
+                    "read_write_client_secret",
+                    "read_write_credentials_client_secret",
+                ),
+                token_uri=self.__get_with_fallback(
+                    parser,
+                    section_id,
+                    "read_write_token_uri",
+                    "read_write_credentials_token_uri",
+                ),
+                expiry=_parse_iso_to_naive_utc(raw_expiry),
+            ),
+            token_version=self.__get_int_option(parser, section_id, "token_version"),
+            last_fencing_token=self.__get_int_option(
+                parser, section_id, "last_fencing_token"
+            ),
+            auth_status=auth_status,
+        )
+
+    def __set_read_write_credentials(
+        self,
+        parser: configparser.ConfigParser,
+        id_str: str,
+        creds: Credentials,
+    ):
+        for legacy_key in (
+            "read_write_credentials_token",
+            "read_write_credentials_refresh_token",
+            "read_write_credentials_client_id",
+            "read_write_credentials_client_secret",
+            "read_write_credentials_token_uri",
+        ):
+            parser.remove_option(id_str, legacy_key)
+
+        parser.set(id_str, "read_write_token", str(creds.token))
+        parser.set(id_str, "read_write_refresh_token", str(creds.refresh_token))
+        parser.set(id_str, "read_write_client_id", str(creds.client_id))
+        parser.set(id_str, "read_write_client_secret", str(creds.client_secret))
+        parser.set(id_str, "read_write_token_uri", str(creds.token_uri))
+
+        iso_expiry = _format_expiry_iso(creds.expiry)
+        if iso_expiry is not None:
+            parser.set(id_str, "read_write_expires_at", iso_expiry)
+        else:
+            parser.remove_option(id_str, "read_write_expires_at")
 
     @override
     def get_root_album_id(self) -> AlbumId:
-        for section_id in self._config.sections():
-            if self._config.get(section_id, "type") != ROOT_ALBUM_TYPE:
-                continue
+        with self._thread_lock:
+            parser = self.__reload_from_disk()
+            for section_id in parser.sections():
+                if parser.get(section_id, "type") != ROOT_ALBUM_TYPE:
+                    continue
 
-            return AlbumId(
-                client_id=ObjectId(self._config.get(section_id, "client_id").strip()),
-                object_id=ObjectId(self._config.get(section_id, "object_id").strip()),
-            )
+                return AlbumId(
+                    client_id=ObjectId(parser.get(section_id, "client_id").strip()),
+                    object_id=ObjectId(parser.get(section_id, "object_id").strip()),
+                )
 
-        raise ValueError("Cannot find root album")
+            raise ValueError("Cannot find root album")
 
     @override
     def set_root_album_id(self, album_id: AlbumId):
-        client_id = self.__generate_unique_object_id()
-        client_id_str = str(client_id)
+        def mutate(parser: configparser.ConfigParser) -> bool:
+            client_id = self.__generate_unique_object_id(parser)
+            client_id_str = str(client_id)
+            parser.add_section(client_id_str)
+            parser.set(client_id_str, "type", ROOT_ALBUM_TYPE)
+            parser.set(client_id_str, "client_id", str(album_id.client_id))
+            parser.set(client_id_str, "object_id", str(album_id.object_id))
+            return True
 
-        self._config.add_section(client_id_str)
-        self._config.set(client_id_str, "type", ROOT_ALBUM_TYPE)
-        self._config.set(client_id_str, "client_id", str(album_id.client_id))
-        self._config.set(client_id_str, "object_id", str(album_id.object_id))
-        self.flush()
+        self.__with_atomic_write(mutate)
 
     @override
     def get_vector_store_configs(self) -> list[VectorStoreConfig]:
-        configs: list[VectorStoreConfig] = []
-        for section_id in self._config.sections():
-            if self._config.get(section_id, "type") == MONGODB_VECTOR_STORE_TYPE:
-                configs.append(self.__parse_mongodb_vector_store_config(section_id))
-
-        return configs
+        with self._thread_lock:
+            parser = self.__reload_from_disk()
+            configs: list[VectorStoreConfig] = []
+            for section_id in parser.sections():
+                if parser.get(section_id, "type") == MONGODB_VECTOR_STORE_TYPE:
+                    configs.append(
+                        self.__parse_mongodb_vector_store_config(parser, section_id)
+                    )
+            return configs
 
     def __parse_mongodb_vector_store_config(
-        self, section_id: str
+        self, parser: configparser.ConfigParser, section_id: str
     ) -> MongoDbVectorStoreConfig:
         return MongoDbVectorStoreConfig(
             id=ObjectId(section_id.strip()),
-            name=self._config.get(section_id, "name"),
-            read_write_connection_string=self._config.get(
+            name=parser.get(section_id, "name"),
+            read_write_connection_string=parser.get(
                 section_id, 'read_write_connection_string'
             ),
-            read_only_connection_string=self._config.get(
+            read_only_connection_string=parser.get(
                 section_id, 'read_only_connection_string'
             ),
         )
@@ -244,25 +480,31 @@ class ConfigFromFile(Config):
     def __add_mongodb_vector_store_config(
         self, request: AddMongoDbVectorStoreConfigRequest
     ) -> MongoDbVectorStoreConfig:
-        client_id = self.__generate_unique_object_id()
-        client_id_str = str(client_id)
-        self._config.add_section(client_id_str)
-        self._config.set(client_id_str, "type", MONGODB_VECTOR_STORE_TYPE)
-        self._config.set(client_id_str, 'name', request.name)
-        self._config.set(
-            client_id_str,
-            'read_write_connection_string',
-            request.read_write_connection_string,
-        )
-        self._config.set(
-            client_id_str,
-            'read_only_connection_string',
-            request.read_only_connection_string,
-        )
-        self.flush()
+        created_id: Optional[ObjectId] = None
 
+        def mutate(parser: configparser.ConfigParser) -> bool:
+            nonlocal created_id
+            created_id = self.__generate_unique_object_id(parser)
+            client_id_str = str(created_id)
+            parser.add_section(client_id_str)
+            parser.set(client_id_str, "type", MONGODB_VECTOR_STORE_TYPE)
+            parser.set(client_id_str, 'name', request.name)
+            parser.set(
+                client_id_str,
+                'read_write_connection_string',
+                request.read_write_connection_string,
+            )
+            parser.set(
+                client_id_str,
+                'read_only_connection_string',
+                request.read_only_connection_string,
+            )
+            return True
+
+        self.__with_atomic_write(mutate)
+        assert created_id is not None
         return MongoDbVectorStoreConfig(
-            id=client_id,
+            id=created_id,
             name=request.name,
             read_write_connection_string=request.read_write_connection_string,
             read_only_connection_string=request.read_only_connection_string,
@@ -270,10 +512,6 @@ class ConfigFromFile(Config):
 
     @override
     def update_vector_store_config(self, request: UpdateVectorStoreConfigRequest):
-        id_str = str(request.id)
-        if not self._config.has_section(id_str):
-            raise ValueError(f"Cannot find vector store config {request.id}")
-
         if isinstance(request, UpdateMongoDbVectorStoreConfigRequest):
             self.__update_mongodb_vector_store_config(request)
         else:
@@ -284,37 +522,89 @@ class ConfigFromFile(Config):
     def __update_mongodb_vector_store_config(
         self, request: UpdateMongoDbVectorStoreConfigRequest
     ):
-        id_str = str(request.id)
+        def mutate(parser: configparser.ConfigParser) -> bool:
+            id_str = str(request.id)
+            if not parser.has_section(id_str):
+                raise ValueError(f"Cannot find vector store config {request.id}")
 
-        if self._config.get(id_str, "vector_store_type") != MONGODB_VECTOR_STORE_TYPE:
-            raise ValueError(f"ID {id_str} is not a MongoDB vector store config")
+            if parser.get(id_str, "vector_store_type") != MONGODB_VECTOR_STORE_TYPE:
+                raise ValueError(f"ID {id_str} is not a MongoDB vector store config")
 
-        if request.new_read_write_connection_string:
-            self._config.set(
-                id_str,
-                "read_write_connection_string",
-                request.new_read_write_connection_string,
+            if request.new_read_write_connection_string:
+                parser.set(
+                    id_str,
+                    "read_write_connection_string",
+                    request.new_read_write_connection_string,
+                )
+
+            if request.new_read_only_connection_string:
+                parser.set(
+                    id_str,
+                    "read_only_connection_string",
+                    request.new_read_only_connection_string,
+                )
+            return True
+
+        self.__with_atomic_write(mutate)
+
+    def __with_atomic_write(
+        self, mutate: Callable[[configparser.ConfigParser], bool]
+    ) -> None:
+        with self._thread_lock:
+            owner = str(uuid.uuid4())
+            deadline = time.monotonic() + INI_WRITE_MAX_WAIT_SECONDS
+            lease = self._write_lock_store.try_acquire(
+                INI_WRITE_LOCK_KEY, owner, INI_WRITE_LOCK_TTL_SECONDS
             )
+            while lease is None and time.monotonic() < deadline:
+                time.sleep(INI_WRITE_POLL_SECONDS)
+                lease = self._write_lock_store.try_acquire(
+                    INI_WRITE_LOCK_KEY, owner, INI_WRITE_LOCK_TTL_SECONDS
+                )
 
-        if request.new_read_only_connection_string:
-            self._config.set(
-                id_str,
-                "read_only_connection_string",
-                request.new_read_only_connection_string,
-            )
+            if lease is None:
+                raise TimeoutError(
+                    f"Timed out waiting for INI write lock on {self._config_file_path}"
+                )
 
-        self.flush()
+            try:
+                parser = self.__read_parser_from_disk()
+                should_flush = mutate(parser)
+                self._config = parser
+                if should_flush:
+                    self.__atomic_write_parser(parser)
+            finally:
+                try:
+                    self._write_lock_store.release(
+                        INI_WRITE_LOCK_KEY, owner, lease.fencing_token
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Failed to release INI write lock on %s: %s",
+                        self._config_file_path,
+                        exc,
+                    )
+
+    def __atomic_write_parser(self, parser: configparser.ConfigParser) -> None:
+        tmp_path = f"{self._config_file_path}.tmp.{os.getpid()}.{uuid.uuid4()}"
+        with open(tmp_path, "w", encoding="utf-8") as tmp_file:
+            parser.write(tmp_file)
+            tmp_file.flush()
+            os.fsync(tmp_file.fileno())
+        os.replace(tmp_path, self._config_file_path)
 
     def flush(self):
         """
-        Writes the config back to the file.
+        Writes the current in-memory config back to the file atomically.
         """
-        with open(self._config_file_path, "w") as config_file:
-            self._config.write(config_file)
+        with self._thread_lock:
+            self.__atomic_write_parser(self._config)
 
-    def __generate_unique_object_id(self) -> ObjectId:
+    def __generate_unique_object_id(
+        self, parser: configparser.ConfigParser
+    ) -> ObjectId:
         id = ObjectId()
-        while self._config.has_section(str(id)):
+        while parser.has_section(str(id)):
             id = ObjectId()
 
         return id

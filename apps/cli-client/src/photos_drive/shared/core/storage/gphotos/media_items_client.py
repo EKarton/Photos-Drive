@@ -269,15 +269,19 @@ class GPhotosMediaItemsClient:
         """
         logger.debug(f"Uploading photo {photo_file_path}")
 
-        photo_file = open(photo_file_path, mode="rb")
-        photo_bytes = photo_file.read()
+        with open(photo_file_path, mode="rb") as photo_file:
+            photo_bytes = photo_file.read()
 
-        self._session.headers["Content-type"] = "application/octet-stream"
-        self._session.headers["X-Goog-Upload-Protocol"] = "raw"
-        self._session.headers["X-Goog-Upload-File-Name"] = file_name
+        headers = {
+            "Content-type": "application/octet-stream",
+            "X-Goog-Upload-Protocol": "raw",
+            "X-Goog-Upload-File-Name": file_name,
+        }
 
         res = self._session.post(
-            "https://photoslibrary.googleapis.com/v1/uploads", photo_bytes
+            "https://photoslibrary.googleapis.com/v1/uploads",
+            photo_bytes,
+            headers=headers,
         )
         res.raise_for_status()
 
@@ -378,14 +382,18 @@ class GPhotosMediaItemsClient:
     def _initialize_chunked_upload(
         self, mime_type: str, file_name: str, file_size_in_bytes: int
     ) -> Response:
-        self._session.headers["Content-Length"] = "0"
-        self._session.headers["X-Goog-Upload-Command"] = "start"
-        self._session.headers["X-Goog-Upload-Content-Type"] = mime_type
-        self._session.headers["X-Goog-Upload-Protocol"] = "resumable"
-        self._session.headers["X-Goog-Upload-File-Name"] = file_name
-        self._session.headers["X-Goog-Upload-Raw-Size"] = str(file_size_in_bytes)
+        headers = {
+            "Content-Length": "0",
+            "X-Goog-Upload-Command": "start",
+            "X-Goog-Upload-Content-Type": mime_type,
+            "X-Goog-Upload-Protocol": "resumable",
+            "X-Goog-Upload-File-Name": file_name,
+            "X-Goog-Upload-Raw-Size": str(file_size_in_bytes),
+        }
 
-        res = self._session.post("https://photoslibrary.googleapis.com/v1/uploads")
+        res = self._session.post(
+            "https://photoslibrary.googleapis.com/v1/uploads", headers=headers
+        )
         res.raise_for_status()
 
         return res
@@ -395,10 +403,12 @@ class GPhotosMediaItemsClient:
         self, upload_url: str, cur_offset: int, chunk: bytes, is_last_chunk: bool
     ) -> Response:
         upload_cmd = "upload, finalize" if is_last_chunk else "upload"
-        self._session.headers["X-Goog-Upload-Command"] = upload_cmd
-        self._session.headers["X-Goog-Upload-Offset"] = str(cur_offset)
+        headers = {
+            "X-Goog-Upload-Command": upload_cmd,
+            "X-Goog-Upload-Offset": str(cur_offset),
+        }
 
-        res = self._session.post(upload_url, chunk)
+        res = self._session.post(upload_url, chunk, headers=headers)
         if res.status_code in DEFAULT_RETRYABLE_STATUS_CODES:
             res.raise_for_status()
 
@@ -406,10 +416,12 @@ class GPhotosMediaItemsClient:
 
     @backoff.on_exception(backoff.expo, (RequestException), max_time=60)
     def _query_chunked_upload(self, upload_url) -> Response:
-        self._session.headers["Content-Length"] = "0"
-        self._session.headers["X-Goog-Upload-Command"] = "query"
+        headers = {
+            "Content-Length": "0",
+            "X-Goog-Upload-Command": "query",
+        }
 
-        res = self._session.post(upload_url)
+        res = self._session.post(upload_url, headers=headers)
         res.raise_for_status()
 
         return res

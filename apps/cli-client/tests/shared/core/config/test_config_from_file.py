@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import os
 import tempfile
 import unittest
@@ -9,6 +10,8 @@ from photos_drive.shared.core.albums.album_id import AlbumId
 from photos_drive.shared.core.config.config import (
     AddGPhotosConfigRequest,
     AddMongoDbConfigRequest,
+    CommitRefreshedCredentialsRequest,
+    MarkGPhotosReauthRequiredRequest,
     UpdateGPhotosConfigRequest,
     UpdateMongoDbConfigRequest,
 )
@@ -274,8 +277,101 @@ class TestConfigFromFile(unittest.TestCase):
                 + 'read_write_client_id = myId\n'
                 + 'read_write_client_secret = mySecret\n'
                 + 'read_write_token_uri = https://yahoo.googleapis.com/token\n'
+                + 'token_version = 1\n'
+                + 'auth_status = ACTIVE\n'
                 + "\n",
             )
+
+    def test_dual_key_read_fenced_commit_reauth_and_expiry_round_trip(self):
+        with open(self.temp_file_path, 'w') as f:
+            f.write(
+                '[5f50c31e8a7d4b1c9c9b0b1b]\n'
+                + 'type = gphotos_config\n'
+                + 'name = LegacyWebApi\n'
+                + 'read_write_credentials_token = legacy_at\n'
+                + 'read_write_credentials_refresh_token = legacy_rt\n'
+                + 'read_write_credentials_client_id = legacy_cid\n'
+                + 'read_write_credentials_client_secret = legacy_csec\n'
+                + 'read_write_credentials_token_uri = '
+                + 'https://oauth2.googleapis.com/token\n'
+            )
+
+        config_file = ConfigFromFile(self.temp_file_path)
+        acct_id = ObjectId('5f50c31e8a7d4b1c9c9b0b1b')
+        loaded = config_file.get_gphotos_config_by_id(acct_id)
+        self.assertEqual(loaded.read_write_credentials.token, 'legacy_at')
+        self.assertEqual(loaded.token_version, 0)
+
+        future_expiry = datetime(2099, 6, 1, 12, 0, 0, tzinfo=timezone.utc)
+        ok = config_file.commit_refreshed_credentials(
+            CommitRefreshedCredentialsRequest(
+                id=acct_id,
+                expected_token_version=0,
+                fencing_token=3,
+                new_credentials=Credentials(
+                    token='fresh_at',
+                    refresh_token='fresh_rt',
+                    token_uri='https://oauth2.googleapis.com/token',
+                    client_id='legacy_cid',
+                    client_secret='legacy_csec',
+                    expiry=future_expiry,
+                ),
+            )
+        )
+        self.assertTrue(ok)
+
+        reloaded = config_file.get_gphotos_config_by_id(acct_id)
+        self.assertEqual(reloaded.token_version, 1)
+        self.assertEqual(reloaded.last_fencing_token, 3)
+        self.assertEqual(reloaded.read_write_credentials.token, 'fresh_at')
+        assert reloaded.read_write_credentials.expiry is not None
+        self.assertIsNone(reloaded.read_write_credentials.expiry.tzinfo)
+        self.assertFalse(reloaded.read_write_credentials.expired)
+
+        # Stale fencing token rejected.
+        self.assertFalse(
+            config_file.commit_refreshed_credentials(
+                CommitRefreshedCredentialsRequest(
+                    id=acct_id,
+                    expected_token_version=1,
+                    fencing_token=3,
+                    new_credentials=reloaded.read_write_credentials,
+                )
+            )
+        )
+
+        # Mark REAUTH_REQUIRED on matching version.
+        config_file.mark_gphotos_reauth_required(
+            MarkGPhotosReauthRequiredRequest(id=acct_id, expected_token_version=1)
+        )
+        self.assertEqual(
+            config_file.get_gphotos_config_by_id(acct_id).auth_status,
+            'REAUTH_REQUIRED',
+        )
+
+        # Percent signs in secrets/tokens do not trigger ConfigParser interpolation.
+        committed_pct = config_file.commit_refreshed_credentials(
+            CommitRefreshedCredentialsRequest(
+                id=acct_id,
+                expected_token_version=1,
+                fencing_token=4,
+                new_credentials=Credentials(
+                    token='tok%40percent',
+                    refresh_token='rt%2Fpercent',
+                    token_uri='https://oauth2.googleapis.com/token',
+                    client_id='legacy_cid',
+                    client_secret='sec%25val',
+                ),
+            )
+        )
+        self.assertTrue(committed_pct)
+        pct_reloaded = config_file.get_gphotos_config_by_id(acct_id)
+        self.assertEqual(pct_reloaded.read_write_credentials.token, 'tok%40percent')
+        self.assertEqual(
+            pct_reloaded.read_write_credentials.refresh_token, 'rt%2Fpercent'
+        )
+        self.assertEqual(pct_reloaded.read_write_credentials.client_secret, 'sec%25val')
+        self.assertIsNone(pct_reloaded.read_write_credentials.expiry)
 
     def test_update_gphotos_config_unknown_id(self):
         config_file = ConfigFromFile(self.temp_file_path)
