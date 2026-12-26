@@ -85,8 +85,15 @@ export function createHostedMcpApp(deps: HostedMcpAppDependencies): Express {
     }
   );
 
+  const allowedCorsOrigins = new Set(config.allowedRedirectOrigins);
   const mcpCors = cors({
-    origin: true,
+    origin: (origin, callback) => {
+      if (!origin) {
+        callback(null, true);
+        return;
+      }
+      callback(null, allowedCorsOrigins.has(origin));
+    },
     exposedHeaders: ['Mcp-Session-Id', 'WWW-Authenticate']
   });
 
