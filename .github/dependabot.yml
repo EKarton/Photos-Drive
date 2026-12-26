@@ -83,3 +83,7 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    ignore:
+      # v4 pulls onnxruntime-node >= 1.30, which drops Intel Mac (darwin/x64) native bindings.
+      - dependency-name: "@huggingface/transformers"
+        update-types: ["version-update:semver-major"]
