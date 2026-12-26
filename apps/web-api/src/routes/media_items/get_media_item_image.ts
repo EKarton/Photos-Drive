@@ -12,6 +12,10 @@ import {
   GPhotosClientsRepository,
   NoGPhotosClientFoundError
 } from '../../services/core/storage/gphotos/GPhotosClientsRepository';
+import {
+  ReauthRequiredError,
+  TokenRefreshTimeoutError
+} from '../../services/core/storage/gphotos/TokenRefreshCoordinator';
 import logger from '../../utils/logger';
 import { rateLimitKey } from '../../utils/rateLimitKey';
 
@@ -85,8 +89,30 @@ export default async function (
           return res.status(404).json({
             error: 'No GPhotos client found'
           });
+        } else if (
+          error instanceof ReauthRequiredError ||
+          error instanceof TokenRefreshTimeoutError
+        ) {
+          logger.error(
+            { err: error },
+            'Google Photos storage credentials unavailable'
+          );
+          return res.status(503).json({
+            error: 'Google Photos storage credentials unavailable'
+          });
         } else if (axios.isAxiosError(error)) {
-          const errorCode = error.response?.status ?? 500;
+          const upstreamStatus = error.response?.status;
+          if (upstreamStatus === 401 || upstreamStatus === 403) {
+            logger.error(
+              { err: error },
+              'Upstream Google Photos authentication failed'
+            );
+            return res.status(502).json({
+              error: 'Upstream Google Photos authentication failed'
+            });
+          }
+
+          const errorCode = upstreamStatus ?? 500;
           const errorMessage = error.response?.data;
 
           return res.status(errorCode).json({
