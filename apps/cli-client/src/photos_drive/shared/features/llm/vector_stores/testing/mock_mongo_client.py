@@ -166,8 +166,8 @@ class MockCollection:
         raise NotImplementedError("This mock does not support this query")
 
     def aggregate(self, pipeline):
-        # Since mongomock does not support $vectorSearch, this mock just returns all
-        # docs up to limit.
+        # Since local/mock MongoDB does not support Atlas $vectorSearch, this mock
+        # just returns all docs up to limit.
         # You can improve this mock here to filter, rank or limit based on pipeline if
         # you want.
         docs = list(self._documents.values())

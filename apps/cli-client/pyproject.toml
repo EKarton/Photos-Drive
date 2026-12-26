@@ -1,14 +1,13 @@
 [project]
 name = "photos_drive"
-version = "9.3.2"
+version = "9.4.0"
 description = ""
 authors = [{ name = "Emilio Kartono", email = "e.kartonoe@gmail.com" }]
 packages = [{include = "photos_drive"}]
-requires-python = ">=3.10,<3.13"
+requires-python = ">=3.11,<3.13"
 readme = "README.md"
 classifiers = [
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
 ]
@@ -46,7 +45,7 @@ dependencies = [
     "langgraph>=0.5.4,<0.6",
     "langmem>=0.0.28,<0.0.29",
     "rich>=14.0.0,<15",
-    "pymongo<4.11",
+    "pymongo>=4.20.3,<5",
     "typing-extensions>=4.14.1,<5",
 ]
 
@@ -64,7 +63,6 @@ dev = [
     "pytest-mock>=3.14.0,<4",
     "requests-mock>=1.12.1,<2",
     "freezegun>=1.5.1,<2",
-    "mongomock>=4.3.0,<5",
     "pyfakefs>=5.7.4,<6",
     "unittest-parametrize>=1.6.0,<2",
     "isort>=6.0.1,<7",
