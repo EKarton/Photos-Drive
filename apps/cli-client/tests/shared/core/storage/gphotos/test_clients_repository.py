@@ -86,7 +86,8 @@ class TestGPhotosClientsRepository(unittest.TestCase):
         mock_request = Mock()
         test_error = Exception("Random error")
         mock_request.side_effect = test_error
-        client.session().credentials.refresh(mock_request)
+        with self.assertRaisesRegex(Exception, "Random error"):
+            client.session().credentials.refresh(mock_request)
 
         new_config = self.config.get_gphotos_configs()[0]
         self.assertEqual(new_config.read_write_credentials.token, 'token1')
@@ -98,6 +99,8 @@ class TestGPhotosClientsRepository(unittest.TestCase):
         self.assertEqual(
             new_config.read_write_credentials.client_secret, 'clientSecret1'
         )
+        self.assertEqual(new_config.token_version, 0)
+        self.assertEqual(new_config.auth_status, 'ACTIVE')
 
     def test_add_gphotos_client(self):
         client_id = ObjectId("5f50c31e8a7d4b1c9c9b0b1c")
