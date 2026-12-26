@@ -23,9 +23,11 @@ export interface WorkerPort {
   ): void;
 }
 
+export type WorkerTerminationReason = 'requested' | 'crashed';
+
 export interface ClipWorkerClientHooks {
   readonly whenIdle: () => void;
-  readonly whenTerminated: () => void;
+  readonly whenTerminated: (reason: WorkerTerminationReason) => void;
 }
 
 type ClientState = 'active' | 'disposing' | 'terminated';
@@ -78,21 +80,7 @@ export class ClipWorkerClient {
 
   /** Immediately terminates the worker and rejects any pending requests. */
   terminate(error = new Error('CLIP embedder worker terminated')): void {
-    if (this.state === 'terminated') {
-      return;
-    }
-
-    this.state = 'terminated';
-    if (this.disposeTimer !== null) {
-      clearTimeout(this.disposeTimer);
-      this.disposeTimer = null;
-    }
-
-    this.worker.removeEventListener('message', this.handleMessage);
-    this.worker.removeEventListener('error', this.handleError);
-    this.worker.terminate();
-    this.failPending(error);
-    this.hooks.whenTerminated();
+    this.shutdown(error, 'requested');
   }
 
   private readonly handleMessage = ({
@@ -113,8 +101,29 @@ export class ClipWorkerClient {
   };
 
   private readonly handleError = ({ message }: ErrorEvent): void => {
-    this.terminate(new Error(message || 'CLIP embedder worker error'));
+    this.shutdown(
+      new Error(message || 'CLIP embedder worker error'),
+      'crashed',
+    );
   };
+
+  private shutdown(error: Error, reason: WorkerTerminationReason): void {
+    if (this.state === 'terminated') {
+      return;
+    }
+
+    this.state = 'terminated';
+    if (this.disposeTimer !== null) {
+      clearTimeout(this.disposeTimer);
+      this.disposeTimer = null;
+    }
+
+    this.worker.removeEventListener('message', this.handleMessage);
+    this.worker.removeEventListener('error', this.handleError);
+    this.worker.terminate();
+    this.failPending(error);
+    this.hooks.whenTerminated(reason);
+  }
 
   private settleRequest(
     message: Extract<

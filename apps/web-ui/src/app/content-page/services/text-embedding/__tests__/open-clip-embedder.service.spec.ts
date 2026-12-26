@@ -3,6 +3,7 @@ import { fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { NAVIGATOR, WINDOW } from '../../../../app.tokens';
 import {
   CLIP_EMBEDDER_CONFIG,
+  ClipEmbedderUnavailableError,
   DEFAULT_CLIP_EMBEDDER_CONFIG,
   OpenClipEmbedderService,
 } from '../open-clip-embedder.service';
@@ -27,6 +28,7 @@ describe('OpenClipEmbedderService', () => {
     userAgent = 'Mozilla/5.0',
     idleDisposeMs = 5000,
     gracefulDisposeTimeoutMs = 1000,
+    maxConsecutiveCrashes = 2,
   ): OpenClipEmbedderService {
     TestBed.configureTestingModule({
       providers: [
@@ -39,6 +41,7 @@ describe('OpenClipEmbedderService', () => {
             createWorker: createWorkerSpy,
             idleDisposeMs,
             gracefulDisposeTimeoutMs,
+            maxConsecutiveCrashes,
           },
         },
       ],
@@ -178,22 +181,58 @@ describe('OpenClipEmbedderService', () => {
     sub.unsubscribe();
   });
 
-  it('should clear active client reference and respawn after a worker crash', () => {
-    const service = createService();
+  it('should clear active client reference and trip circuit breaker after repeated worker crashes', () => {
+    const service = createService('Mozilla/5.0', 5000, 1000, 2);
     const errors: Error[] = [];
 
-    service.getTextEmbedding('crash').subscribe({
+    // First crash -> allowed to respawn
+    service.getTextEmbedding('crash 1').subscribe({
       error: (err: Error) => errors.push(err),
     });
     createdWorkers[0].emitError('WebGPU OOM');
-
     expect(createdWorkers[0].terminate).toHaveBeenCalledTimes(1);
     expect(errors[0].message).toBe('WebGPU OOM');
 
-    const sub = service
-      .getTextEmbedding('retry')
-      .subscribe({ error: () => undefined });
+    // Second consecutive crash -> trips circuit breaker
+    service.getTextEmbedding('crash 2').subscribe({
+      error: (err: Error) => errors.push(err),
+    });
+    createdWorkers[1].emitError('WebGPU OOM again');
+    expect(createdWorkers[1].terminate).toHaveBeenCalledTimes(1);
+    expect(errors[1].message).toBe('WebGPU OOM again');
+
+    // Subsequent call fails fast without spawning another worker
+    service.getTextEmbedding('blocked by circuit breaker').subscribe({
+      error: (err: Error) => errors.push(err),
+    });
     expect(createWorkerSpy).toHaveBeenCalledTimes(2);
+    expect(errors[2]).toBeInstanceOf(ClipEmbedderUnavailableError);
+    expect(errors[2].name).toBe('ClipEmbedderUnavailableError');
+  });
+
+  it('should reset the crash counter after a successful embedding', () => {
+    const service = createService('Mozilla/5.0', 5000, 1000, 2);
+
+    // 1st crash
+    service.getTextEmbedding('crash 1').subscribe({ error: () => undefined });
+    createdWorkers[0].emitError('transient crash');
+
+    // Recovery succeeds -> resets crash counter to 0
+    service.getTextEmbedding('recovery').subscribe();
+    createdWorkers[1].emitMessage({
+      type: 'embedResult',
+      id: 1,
+      embedding: new Float32Array([0.1, 0.2]),
+    });
+
+    // Another single crash should still allow a respawn
+    service.getTextEmbedding('crash 2').subscribe({ error: () => undefined });
+    createdWorkers[1].emitError('isolated crash');
+
+    const sub = service
+      .getTextEmbedding('still allowed')
+      .subscribe({ error: () => undefined });
+    expect(createWorkerSpy).toHaveBeenCalledTimes(3);
     sub.unsubscribe();
   });
 });

@@ -1,8 +1,12 @@
 import { inject, Injectable, InjectionToken, OnDestroy } from '@angular/core';
-import { defer, Observable, of } from 'rxjs';
+import { defer, Observable, of, tap, throwError } from 'rxjs';
 
 import { NAVIGATOR, WINDOW } from '../../../app.tokens';
-import { ClipWorkerClient, WorkerPort } from './clip-worker-client';
+import {
+  ClipWorkerClient,
+  WorkerPort,
+  WorkerTerminationReason,
+} from './clip-worker-client';
 import { MODEL_NAME } from './open-clip-embedder.protocol';
 
 export { MODEL_NAME };
@@ -10,10 +14,25 @@ export { MODEL_NAME };
 const MOBILE_USER_AGENT_PATTERN =
   /Android|iPhone|iPad|iPod|Opera Mini|IEMobile|WPDesktop/i;
 
+export const DEFAULT_IDLE_DISPOSE_MS = 5 * 60 * 1000;
+export const DEFAULT_GRACEFUL_DISPOSE_TIMEOUT_MS = 1000;
+export const DEFAULT_MAX_CONSECUTIVE_CRASHES = 2;
+
+/** Thrown when the CLIP worker crashes repeatedly and the circuit breaker trips. */
+export class ClipEmbedderUnavailableError extends Error {
+  constructor(crashCount: number) {
+    super(
+      `CLIP text embedder disabled after ${crashCount} consecutive worker crashes. Do not retry this tool.`,
+    );
+    this.name = 'ClipEmbedderUnavailableError';
+  }
+}
+
 export interface ClipEmbedderConfig {
   readonly createWorker: () => WorkerPort;
   readonly idleDisposeMs: number;
   readonly gracefulDisposeTimeoutMs: number;
+  readonly maxConsecutiveCrashes: number;
 }
 
 export const DEFAULT_CLIP_EMBEDDER_CONFIG: ClipEmbedderConfig = {
@@ -21,8 +40,9 @@ export const DEFAULT_CLIP_EMBEDDER_CONFIG: ClipEmbedderConfig = {
     new Worker(new URL('./open-clip-embedder.worker', import.meta.url), {
       type: 'module',
     }),
-  idleDisposeMs: 5 * 60 * 1000,
-  gracefulDisposeTimeoutMs: 1000,
+  idleDisposeMs: DEFAULT_IDLE_DISPOSE_MS,
+  gracefulDisposeTimeoutMs: DEFAULT_GRACEFUL_DISPOSE_TIMEOUT_MS,
+  maxConsecutiveCrashes: DEFAULT_MAX_CONSECUTIVE_CRASHES,
 };
 
 export const CLIP_EMBEDDER_CONFIG = new InjectionToken<ClipEmbedderConfig>(
@@ -46,6 +66,7 @@ export class OpenClipEmbedderService implements OnDestroy {
   private activeClient: ClipWorkerClient | null = null;
   private disposingClient: ClipWorkerClient | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  private consecutiveCrashes = 0;
 
   private readonly handlePageHide = (): void => {
     this.terminateWorker();
@@ -67,9 +88,21 @@ export class OpenClipEmbedderService implements OnDestroy {
     }
 
     return defer(() => {
+      if (this.isCircuitOpen) {
+        return throwError(
+          () => new ClipEmbedderUnavailableError(this.consecutiveCrashes),
+        );
+      }
+
       this.clearIdleTimer();
       this.terminateDisposingClient();
-      return this.getOrCreateClient().embed(text);
+      return this.getOrCreateClient()
+        .embed(text)
+        .pipe(
+          tap(() => {
+            this.consecutiveCrashes = 0;
+          }),
+        );
     });
   }
 
@@ -101,18 +134,29 @@ export class OpenClipEmbedderService implements OnDestroy {
     this.terminateWorker();
   }
 
+  private get isCircuitOpen(): boolean {
+    return this.consecutiveCrashes >= this.config.maxConsecutiveCrashes;
+  }
+
   private getOrCreateClient(): ClipWorkerClient {
     if (!this.activeClient) {
       const client = new ClipWorkerClient(this.config.createWorker(), {
         whenIdle: () => this.scheduleIdleDispose(),
-        whenTerminated: () => this.clearClientReference(client),
+        whenTerminated: (reason) => this.handleClientTerminated(client, reason),
       });
       this.activeClient = client;
     }
     return this.activeClient;
   }
 
-  private clearClientReference(client: ClipWorkerClient): void {
+  private handleClientTerminated(
+    client: ClipWorkerClient,
+    reason: WorkerTerminationReason,
+  ): void {
+    if (reason === 'crashed') {
+      this.consecutiveCrashes += 1;
+    }
+
     if (this.activeClient === client) {
       this.activeClient = null;
       this.clearIdleTimer();

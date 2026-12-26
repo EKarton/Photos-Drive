@@ -105,7 +105,7 @@ describe('ClipWorkerClient', () => {
 
     worker.emitMessage({ type: 'disposed' });
     expect(worker.terminate).toHaveBeenCalledTimes(1);
-    expect(whenTerminatedSpy).toHaveBeenCalledTimes(1);
+    expect(whenTerminatedSpy).toHaveBeenCalledOnceWith('requested');
 
     tick(1000);
     expect(worker.terminate).toHaveBeenCalledTimes(1);
@@ -118,7 +118,7 @@ describe('ClipWorkerClient', () => {
 
     tick(1);
     expect(worker.terminate).toHaveBeenCalledTimes(1);
-    expect(whenTerminatedSpy).toHaveBeenCalledTimes(1);
+    expect(whenTerminatedSpy).toHaveBeenCalledOnceWith('requested');
   }));
 
   it('should terminate on worker error events and fail pending requests', () => {
@@ -129,7 +129,7 @@ describe('ClipWorkerClient', () => {
 
     worker.emitError('WebGPU OOM');
     expect(worker.terminate).toHaveBeenCalledTimes(1);
-    expect(whenTerminatedSpy).toHaveBeenCalledTimes(1);
+    expect(whenTerminatedSpy).toHaveBeenCalledOnceWith('crashed');
     expect(errors[0].message).toBe('WebGPU OOM');
 
     // Subsequent terminate() calls are idempotent

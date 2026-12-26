@@ -16,6 +16,10 @@ import {
 type ComputeDevice = 'webgpu' | 'wasm';
 type LoadedClipModels = readonly [PreTrainedTokenizer, PreTrainedModel];
 
+const MODEL_DTYPE = 'fp32' as const;
+const L2_NORM_ORDER = 2;
+const LAST_DIMENSION = -1;
+
 export type WorkerPostMessage = (
   message: EmbedderWorkerResponse,
   transfer?: Transferable[],
@@ -93,7 +97,7 @@ export class ClipModelRunner {
     try {
       output = await textModel(textInputs, {});
       const { text_embeds } = output as { text_embeds: Tensor };
-      normalized = text_embeds.normalize(2, -1);
+      normalized = text_embeds.normalize(L2_NORM_ORDER, LAST_DIMENSION);
       return new Float32Array(normalized.data as Float32Array);
     } finally {
       if (isDisposable(normalized)) {
@@ -149,7 +153,7 @@ export class ClipModelRunner {
       AutoTokenizer.from_pretrained(MODEL_NAME),
       CLIPTextModelWithProjection.from_pretrained(MODEL_NAME, {
         device,
-        dtype: 'fp32',
+        dtype: MODEL_DTYPE,
       }),
     ]);
 
@@ -166,8 +170,8 @@ export class ClipModelRunner {
   private async releaseModel(model: PreTrainedModel): Promise<void> {
     try {
       await model.dispose();
-    } catch {
-      // Ignore session release errors during teardown.
+    } catch (error: unknown) {
+      console.warn('Failed to release CLIP model session:', error);
     }
   }
 
@@ -187,8 +191,8 @@ export class ClipModelRunner {
         device.destroy();
         Reflect.deleteProperty(webgpuEnv, 'device');
       }
-    } catch {
-      // Ignore errors when cleaning up an uninitialized or lost WebGPU device.
+    } catch (error: unknown) {
+      console.warn('Failed to destroy WebGPU device:', error);
     }
   }
 }
