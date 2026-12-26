@@ -44,6 +44,12 @@ class EmbeddedMongoServer:
         assert self._client is not None
         return self._client
 
+    def get_connection_url(self) -> str:
+        if self._container is None:
+            self.start()
+        assert self._container is not None
+        return self._container.get_connection_url()
+
     def create_isolated_database_prefix(self) -> str:
         return f'pd_{uuid.uuid4().hex[:16]}'
 
