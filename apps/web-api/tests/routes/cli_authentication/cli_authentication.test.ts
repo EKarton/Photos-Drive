@@ -14,7 +14,8 @@ import {
   signCliExchangeCode,
   signCliLoginState,
   verifyCliExchangeCode,
-  verifyCliLoginState
+  verifyCliLoginState,
+  verifyMcpOAuthClient
 } from '../../../src/routes/cli_authentication/tokens';
 import {
   ACCESS_TOKEN_ISSUER,
@@ -748,12 +749,13 @@ describe('CLI authentication routes (stateless PKCE)', () => {
       ).toEqual({ error: 'invalid_grant' });
 
       // Code issued for another client, redirect mismatch, wrong verifier, disallowed subject, and JTI pruning
+      const decodedClient = await verifyMcpOAuthClient(clientId, fakePublicKey);
       const codeForOther = await signCliExchangeCode(
         {
           subject: 'user1',
           redirectUri: 'http://127.0.0.1:59999/callback',
           codeChallenge: challenge,
-          clientIdHash: sha256Base64Url('different-client')
+          clientJti: 'different-client-jti'
         },
         fakePrivateKey
       );
@@ -768,13 +770,13 @@ describe('CLI authentication routes (stateless PKCE)', () => {
         ).body
       ).toEqual({ error: 'invalid_grant' });
 
-      // Code with clientIdHash also rejected by /auth/v1/cli/token
+      // Code with clientJti also rejected by /auth/v1/cli/token
       const codeForClient = await signCliExchangeCode(
         {
           subject: 'user1',
           redirectUri: 'http://127.0.0.1:59999/callback',
           codeChallenge: challenge,
-          clientIdHash: sha256Base64Url(clientId)
+          clientJti: decodedClient.jti
         },
         fakePrivateKey
       );
@@ -877,7 +879,7 @@ describe('CLI authentication routes (stateless PKCE)', () => {
             subject: 'user1',
             redirectUri: 'http://127.0.0.1:59999/callback',
             codeChallenge: challenge,
-            clientIdHash: sha256Base64Url(clientId)
+            clientJti: decodedClient.jti
           },
           fakePrivateKey
         );

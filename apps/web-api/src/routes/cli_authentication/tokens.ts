@@ -149,6 +149,7 @@ export function isSubjectAllowed(
 
 /** Registered stateless MCP OAuth 2.1 client decoded from its signed client_id. */
 export interface McpOAuthClient {
+  readonly jti: string;
   readonly clientId: string;
   readonly redirectUris: readonly string[];
   readonly tokenEndpointAuthMethod: 'none' | 'client_secret_post';
@@ -159,6 +160,7 @@ export interface McpOAuthClient {
 }
 
 const mcpClientPayloadSchema = z.object({
+  jti: z.string().min(1),
   r: z.array(z.string().min(1)).min(1),
   m: z.enum(['none', 'client_secret_post']),
   ss: z.string().min(1).optional(),
@@ -199,6 +201,7 @@ export async function issueMcpOAuthClient(
 
   const clientId = await new SignJWT(claims)
     .setProtectedHeader({ alg: 'EdDSA' })
+    .setJti(randomUUID())
     .setIssuedAt(issuedAt)
     .setIssuer(ACCESS_TOKEN_ISSUER)
     .setAudience(MCP_CLIENT_TOKEN_AUDIENCE)
@@ -228,6 +231,7 @@ export async function verifyMcpOAuthClient(
   }
 
   return {
+    jti: parsed.jti,
     clientId,
     redirectUris: parsed.r,
     tokenEndpointAuthMethod: parsed.m,
@@ -253,7 +257,7 @@ export interface CliLoginState {
   readonly redirectUri: string;
   readonly clientState?: string;
   readonly codeChallenge: string;
-  readonly clientIdHash?: string;
+  readonly clientJti?: string;
 }
 
 /** Signs the login state JWT so it cannot be tampered with in the browser. */
@@ -269,8 +273,8 @@ export async function signCliLoginState(
   if (state.clientState) {
     claims.cst = state.clientState;
   }
-  if (state.clientIdHash) {
-    claims.cid = state.clientIdHash;
+  if (state.clientJti) {
+    claims.cid = state.clientJti;
   }
 
   return await new SignJWT(claims)
@@ -314,7 +318,7 @@ export async function verifyCliLoginState(
     redirectUri: parsed.rdr,
     clientState: parsed.cst,
     codeChallenge: parsed.cch,
-    clientIdHash: parsed.cid
+    clientJti: parsed.cid
   };
 }
 
@@ -324,7 +328,7 @@ export interface CliExchangeCode {
   readonly subject: string;
   readonly redirectUri: string;
   readonly codeChallenge: string;
-  readonly clientIdHash?: string;
+  readonly clientJti?: string;
   readonly expiresAtMs: number;
 }
 
@@ -334,7 +338,7 @@ export async function signCliExchangeCode(
     subject: string;
     redirectUri: string;
     codeChallenge: string;
-    clientIdHash?: string;
+    clientJti?: string;
   },
   privateKey: string
 ): Promise<string> {
@@ -343,8 +347,8 @@ export async function signCliExchangeCode(
     rdr: code.redirectUri,
     cch: code.codeChallenge
   };
-  if (code.clientIdHash) {
-    claims.cid = code.clientIdHash;
+  if (code.clientJti) {
+    claims.cid = code.clientJti;
   }
 
   return await new SignJWT(claims)
@@ -393,7 +397,7 @@ export async function verifyCliExchangeCode(
     subject: parsed.sub,
     redirectUri: parsed.rdr,
     codeChallenge: parsed.cch,
-    clientIdHash: parsed.cid,
+    clientJti: parsed.cid,
     expiresAtMs: parsed.exp * 1000
   };
 }

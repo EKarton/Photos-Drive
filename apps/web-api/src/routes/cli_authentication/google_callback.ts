@@ -111,7 +111,7 @@ export default async function () {
           subject,
           redirectUri: loginState.redirectUri,
           codeChallenge: loginState.codeChallenge,
-          clientIdHash: loginState.clientIdHash
+          clientJti: loginState.clientJti
         },
         config.accessTokenJwtPrivateKey
       );

@@ -213,7 +213,7 @@ export default async function () {
           redirectUri,
           clientState: query.data.state,
           codeChallenge: query.data.code_challenge,
-          clientIdHash: sha256Base64Url(client.clientId)
+          clientJti: client.jti
         },
         config.accessTokenJwtPrivateKey
       );
@@ -305,8 +305,8 @@ export default async function () {
       }
 
       if (
-        !exchangeCode.clientIdHash ||
-        !safeEqual(exchangeCode.clientIdHash, sha256Base64Url(client.clientId))
+        !exchangeCode.clientJti ||
+        !safeEqual(exchangeCode.clientJti, client.jti)
       ) {
         return res.status(400).json({ error: 'invalid_grant' });
       }
