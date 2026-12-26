@@ -5,21 +5,24 @@ import { MockWorkerPort } from './mock-worker-port';
 
 describe('ClipWorkerClient', () => {
   let worker: MockWorkerPort;
-  let whenIdleSpy: jasmine.Spy;
   let whenTerminatedSpy: jasmine.Spy;
   let client: ClipWorkerClient;
 
   beforeEach(() => {
     worker = new MockWorkerPort();
-    whenIdleSpy = jasmine.createSpy('whenIdle');
     whenTerminatedSpy = jasmine.createSpy('whenTerminated');
     client = new ClipWorkerClient(worker, {
-      whenIdle: whenIdleSpy,
       whenTerminated: whenTerminatedSpy,
     });
   });
 
-  it('should correlate concurrent embed requests and notify when idle', () => {
+  it('should post a preload message to the worker', () => {
+    client.preload();
+
+    expect(worker.postedMessages).toEqual([{ type: 'preload' }]);
+  });
+
+  it('should correlate concurrent embed requests and emit embeddings', () => {
     const results: Float32Array[] = [];
 
     client.embed('first').subscribe((v) => results.push(v));
@@ -35,15 +38,13 @@ describe('ClipWorkerClient', () => {
       id: 2,
       embedding: new Float32Array([0.2]),
     });
-    expect(whenIdleSpy).not.toHaveBeenCalled();
-
     worker.emitMessage({
       type: 'embedResult',
       id: 1,
       embedding: new Float32Array([0.1]),
     });
+
     expect(results).toEqual([new Float32Array([0.2]), new Float32Array([0.1])]);
-    expect(whenIdleSpy).toHaveBeenCalledTimes(1);
   });
 
   it('should propagate embedError and ignore unknown request IDs or stray disposed messages', () => {
@@ -67,18 +68,20 @@ describe('ClipWorkerClient', () => {
 
     expect(errors.length).toBe(1);
     expect(errors[0].message).toBe('model load failed');
-    expect(whenIdleSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('should notify idle only when the final pending subscriber unsubscribes early', () => {
-    const sub1 = client.embed('one').subscribe();
-    const sub2 = client.embed('two').subscribe();
+  it('should drop pending requests when unsubscribed early', () => {
+    const results: Float32Array[] = [];
+    const sub = client.embed('cancelled').subscribe((v) => results.push(v));
 
-    sub1.unsubscribe();
-    expect(whenIdleSpy).not.toHaveBeenCalled();
+    sub.unsubscribe();
+    worker.emitMessage({
+      type: 'embedResult',
+      id: 1,
+      embedding: new Float32Array([0.1]),
+    });
 
-    sub2.unsubscribe();
-    expect(whenIdleSpy).toHaveBeenCalledTimes(1);
+    expect(results).toEqual([]);
   });
 
   it('should gracefully dispose and terminate once the worker confirms disposed', fakeAsync(() => {
@@ -88,14 +91,12 @@ describe('ClipWorkerClient', () => {
     });
 
     client.disposeGracefully(1000);
-    // Repeated calls while disposing are ignored
     client.disposeGracefully(1000);
 
     expect(errors[0].message).toBe('CLIP embedder disposed');
     expect(worker.postedMessages[1]).toEqual({ type: 'dispose' });
     expect(worker.terminate).not.toHaveBeenCalled();
 
-    // Non-disposed messages arriving while disposing are ignored
     worker.emitMessage({
       type: 'embedResult',
       id: 1,
@@ -132,7 +133,6 @@ describe('ClipWorkerClient', () => {
     expect(whenTerminatedSpy).toHaveBeenCalledOnceWith('crashed');
     expect(errors[0].message).toBe('WebGPU OOM');
 
-    // Subsequent terminate() calls are idempotent
     client.terminate();
     expect(worker.terminate).toHaveBeenCalledTimes(1);
   });
@@ -145,20 +145,5 @@ describe('ClipWorkerClient', () => {
 
     worker.emitError('');
     expect(errors[0].message).toBe('CLIP embedder worker error');
-  });
-
-  it('should not notify idle when an observer terminates the client synchronously', () => {
-    client.embed('sync terminate').subscribe({
-      next: () => client.terminate(),
-    });
-
-    worker.emitMessage({
-      type: 'embedResult',
-      id: 1,
-      embedding: new Float32Array([1]),
-    });
-
-    expect(worker.terminate).toHaveBeenCalledTimes(1);
-    expect(whenIdleSpy).not.toHaveBeenCalled();
   });
 });

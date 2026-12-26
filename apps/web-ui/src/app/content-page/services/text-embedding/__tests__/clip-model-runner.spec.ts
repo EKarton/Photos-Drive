@@ -111,6 +111,22 @@ describe('ClipModelRunner', () => {
     expect(loadTextModelSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('should preload models once and skip preload when already disposed', async () => {
+    const runner = new ClipModelRunner(() => true, baseFetchSpy);
+
+    await runner.preload();
+    expect(loadTokenizerSpy).toHaveBeenCalledTimes(1);
+    expect(loadTextModelSpy).toHaveBeenCalledTimes(1);
+
+    const embedding = await runner.embed('reuses preloaded model');
+    expect(embedding).toEqual(new Float32Array([0.1, 0.2, 0.3]));
+    expect(loadTextModelSpy).toHaveBeenCalledTimes(1);
+
+    await runner.dispose();
+    await runner.preload();
+    expect(loadTextModelSpy).toHaveBeenCalledTimes(1);
+  });
+
   it('should use default constructor navigator and fetch when arguments are omitted', async () => {
     const runner = new ClipModelRunner();
     const embedding = await runner.embed('defaults');
@@ -271,10 +287,51 @@ describe('dispatchEmbedderRequest', () => {
     };
   });
 
+  it('should dispatch preload requests and handle preload failures quietly', async () => {
+    const warnSpy = spyOn(console, 'warn');
+    const runner = {
+      disposed: false,
+      preload: jasmine
+        .createSpy('preload')
+        .and.returnValues(
+          Promise.resolve(),
+          Promise.reject(new Error('offline')),
+        ),
+      embed: jasmine.createSpy('embed'),
+      dispose: jasmine.createSpy('dispose'),
+    };
+
+    await dispatchEmbedderRequest(runner, { type: 'preload' }, postMessage);
+    expect(runner.preload).toHaveBeenCalledTimes(1);
+    expect(warnSpy).not.toHaveBeenCalled();
+
+    await dispatchEmbedderRequest(runner, { type: 'preload' }, postMessage);
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+
+    // Suppress warning when already disposed
+    warnSpy.calls.reset();
+    const disposedRunner = {
+      disposed: true,
+      preload: jasmine
+        .createSpy('preload')
+        .and.rejectWith(new Error('aborted')),
+      embed: jasmine.createSpy('embed'),
+      dispose: jasmine.createSpy('dispose'),
+    };
+    await dispatchEmbedderRequest(
+      disposedRunner,
+      { type: 'preload' },
+      postMessage,
+    );
+    expect(warnSpy).not.toHaveBeenCalled();
+    expect(posted).toEqual([]);
+  });
+
   it('should dispatch embed requests and transfer the resulting Float32Array buffer', async () => {
     const embedding = new Float32Array([0.1, 0.2]);
     const runner = {
       disposed: false,
+      preload: jasmine.createSpy('preload'),
       embed: jasmine.createSpy('embed').and.resolveTo(embedding),
       dispose: jasmine.createSpy('dispose').and.resolveTo(),
     };
@@ -297,6 +354,7 @@ describe('dispatchEmbedderRequest', () => {
   it('should dispatch dispose requests and reply with disposed', async () => {
     const runner = {
       disposed: false,
+      preload: jasmine.createSpy('preload'),
       embed: jasmine.createSpy('embed'),
       dispose: jasmine.createSpy('dispose').and.resolveTo(),
     };
@@ -312,6 +370,7 @@ describe('dispatchEmbedderRequest', () => {
   it('should post embedError for Error and non-Error rejections when not disposed', async () => {
     const runner = {
       disposed: false,
+      preload: jasmine.createSpy('preload'),
       embed: jasmine
         .createSpy('embed')
         .and.returnValues(
@@ -341,6 +400,7 @@ describe('dispatchEmbedderRequest', () => {
   it('should suppress embedResult and embedError when the runner was disposed', async () => {
     const runner = {
       disposed: true,
+      preload: jasmine.createSpy('preload'),
       embed: jasmine
         .createSpy('embed')
         .and.returnValues(

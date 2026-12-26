@@ -26,7 +26,6 @@ export interface WorkerPort {
 export type WorkerTerminationReason = 'requested' | 'crashed';
 
 export interface ClipWorkerClientHooks {
-  readonly whenIdle: () => void;
   readonly whenTerminated: (reason: WorkerTerminationReason) => void;
 }
 
@@ -49,6 +48,10 @@ export class ClipWorkerClient {
     this.worker.addEventListener('error', this.handleError);
   }
 
+  preload(): void {
+    this.worker.postMessage({ type: 'preload' });
+  }
+
   embed(text: string): Observable<Float32Array> {
     return new Observable<Float32Array>((observer) => {
       const id = ++this.nextRequestId;
@@ -56,9 +59,7 @@ export class ClipWorkerClient {
       this.worker.postMessage({ type: 'embed', id, text });
 
       return () => {
-        if (this.pending.delete(id) && this.pending.size === 0) {
-          this.hooks.whenIdle();
-        }
+        this.pending.delete(id);
       };
     });
   }
@@ -134,17 +135,15 @@ export class ClipWorkerClient {
     const observer = this.pending.get(message.id);
     this.pending.delete(message.id);
 
-    if (observer) {
-      if (message.type === 'embedResult') {
-        observer.next(message.embedding);
-        observer.complete();
-      } else {
-        observer.error(new Error(message.error));
-      }
+    if (!observer) {
+      return;
     }
 
-    if (this.state === 'active' && this.pending.size === 0) {
-      this.hooks.whenIdle();
+    if (message.type === 'embedResult') {
+      observer.next(message.embedding);
+      observer.complete();
+    } else {
+      observer.error(new Error(message.error));
     }
   }
 

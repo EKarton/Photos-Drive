@@ -1,13 +1,16 @@
 import { inject, Injectable } from '@angular/core';
 import { Actions, createEffect, ofType } from '@ngrx/effects';
-import { map, startWith, switchMap, tap } from 'rxjs/operators';
+import { Store } from '@ngrx/store';
+import { filter, map, startWith, switchMap, take, tap } from 'rxjs/operators';
 
+import { authState } from '../../../auth/store';
 import { Result, toPending } from '../../../shared/results/results';
 import { toResult } from '../../../shared/results/rxjs/toResult';
 import {
   BotMessage,
   ChatAgentService,
 } from '../../services/chat-agent/chat-agent.service';
+import { OpenClipEmbedderService } from '../../services/text-embedding/open-clip-embedder.service';
 import {
   addOrUpdateBotMessage,
   sendUserMessage,
@@ -17,7 +20,22 @@ import {
 @Injectable()
 export class ChatsEffects {
   private readonly actions$ = inject(Actions);
+  private readonly store = inject(Store);
   private readonly chatAgentService = inject(ChatAgentService);
+  private readonly openClipEmbedderService = inject(OpenClipEmbedderService);
+
+  preloadClipEmbedder$ = createEffect(
+    () => {
+      return this.store.select(authState.selectAuthToken).pipe(
+        filter((accessToken) => accessToken.length > 0),
+        take(1),
+        tap(() => {
+          this.openClipEmbedderService.preload();
+        }),
+      );
+    },
+    { dispatch: false },
+  );
 
   startNewChat$ = createEffect(
     () => {

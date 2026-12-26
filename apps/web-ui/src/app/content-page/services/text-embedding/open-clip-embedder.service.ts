@@ -14,7 +14,6 @@ export { MODEL_NAME };
 const MOBILE_USER_AGENT_PATTERN =
   /Android|iPhone|iPad|iPod|Opera Mini|IEMobile|WPDesktop/i;
 
-export const DEFAULT_IDLE_DISPOSE_MS = 5 * 60 * 1000;
 export const DEFAULT_GRACEFUL_DISPOSE_TIMEOUT_MS = 1000;
 export const DEFAULT_MAX_CONSECUTIVE_CRASHES = 2;
 
@@ -30,7 +29,6 @@ export class ClipEmbedderUnavailableError extends Error {
 
 export interface ClipEmbedderConfig {
   readonly createWorker: () => WorkerPort;
-  readonly idleDisposeMs: number;
   readonly gracefulDisposeTimeoutMs: number;
   readonly maxConsecutiveCrashes: number;
 }
@@ -40,7 +38,6 @@ export const DEFAULT_CLIP_EMBEDDER_CONFIG: ClipEmbedderConfig = {
     new Worker(new URL('./open-clip-embedder.worker', import.meta.url), {
       type: 'module',
     }),
-  idleDisposeMs: DEFAULT_IDLE_DISPOSE_MS,
   gracefulDisposeTimeoutMs: DEFAULT_GRACEFUL_DISPOSE_TIMEOUT_MS,
   maxConsecutiveCrashes: DEFAULT_MAX_CONSECUTIVE_CRASHES,
 };
@@ -54,8 +51,8 @@ export const CLIP_EMBEDDER_CONFIG = new InjectionToken<ClipEmbedderConfig>(
 );
 
 /**
- * Generates L2-normalized CLIP text embeddings inside a lazily spawned Web Worker
- * and reclaims WASM/WebGPU memory on idle, tab close (`pagehide`), or destroy.
+ * Runs CLIP text embeddings inside an isolated Web Worker, preloading on login when eligible
+ * and reclaiming WASM/WebGPU memory synchronously on tab close (`pagehide`) or destroy.
  */
 @Injectable({ providedIn: 'root' })
 export class OpenClipEmbedderService implements OnDestroy {
@@ -65,7 +62,6 @@ export class OpenClipEmbedderService implements OnDestroy {
 
   private activeClient: ClipWorkerClient | null = null;
   private disposingClient: ClipWorkerClient | null = null;
-  private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private consecutiveCrashes = 0;
 
   private readonly handlePageHide = (): void => {
@@ -78,6 +74,21 @@ export class OpenClipEmbedderService implements OnDestroy {
 
   isEnabled(): boolean {
     return !MOBILE_USER_AGENT_PATTERN.test(this.navigator.userAgent);
+  }
+
+  /** Preloads the CLIP model in the background Web Worker when the device is eligible. */
+  preload(): void {
+    if (!this.isEnabled()) {
+      console.warn('Skipping model load due to low RAM or mobile device.');
+      return;
+    }
+
+    if (this.isCircuitOpen || this.activeClient) {
+      return;
+    }
+
+    this.terminateDisposingClient();
+    this.getOrCreateClient().preload();
   }
 
   /** Gets the L2-normalized CLIP text embedding for a particular query. */
@@ -94,7 +105,6 @@ export class OpenClipEmbedderService implements OnDestroy {
         );
       }
 
-      this.clearIdleTimer();
       this.terminateDisposingClient();
       return this.getOrCreateClient()
         .embed(text)
@@ -108,7 +118,6 @@ export class OpenClipEmbedderService implements OnDestroy {
 
   /** Gracefully releases ONNX sessions and WebGPU resources in the worker, then terminates it. */
   dispose(): void {
-    this.clearIdleTimer();
     if (!this.activeClient) {
       return;
     }
@@ -121,7 +130,6 @@ export class OpenClipEmbedderService implements OnDestroy {
 
   /** Immediately terminates any active or disposing worker to reclaim memory synchronously. */
   terminateWorker(): void {
-    this.clearIdleTimer();
     this.terminateDisposingClient();
 
     const client = this.activeClient;
@@ -141,7 +149,6 @@ export class OpenClipEmbedderService implements OnDestroy {
   private getOrCreateClient(): ClipWorkerClient {
     if (!this.activeClient) {
       const client = new ClipWorkerClient(this.config.createWorker(), {
-        whenIdle: () => this.scheduleIdleDispose(),
         whenTerminated: (reason) => this.handleClientTerminated(client, reason),
       });
       this.activeClient = client;
@@ -159,24 +166,8 @@ export class OpenClipEmbedderService implements OnDestroy {
 
     if (this.activeClient === client) {
       this.activeClient = null;
-      this.clearIdleTimer();
     } else if (this.disposingClient === client) {
       this.disposingClient = null;
-    }
-  }
-
-  private scheduleIdleDispose(): void {
-    this.clearIdleTimer();
-    this.idleTimer = setTimeout(() => {
-      this.idleTimer = null;
-      this.dispose();
-    }, this.config.idleDisposeMs);
-  }
-
-  private clearIdleTimer(): void {
-    if (this.idleTimer !== null) {
-      clearTimeout(this.idleTimer);
-      this.idleTimer = null;
     }
   }
 
