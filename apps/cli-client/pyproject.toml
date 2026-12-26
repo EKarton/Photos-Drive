@@ -54,7 +54,7 @@ photos_drive_cli = "photos_drive.cli.app:main"
 
 [dependency-groups]
 dev = [
-    "black>=24.10.0,<25",
+    "black>=26.10.1,<27",
     "mypy>=1.13.0,<2",
     "pytest>=8.3.4,<9",
     "flake8>=7.1.1,<8",
