@@ -35,6 +35,11 @@ export class ConfigError extends Error {
 
 const LOCALHOST_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
 
+/**
+ * Validates PHOTOS_DRIVE_API_URL: requires https:// for remote hosts so Bearer
+ * JWTs are never sent over plaintext HTTP (allowing http:// only on localhost),
+ * and strips trailing slashes/query/hash for clean route concatenation.
+ */
 const apiUrlSchema = z
   .url(
     'PHOTOS_DRIVE_API_URL must be a valid URL (e.g. https://photos-drive-api.example.com).'
@@ -48,21 +53,25 @@ const apiUrlSchema = z
   )
   .transform((url) => `${url.origin}${url.pathname}`.replace(/\/+$/, ''));
 
-const envSchema = z.object({
-  PHOTOS_DRIVE_API_URL: apiUrlSchema,
-  XDG_CACHE_HOME: z.string().optional(),
-  PHOTOS_DRIVE_MODEL_CACHE_DIR: z.string().optional(),
-  PHOTOS_DRIVE_CLIP_MODEL: z.string().default(DEFAULT_CLIP_MODEL),
-  PHOTOS_DRIVE_CLIP_DTYPE: z
-    .enum(['fp32', 'fp16', 'q8', 'int8', 'uint8', 'q4'])
-    .default('fp32'),
-  PHOTOS_DRIVE_OPEN_BROWSER: z
-    .string()
-    .default('true')
-    .transform((value) => value.toLowerCase())
-    .pipe(z.enum(['true', '1', 'yes', 'false', '0', 'no']))
-    .transform((value) => value === 'true' || value === '1' || value === 'yes')
-});
+function buildEnvSchema(homeDir: string) {
+  return z.object({
+    PHOTOS_DRIVE_API_URL: apiUrlSchema,
+    XDG_CACHE_HOME: z.string().default(path.join(homeDir, '.cache')),
+    PHOTOS_DRIVE_MODEL_CACHE_DIR: z.string().optional(),
+    PHOTOS_DRIVE_CLIP_MODEL: z.string().default(DEFAULT_CLIP_MODEL),
+    PHOTOS_DRIVE_CLIP_DTYPE: z
+      .enum(['fp32', 'fp16', 'q8', 'int8', 'uint8', 'q4'])
+      .default('fp32'),
+    PHOTOS_DRIVE_OPEN_BROWSER: z
+      .string()
+      .default('true')
+      .transform((value) => value.toLowerCase())
+      .pipe(z.enum(['true', '1', 'yes', 'false', '0', 'no']))
+      .transform(
+        (value) => value === 'true' || value === '1' || value === 'yes'
+      )
+  });
+}
 
 /**
  * Reads and validates the MCP server config from environment variables.
@@ -73,22 +82,21 @@ export function loadConfig(
   env: NodeJS.ProcessEnv = process.env,
   homeDir: string = os.homedir()
 ): Config {
+  // Treat empty-string env vars as unset so Zod defaults and optionals apply.
   const nonEmptyEnv = Object.fromEntries(
     Object.entries(env).filter(([, value]) => value !== '')
   );
 
-  const parsed = envSchema.safeParse(nonEmptyEnv);
+  const parsed = buildEnvSchema(homeDir).safeParse(nonEmptyEnv);
   if (!parsed.success) {
     throw new ConfigError(z.prettifyError(parsed.error));
   }
-
-  const cacheHome = parsed.data.XDG_CACHE_HOME ?? path.join(homeDir, '.cache');
 
   return {
     apiUrl: parsed.data.PHOTOS_DRIVE_API_URL,
     modelCacheDir:
       parsed.data.PHOTOS_DRIVE_MODEL_CACHE_DIR ??
-      path.join(cacheHome, 'photos-drive', 'models'),
+      path.join(parsed.data.XDG_CACHE_HOME, 'photos-drive', 'models'),
     clipModel: parsed.data.PHOTOS_DRIVE_CLIP_MODEL,
     clipDtype: parsed.data.PHOTOS_DRIVE_CLIP_DTYPE,
     openBrowser: parsed.data.PHOTOS_DRIVE_OPEN_BROWSER
