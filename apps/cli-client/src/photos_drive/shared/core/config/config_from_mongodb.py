@@ -65,6 +65,10 @@ class ConfigFromMongoDb(Config):
             "vector_store_configs"
         ]
 
+    def get_mongodb_client(self) -> MongoClient:
+        """Returns the underlying MongoClient used for the config store."""
+        return self.__mongodb_client
+
     @override
     def get_mongodb_configs(self) -> list[MongoDbConfig]:
         collection = self.__mongodb_client["photos_drive"]["mongodb_configs"]

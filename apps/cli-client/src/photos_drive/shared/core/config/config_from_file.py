@@ -85,6 +85,10 @@ class ConfigFromFile(Config):
         self._write_lock_store = DistributedLockFromFile(config_file_path)
         self._config = self.__read_parser_from_disk()
 
+    def get_config_file_path(self) -> str:
+        """Returns the file path of the underlying INI config file."""
+        return self._config_file_path
+
     def __read_parser_from_disk(self) -> configparser.ConfigParser:
         parser = configparser.ConfigParser(interpolation=None)
         parser.read(self._config_file_path)
