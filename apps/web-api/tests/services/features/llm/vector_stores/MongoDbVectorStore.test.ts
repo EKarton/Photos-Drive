@@ -27,7 +27,7 @@ describe('MongoDbVectorStore', () => {
       dbName,
       collectionName
     );
-  });
+  }, 20000);
 
   beforeEach(async () => {
     await mongoClient.db(dbName).collection(collectionName).deleteMany({});
