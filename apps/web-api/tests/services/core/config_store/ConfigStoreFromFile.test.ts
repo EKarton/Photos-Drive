@@ -8,22 +8,22 @@ import {
   ConfigStoreFromFile,
   SectionTypes
 } from '../../../../src/services/core/config/ConfigStoreFromFile';
+import { DistributedLockFromFile } from '../../../../src/services/core/locks/DistributedLockFromFile';
 
 describe('ConfigStoreFromFile', () => {
+  let tempDir: string;
   let tempConfigPath: string;
   let vaultStore: ConfigStoreFromFile;
 
   beforeEach(async () => {
-    // Create a temporary file
-    const tempDir = os.tmpdir();
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'config-file-test-'));
     tempConfigPath = path.join(tempDir, 'test-config.ini');
 
-    // Write test configuration to the temporary file
     const testConfig =
       '[1]\n' +
       `type = ${SectionTypes.MONGODB_CONFIG}\n` +
       'name = bob@gmail.com\n' +
-      `read_only_connection_string = localhost:8080\n` +
+      'read_only_connection_string = localhost:8080\n' +
       '\n' +
       '[2]\n' +
       `type = ${SectionTypes.GPHOTOS_CONFIG}\n` +
@@ -43,13 +43,11 @@ describe('ConfigStoreFromFile', () => {
       'type = invalid-section';
     fs.writeFileSync(tempConfigPath, testConfig);
 
-    // Create ConfigStoreFromFile instance
     vaultStore = new ConfigStoreFromFile(tempConfigPath);
   });
 
   afterEach(async () => {
-    // Clean up the temporary file
-    fs.unlinkSync(tempConfigPath);
+    fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
   describe('getMongoDbConfigs', () => {
@@ -65,8 +63,8 @@ describe('ConfigStoreFromFile', () => {
     });
   });
 
-  describe('getGPhotosConfigs', () => {
-    it('should return GPhotos clients for valid sections', async () => {
+  describe('getGPhotosConfigs & getGPhotosConfigById', () => {
+    it('should read legacy read_write_credentials_* keys with safe defaults', async () => {
       const clients = await vaultStore.getGPhotosConfigs();
 
       expect(clients.length).toEqual(1);
@@ -79,13 +77,70 @@ describe('ConfigStoreFromFile', () => {
           refreshToken: 'test_refresh_token',
           clientId: 'test_client_id',
           clientSecret: 'test_client_secret'
-        }
+        },
+        tokenVersion: 0,
+        lastFencingToken: 0,
+        authStatus: 'ACTIVE'
       });
+    });
+
+    it('should read canonical CLI read_write_* keys and optional metadata', async () => {
+      const expiresAt = new Date('2026-12-26T05:00:00.000Z');
+      fs.writeFileSync(
+        tempConfigPath,
+        '[2]\n' +
+          `type = ${SectionTypes.GPHOTOS_CONFIG}\n` +
+          'name = cli@gmail.com\n' +
+          'read_write_token = cli_at\n' +
+          'read_write_refresh_token = cli_rt\n' +
+          'read_write_token_uri = https://oauth2.googleapis.com/token\n' +
+          'read_write_client_id = cli_cid\n' +
+          'read_write_client_secret = cli_csec\n' +
+          `read_write_expires_at = ${expiresAt.toISOString()}\n` +
+          'token_version = 4\n' +
+          'last_fencing_token = 9\n' +
+          'auth_status = REAUTH_REQUIRED\n'
+      );
+
+      const config = await vaultStore.getGPhotosConfigById('2');
+      expect(config).toEqual({
+        id: '2',
+        name: 'cli@gmail.com',
+        credentials: {
+          token: 'cli_at',
+          refreshToken: 'cli_rt',
+          tokenUri: 'https://oauth2.googleapis.com/token',
+          clientId: 'cli_cid',
+          clientSecret: 'cli_csec',
+          expiresAt
+        },
+        tokenVersion: 4,
+        lastFencingToken: 9,
+        authStatus: 'REAUTH_REQUIRED'
+      });
+    });
+
+    it('falls back to 0 when token_version is non-numeric', async () => {
+      fs.writeFileSync(
+        tempConfigPath,
+        '[2]\n' +
+          `type = ${SectionTypes.GPHOTOS_CONFIG}\n` +
+          'name = cli@gmail.com\n' +
+          'read_write_token = cli_at\n' +
+          'read_write_refresh_token = cli_rt\n' +
+          'read_write_token_uri = https://oauth2.googleapis.com/token\n' +
+          'read_write_client_id = cli_cid\n' +
+          'read_write_client_secret = cli_csec\n' +
+          'token_version = bad-int\n'
+      );
+      const config = await vaultStore.getGPhotosConfigById('2');
+      expect(config.tokenVersion).toBe(0);
     });
   });
 
   describe('updateGPhotosConfig', () => {
-    it('should update GPhotos config with new credentials', async () => {
+    it('should update GPhotos config atomically using canonical read_write_* keys', async () => {
+      const expiresAt = new Date('2026-12-26T06:00:00.000Z');
       const request: UpdateGPhotosConfigRequest = {
         id: '2',
         newCredentials: {
@@ -93,22 +148,24 @@ describe('ConfigStoreFromFile', () => {
           refreshToken: 'new_refresh_token',
           tokenUri: 'https://new.oauth2.googleapis.com/token',
           clientId: 'new_client_id',
-          clientSecret: 'new_client_secret'
+          clientSecret: 'new_client_secret',
+          expiresAt
         }
       };
 
       await vaultStore.updateGPhotosConfig(request);
 
-      // Verify the update
       const updatedConfigs = await vaultStore.getGPhotosConfigs();
       expect(updatedConfigs.length).toEqual(1);
       expect(updatedConfigs[0]).toEqual({
         id: '2',
         name: 'sam@gmail.com',
-        credentials: request.newCredentials
+        credentials: request.newCredentials,
+        tokenVersion: 1,
+        lastFencingToken: 0,
+        authStatus: 'ACTIVE'
       });
 
-      // Verify the file was updated
       const fileContent = fs.readFileSync(tempConfigPath, 'utf-8');
       expect(fileContent).toEqual(
         '[1]\n' +
@@ -119,11 +176,14 @@ describe('ConfigStoreFromFile', () => {
           '[2]\n' +
           'type=gphotos_config\n' +
           'name=sam@gmail.com\n' +
-          'read_write_credentials_token=new_access_token\n' +
-          'read_write_credentials_token_uri=https://new.oauth2.googleapis.com/token\n' +
-          'read_write_credentials_refresh_token=new_refresh_token\n' +
-          'read_write_credentials_client_id=new_client_id\n' +
-          'read_write_credentials_client_secret=new_client_secret\n' +
+          'read_write_token=new_access_token\n' +
+          'read_write_refresh_token=new_refresh_token\n' +
+          'read_write_token_uri=https://new.oauth2.googleapis.com/token\n' +
+          'read_write_client_id=new_client_id\n' +
+          'read_write_client_secret=new_client_secret\n' +
+          `read_write_expires_at=${expiresAt.toISOString()}\n` +
+          'token_version=1\n' +
+          'auth_status=ACTIVE\n' +
           '\n' +
           '[3]\n' +
           'type=root_album\n' +
@@ -154,7 +214,7 @@ describe('ConfigStoreFromFile', () => {
 
     it('should throw an error for non-GPhotos config', async () => {
       const request: UpdateGPhotosConfigRequest = {
-        id: '1', // This is a MongoDB config in the test setup
+        id: '1',
         newCredentials: {
           token: 'new_token',
           refreshToken: 'new_refresh_token',
@@ -170,40 +230,144 @@ describe('ConfigStoreFromFile', () => {
     });
 
     it('should not update if newCredentials is not provided', async () => {
-      const request: UpdateGPhotosConfigRequest = {
-        id: '2'
-      };
+      await vaultStore.updateGPhotosConfig({ id: '2' });
 
-      await vaultStore.updateGPhotosConfig(request);
-
-      // Verify no changes were made
       const updatedConfigs = await vaultStore.getGPhotosConfigs();
-      expect(updatedConfigs.length).toEqual(1);
-      expect(updatedConfigs[0]).toEqual({
+      expect(updatedConfigs[0].credentials.token).toEqual('test_access_token');
+      expect(updatedConfigs[0].tokenVersion).toEqual(0);
+    });
+  });
+
+  describe('commitRefreshedCredentials & markGPhotosReauthRequired', () => {
+    it('commits fenced refresh, rejects stale version/fencingToken, and marks REAUTH_REQUIRED', async () => {
+      const ok = await vaultStore.commitRefreshedCredentials({
         id: '2',
-        name: 'sam@gmail.com',
-        credentials: {
-          token: 'test_access_token',
+        expectedTokenVersion: 0,
+        fencingToken: 3,
+        newCredentials: {
+          token: 'fresh_at',
+          refreshToken: 'fresh_rt',
           tokenUri: 'https://oauth2.googleapis.com/token',
-          refreshToken: 'test_refresh_token',
           clientId: 'test_client_id',
           clientSecret: 'test_client_secret'
         }
       });
+      expect(ok).toBe(true);
+
+      const after = await vaultStore.getGPhotosConfigById('2');
+      expect(after.tokenVersion).toBe(1);
+      expect(after.lastFencingToken).toBe(3);
+      expect(after.credentials.token).toBe('fresh_at');
+      expect(after.credentials.expiresAt).toBeUndefined();
+
+      // Stale version rejected.
+      expect(
+        await vaultStore.commitRefreshedCredentials({
+          id: '2',
+          expectedTokenVersion: 0,
+          fencingToken: 9,
+          newCredentials: after.credentials
+        })
+      ).toBe(false);
+
+      // Stale fencingToken rejected.
+      expect(
+        await vaultStore.commitRefreshedCredentials({
+          id: '2',
+          expectedTokenVersion: 1,
+          fencingToken: 3,
+          newCredentials: after.credentials
+        })
+      ).toBe(false);
+
+      // markGPhotosReauthRequired ignores mismatched version and marks matching version.
+      await vaultStore.markGPhotosReauthRequired({
+        id: '2',
+        expectedTokenVersion: 0
+      });
+      expect((await vaultStore.getGPhotosConfigById('2')).authStatus).toBe(
+        'ACTIVE'
+      );
+
+      await vaultStore.markGPhotosReauthRequired({
+        id: '2',
+        expectedTokenVersion: 1
+      });
+      expect((await vaultStore.getGPhotosConfigById('2')).authStatus).toBe(
+        'REAUTH_REQUIRED'
+      );
+
+      // Transient release error after atomic write does not fail the commit.
+      const releaseSpy = jest
+        .spyOn(DistributedLockFromFile.prototype, 'release')
+        .mockRejectedValueOnce(new Error('transient release error'));
+      await vaultStore.markGPhotosReauthRequired({
+        id: '2',
+        expectedTokenVersion: 1
+      });
+      releaseSpy.mockRestore();
+      // Clean up the unreleased lock dir from the mocked release rejection.
+      fs.rmSync(`${tempConfigPath}.ini_write.lock`, {
+        recursive: true,
+        force: true
+      });
+    });
+
+    it('waits for ini_write lock and throws on timeout if lock is permanently held', async () => {
+      const lockStore = new DistributedLockFromFile(tempConfigPath);
+      const lease = await lockStore.tryAcquire({
+        lockKey: 'ini_write',
+        owner: 'other-proc',
+        ttlSeconds: 30
+      });
+      expect(lease).not.toBeNull();
+
+      // Release lock after 40ms so poll loop succeeds.
+      setTimeout(() => {
+        void lockStore.release({
+          lockKey: 'ini_write',
+          owner: 'other-proc',
+          fencingToken: lease!.fencingToken
+        });
+      }, 40);
+
+      await vaultStore.markGPhotosReauthRequired({
+        id: '2',
+        expectedTokenVersion: 0
+      });
+      expect((await vaultStore.getGPhotosConfigById('2')).authStatus).toBe(
+        'REAUTH_REQUIRED'
+      );
+
+      // Simulate immediate timeout when tryAcquire always returns null.
+      const spy = jest
+        .spyOn(DistributedLockFromFile.prototype, 'tryAcquire')
+        .mockResolvedValue(null);
+      const nowSpy = jest
+        .spyOn(Date, 'now')
+        .mockReturnValueOnce(0)
+        .mockReturnValueOnce(20_000);
+      await expect(
+        vaultStore.markGPhotosReauthRequired({
+          id: '2',
+          expectedTokenVersion: 0
+        })
+      ).rejects.toThrow('Timed out waiting for INI write lock');
+      spy.mockRestore();
+      nowSpy.mockRestore();
     });
   });
 
   describe('getVectorStoreConfigs', () => {
     it('should return vector store configs for valid sections', async () => {
-      // Create a new config file containing a MongoDB vector store config
-      const vectorConfigPath = path.join(os.tmpdir(), 'test-config-vector.ini');
-      const vectorTestConfig =
+      const vectorConfigPath = path.join(tempDir, 'test-config-vector.ini');
+      fs.writeFileSync(
+        vectorConfigPath,
         '[vec1]\n' +
-        `type = ${SectionTypes.MONGODB_VECTOR_STORE_CONFIG}\n` +
-        'name = my_vector_store\n' +
-        'read_only_connection_string = mongodb://localhost:27017\n';
-
-      fs.writeFileSync(vectorConfigPath, vectorTestConfig);
+          `type = ${SectionTypes.MONGODB_VECTOR_STORE_CONFIG}\n` +
+          'name = my_vector_store\n' +
+          'read_only_connection_string = mongodb://localhost:27017\n'
+      );
 
       const vectorVaultStore = new ConfigStoreFromFile(vectorConfigPath);
       const configs = await vectorVaultStore.getVectorStoreConfigs();
@@ -214,29 +378,11 @@ describe('ConfigStoreFromFile', () => {
         name: 'my_vector_store',
         connectionString: 'mongodb://localhost:27017'
       });
-
-      fs.unlinkSync(vectorConfigPath);
     });
 
     it('should return an empty array if no vector store configs are present', async () => {
-      // Create a config file without mongodb_vector_store_config type
-      const noVectorConfigPath = path.join(
-        os.tmpdir(),
-        'test-config-no-vector.ini'
-      );
-      const nonVectorTestConfig =
-        '[1]\n' +
-        `type = ${SectionTypes.MONGODB_CONFIG}\n` +
-        'name = db1\n' +
-        'read_only_connection_string = localhost:8080\n';
-      fs.writeFileSync(noVectorConfigPath, nonVectorTestConfig);
-
-      const noVectorVaultStore = new ConfigStoreFromFile(noVectorConfigPath);
-      const configs = await noVectorVaultStore.getVectorStoreConfigs();
-
+      const configs = await vaultStore.getVectorStoreConfigs();
       expect(configs).toEqual([]);
-
-      fs.unlinkSync(noVectorConfigPath);
     });
   });
 
@@ -251,8 +397,7 @@ describe('ConfigStoreFromFile', () => {
     });
 
     it('should throw an error if root album is not found', async () => {
-      // Create a new config without root album section
-      const newConfigPath = path.join(os.tmpdir(), 'test-config-no-root.ini');
+      const newConfigPath = path.join(tempDir, 'test-config-no-root.ini');
       fs.writeFileSync(newConfigPath, '[some_section]\ntype = other');
 
       const newVaultStore = new ConfigStoreFromFile(newConfigPath);
@@ -260,8 +405,6 @@ describe('ConfigStoreFromFile', () => {
       await expect(newVaultStore.getRootAlbumId()).rejects.toThrow(
         'Cannot find root album'
       );
-
-      fs.unlinkSync(newConfigPath);
     });
   });
 });

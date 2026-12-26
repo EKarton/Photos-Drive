@@ -41,6 +41,7 @@ export class App {
   private appConfig: AppConfig;
 
   private config?: ConfigStore;
+  private vaultMongoClient?: MongoClient;
   private mongoDbClientsRepository?: MongoDbClientsStore;
   private gPhotosClientsRepository?: GPhotosClientsRepository;
   private albumsStore?: AlbumsStore;
@@ -59,9 +60,8 @@ export class App {
     if (this.appConfig.vaultFilePath) {
       this.config = new ConfigStoreFromFile(this.appConfig.vaultFilePath);
     } else if (this.appConfig.vaultMongoDb) {
-      this.config = new ConfigStoreFromMongoDb(
-        new MongoClient(this.appConfig.vaultMongoDb)
-      );
+      this.vaultMongoClient = new MongoClient(this.appConfig.vaultMongoDb);
+      this.config = new ConfigStoreFromMongoDb(this.vaultMongoClient);
     } else {
       throw new Error(
         'Vault file path or vault mongo db env var needs to be set!'
@@ -182,6 +182,9 @@ export class App {
     const clients = this.mongoDbClientsRepository?.listClients();
     if (clients) {
       await Promise.all(clients.map(([_, client]) => client.close()));
+    }
+    if (this.vaultMongoClient) {
+      await this.vaultMongoClient.close();
     }
   }
 }
