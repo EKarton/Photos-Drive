@@ -6,10 +6,14 @@ describe('Auth Actions', () => {
   describe('loadAuth', () => {
     it('should create an action to load auth details', () => {
       const code = 'test-auth-code';
-      const action = loadAuth({ code });
+      const codeVerifier = 'test-code-verifier';
+      const redirectUri = 'http://localhost:4200/auth/v1/oauth/callback';
+      const action = loadAuth({ code, codeVerifier, redirectUri });
 
       expect(action.type).toBe('[Auth] Load auth details from auth code');
       expect(action.code).toBe(code);
+      expect(action.codeVerifier).toBe(codeVerifier);
+      expect(action.redirectUri).toBe(redirectUri);
     });
   });
 

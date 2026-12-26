@@ -10,6 +10,8 @@ import logger from '../utils/logger';
 /** The contents of an access token. */
 export type DecodedAccessToken = {
   id: string;
+  audience?: string;
+  picture?: string;
 };
 
 /**
@@ -36,7 +38,18 @@ export async function verifyAuthentication() {
         issuer: ACCESS_TOKEN_ISSUER,
         audience: ALLOWED_ACCESS_TOKEN_AUDIENCES
       });
-      req.decodedAccessToken = { id: decodedToken.payload.sub ?? '' };
+      const audience = Array.isArray(decodedToken.payload.aud)
+        ? decodedToken.payload.aud[0]
+        : decodedToken.payload.aud;
+      const picture =
+        typeof decodedToken.payload.picture === 'string'
+          ? decodedToken.payload.picture
+          : undefined;
+      req.decodedAccessToken = {
+        id: decodedToken.payload.sub ?? '',
+        audience,
+        picture
+      };
       next();
     } catch (e) {
       logger.debug(`Error verifying token: ${e}`);

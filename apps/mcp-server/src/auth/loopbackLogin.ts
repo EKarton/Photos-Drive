@@ -15,7 +15,10 @@ const tokenResponseSchema = z.object({
   expires_in: z.number().positive()
 });
 
-/** Short-lived access token returned by POST /auth/v1/cli/token. */
+/** Static OAuth 2.1 public client ID for local stdio MCP / CLI loopback login. */
+export const CLI_OAUTH_CLIENT_ID = 'photos-drive-cli';
+
+/** Short-lived access token returned by POST /auth/v1/oauth/token. */
 export type CliTokenResponse = z.infer<typeof tokenResponseSchema>;
 
 /** A sign-in waiting for the user to complete Google Sign-In in their browser. */
@@ -47,8 +50,8 @@ export const DEFAULT_LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 /**
  * Starts a stateless PKCE loopback login (RFC 8252 + RFC 7636):
  * 1. Binds strictly to http://127.0.0.1:<ephemeral port>/callback.
- * 2. Returns the authorize URL pointing at the Web API's /auth/v1/cli/authorize.
- * 3. Exchanges the returned 60s code + PKCE verifier at POST /auth/v1/cli/token.
+ * 2. Returns the authorize URL pointing at the Web API's /auth/v1/oauth/authorize.
+ * 3. Exchanges the returned 60s code + PKCE verifier at POST /auth/v1/oauth/token.
  */
 export async function startLoopbackLogin(
   options: LoopbackLoginOptions
@@ -103,11 +106,12 @@ export async function startLoopbackLogin(
     }
 
     try {
-      const tokenRes = await fetchFn(`${options.apiUrl}/auth/v1/cli/token`, {
+      const tokenRes = await fetchFn(`${options.apiUrl}/auth/v1/oauth/token`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           grant_type: 'authorization_code',
+          client_id: CLI_OAUTH_CLIENT_ID,
           code,
           code_verifier: codeVerifier,
           redirect_uri: redirectUri
@@ -158,8 +162,10 @@ export async function startLoopbackLogin(
   const { port } = server.address() as AddressInfo;
   redirectUri = `http://127.0.0.1:${port}/callback`;
 
-  const authorizeUrl = new URL(`${options.apiUrl}/auth/v1/cli/authorize`);
+  const authorizeUrl = new URL(`${options.apiUrl}/auth/v1/oauth/authorize`);
   authorizeUrl.search = new URLSearchParams({
+    response_type: 'code',
+    client_id: CLI_OAUTH_CLIENT_ID,
     redirect_uri: redirectUri,
     state,
     code_challenge: computeCodeChallenge(codeVerifier),

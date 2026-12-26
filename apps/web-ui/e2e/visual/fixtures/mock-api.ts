@@ -288,13 +288,24 @@ function resolveFixtureImagePath(cleanFileName: string): string {
  * images, Mapbox styles/telemetry, and Gemini API responses.
  */
 export async function installAppMocks(page: Page): Promise<void> {
-  // 1. Mock OAuth token exchange
-  await page.route(`${WEB_API_ORIGIN}/auth/v1/google/token`, (route) =>
+  // 1. Mock unified OAuth 2.1 token exchange and /api/v1/auth/me
+  await page.route(`${WEB_API_ORIGIN}/auth/v1/oauth/token`, (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        accessToken: 'mock-access-token',
+        access_token: 'mock-access-token',
+        token_type: 'Bearer',
+        expires_in: 3600,
+      }),
+    }),
+  );
+  await page.route(`${WEB_API_ORIGIN}/api/v1/auth/me`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        userId: 'mock-user',
         userProfileUrl: `${MOCK_PHOTOS_ORIGIN}/avatar.svg`,
         mapboxApiToken: 'pk.eyJ1IjoibW9jayIsImEiOiJtb2NrIn0.mock',
       }),
@@ -513,10 +524,14 @@ export async function signInAndNavigate(
   await page.addInitScript((targetPath) => {
     localStorage.setItem('auth_redirect_path', targetPath);
     sessionStorage.setItem('oauth_state', 'mock-e2e-state');
+    sessionStorage.setItem(
+      'oauth_code_verifier',
+      'mock-e2e-code-verifier-at-least-43-characters-long',
+    );
   }, redirectPath);
 
   await page.goto(
-    '/auth/v1/google/callback?code=mock-e2e-code&state=mock-e2e-state',
+    '/auth/v1/oauth/callback?code=mock-e2e-code&state=mock-e2e-state',
   );
   await page.waitForURL(`**${redirectPath}`);
 }

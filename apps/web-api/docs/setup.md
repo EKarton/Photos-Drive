@@ -37,10 +37,11 @@ This guide illustrates the steps needed to get your Photos Drive web api up and 
 1. Next, create a `.env` file with these contents:
 
    ```env
-   # Google OAuth2 client ID and client secrets
+   # Google OAuth2 client ID, client secret, and unified OAuth 2.1 callback URI
+   # Register OAUTH_GOOGLE_CALLBACK_URI in your Google OAuth2 client in GCP Console.
    GOOGLE_CLIENT_ID="YOUR_GOOGLE_OAUTH2_CLIENT_ID"
    GOOGLE_CLIENT_SECRET="YOUR_GOOGLE_OAUTH2_CLIENT_SECRET"
-   GOOGLE_CALLBACK_URI="http://localhost:4200/auth/v1/google/callback"
+   OAUTH_GOOGLE_CALLBACK_URI="http://localhost:3000/auth/v1/oauth/google/callback"
 
    # JWT
    ACCESS_TOKEN_JWT_PUBLIC_KEY="YOUR_JWT_PUBLIC_KEY_FROM_STEP_4"
@@ -67,10 +68,9 @@ This guide illustrates the steps needed to get your Photos Drive web api up and 
    # OTEL_EXPORTER_OTLP_HEADERS="api-key=YOUR_NEW_RELIC_LICENSE_KEY"
    # OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE="delta"
 
-   # Optional: enable stateless PKCE Google Sign-In for the MCP server / CLI.
-   # Also register this exact URI in your Google OAuth2 client in GCP Console.
-   # CLI_LOGIN_GOOGLE_CALLBACK_URI="http://localhost:3000/auth/v1/cli/google/callback"
+   # Optional: OAuth 2.1 token TTL and redirect origin allowlist for hosted MCP clients
    # CLI_ACCESS_TOKEN_TTL_SECONDS="3600"
+   # CLI_OAUTH_ALLOWED_REDIRECT_ORIGINS="https://claude.ai,https://chatgpt.com"
    ```
 
    where:
