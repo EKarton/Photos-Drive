@@ -14,8 +14,8 @@ const authorizeQuerySchema = z.object({
 });
 
 /**
- * Starts a CLI / MCP login: validates the loopback redirect + PKCE challenge,
- * signs them into `state`, and redirects the browser to Google Sign-In.
+ * Starts a local CLI / stdio MCP login: validates the loopback redirect + PKCE
+ * challenge, signs them into `state`, and redirects the browser to Google Sign-In.
  */
 export default async function () {
   const config = getAppConfig();
