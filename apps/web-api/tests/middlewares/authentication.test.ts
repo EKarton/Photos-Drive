@@ -1,5 +1,5 @@
 import express from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { importPKCS8, SignJWT } from 'jose';
 import request from 'supertest';
 import { verifyAuthentication } from '../../src/middlewares/authentication';

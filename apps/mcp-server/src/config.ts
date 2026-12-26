@@ -25,9 +25,6 @@ export interface BaseConfig {
 
 export interface StdioConfig extends BaseConfig {
   readonly transport: 'stdio';
-
-  /** Whether to automatically open the browser when sign-in is required. */
-  readonly openBrowser: boolean;
 }
 
 export interface HttpConfig extends BaseConfig {
@@ -111,14 +108,6 @@ function buildEnvSchema(homeDir: string) {
         .enum(['fp32', 'fp16', 'q8', 'int8', 'uint8', 'q4'])
         .default('fp32'),
       PHOTOS_DRIVE_MCP_TRANSPORT: z.enum(['stdio', 'http']).default('stdio'),
-      PHOTOS_DRIVE_OPEN_BROWSER: z
-        .string()
-        .default('true')
-        .transform((value) => value.toLowerCase())
-        .pipe(z.enum(['true', '1', 'yes', 'false', '0', 'no']))
-        .transform(
-          (value) => value === 'true' || value === '1' || value === 'yes'
-        ),
       PORT: z.coerce.number().int().min(1).max(65535).default(3001),
       PHOTOS_DRIVE_MCP_HOST: z.string().min(1).default('127.0.0.1'),
       PHOTOS_DRIVE_MCP_PUBLIC_URL: buildSecureUrlSchema(
@@ -226,7 +215,6 @@ export function loadConfig(
 
   return {
     ...base,
-    transport: 'stdio',
-    openBrowser: parsed.data.PHOTOS_DRIVE_OPEN_BROWSER
+    transport: 'stdio'
   };
 }

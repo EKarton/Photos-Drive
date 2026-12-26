@@ -5,7 +5,8 @@ import {
   ForbiddenError,
   PhotosDriveApiError,
   PhotosDriveClient,
-  UnauthorizedError
+  UnauthorizedError,
+  type MediaItem
 } from './api/photosDriveClient.js';
 import type { McpAuthAdapter, ToolAuthExtra } from './auth/mcpAuthAdapter.js';
 import type { TextEmbedder } from './embeddings/textEmbedder.js';
@@ -13,13 +14,17 @@ import type { TextEmbedder } from './embeddings/textEmbedder.js';
 export const SERVER_NAME = 'photos-drive-mcp';
 export const SERVER_VERSION = '0.1.0';
 
+const DEFAULT_THUMBNAIL_SIZE = 384;
+const DEFAULT_MAX_INLINE_IMAGES = 5;
+
 const SERVER_INSTRUCTIONS = [
   'Photos Drive MCP server lets you browse and search a user’s Photos Drive library.',
   'Authentication uses short-lived in-memory Google Sign-In tokens (no refresh tokens stored on disk).',
   'If any tool reports that sign-in is required, show the user the sign-in URL and ask them to finish signing in in their browser, then retry the original request once they confirm.',
   'Use `search_photos_by_text` for semantic visual queries (e.g. "sunset at the beach", "ramen in Tokyo", "dog playing in snow").',
   'Use `search_photos` for structured filtering by album, date range, or GPS coordinates/radius, and `list_albums` to discover album IDs first.',
-  'Use `get_photo_image` when the user wants to view or visually inspect specific photos from search results.'
+  'Both search tools automatically return resized thumbnail images for top matches directly in the tool result — display these thumbnails to the user when presenting photo search results.',
+  'Use `get_photo_image` when the user wants to view additional photos or a higher-resolution copy.'
 ].join(' ');
 
 export interface PhotosDriveMcpDependencies {
@@ -79,6 +84,67 @@ export function createPhotosDriveMcpServer(
         `Unexpected error: ${(error as Error).message || String(error)}`
       );
     }
+  };
+
+  const fetchThumbnails = async (
+    token: string,
+    mediaItems: readonly MediaItem[],
+    includeImages: boolean,
+    maxImages: number
+  ): Promise<{
+    imageBlocks: Array<{ type: 'image'; data: string; mimeType: string }>;
+    inlinedImages: Array<{
+      index: number;
+      mediaItemId: string;
+      fileName: string;
+      dateTaken?: string;
+    }>;
+  }> => {
+    if (!includeImages || maxImages <= 0 || mediaItems.length === 0) {
+      return { imageBlocks: [], inlinedImages: [] };
+    }
+
+    const targets = mediaItems.slice(0, maxImages);
+    const settled = await Promise.allSettled(
+      targets.map(async (item) => {
+        const image = await apiClient.getMediaItemImage(token, item.id, {
+          width: DEFAULT_THUMBNAIL_SIZE,
+          height: DEFAULT_THUMBNAIL_SIZE
+        });
+        return { item, image };
+      })
+    );
+
+    const imageBlocks: Array<{
+      type: 'image';
+      data: string;
+      mimeType: string;
+    }> = [];
+    const inlinedImages: Array<{
+      index: number;
+      mediaItemId: string;
+      fileName: string;
+      dateTaken?: string;
+    }> = [];
+
+    for (const entry of settled) {
+      if (entry.status === 'fulfilled') {
+        const index = imageBlocks.length;
+        imageBlocks.push({
+          type: 'image',
+          data: entry.value.image.base64Data,
+          mimeType: entry.value.image.mimeType
+        });
+        inlinedImages.push({
+          index,
+          mediaItemId: entry.value.item.id,
+          fileName: entry.value.item.fileName,
+          dateTaken: entry.value.item.dateTaken
+        });
+      }
+    }
+
+    return { imageBlocks, inlinedImages };
   };
 
   authAdapter.registerTools(server);
@@ -151,7 +217,7 @@ export function createPhotosDriveMcpServer(
     {
       title: 'Search photos by metadata',
       description:
-        'Searches Photos Drive by album (optionally recursive), date range, and/or GPS location radius. For natural-language visual descriptions (e.g. "ramen" or "beach sunset"), use search_photos_by_text instead.',
+        'Searches Photos Drive by album (optionally recursive), date range, and/or GPS location radius. Returns matching metadata plus resized thumbnail images for top matches.',
       inputSchema: {
         albumId: albumIdSchema
           .optional()
@@ -213,7 +279,20 @@ export function createPhotosDriveMcpServer(
         pageToken: z
           .string()
           .optional()
-          .describe('Pagination token from a previous search_photos call.')
+          .describe('Pagination token from a previous search_photos call.'),
+        includeImages: z
+          .boolean()
+          .default(true)
+          .describe(
+            'Include resized thumbnail images for top results directly in the tool response.'
+          ),
+        maxImages: z
+          .number()
+          .int()
+          .min(0)
+          .max(12)
+          .default(DEFAULT_MAX_INLINE_IMAGES)
+          .describe('Maximum number of thumbnail images to include (0-12).')
       },
       annotations: {
         readOnlyHint: true,
@@ -231,9 +310,34 @@ export function createPhotosDriveMcpServer(
         );
       }
 
+      const { includeImages, maxImages, ...searchParams } = args;
+
       return withAuth(extra, async (token) => {
-        const res = await apiClient.searchMediaItems(token, args);
-        return jsonResult(res);
+        const res = await apiClient.searchMediaItems(token, searchParams);
+        const { imageBlocks, inlinedImages } = await fetchThumbnails(
+          token,
+          res.mediaItems,
+          includeImages,
+          maxImages
+        );
+
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(
+                {
+                  mediaItems: res.mediaItems,
+                  nextPageToken: res.nextPageToken,
+                  inlinedImages
+                },
+                null,
+                2
+              )
+            },
+            ...imageBlocks
+          ]
+        };
       });
     }
   );
@@ -243,7 +347,7 @@ export function createPhotosDriveMcpServer(
     {
       title: 'Search photos by natural-language description',
       description:
-        'Semantically searches Photos Drive using a local CLIP text encoder and vector search. Great for visual descriptions like "sunset over mountains", "sushi dinner", or "golden retriever".',
+        'Semantically searches Photos Drive using a local CLIP text encoder and vector search. Returns matching metadata plus resized thumbnail images for top matches.',
       inputSchema: {
         query: z
           .string()
@@ -275,7 +379,20 @@ export function createPhotosDriveMcpServer(
           .min(1)
           .max(50)
           .default(15)
-          .describe('Maximum number of matching photos to return (1-50).')
+          .describe('Maximum number of matching photos to return (1-50).'),
+        includeImages: z
+          .boolean()
+          .default(true)
+          .describe(
+            'Include resized thumbnail images for top results directly in the tool response.'
+          ),
+        maxImages: z
+          .number()
+          .int()
+          .min(0)
+          .max(12)
+          .default(DEFAULT_MAX_INLINE_IMAGES)
+          .describe('Maximum number of thumbnail images to include (0-12).')
       },
       annotations: {
         readOnlyHint: true,
@@ -284,7 +401,15 @@ export function createPhotosDriveMcpServer(
       }
     },
     async (
-      { query, earliestDateTaken, latestDateTaken, withinMediaItemIds, topK },
+      {
+        query,
+        earliestDateTaken,
+        latestDateTaken,
+        withinMediaItemIds,
+        topK,
+        includeImages,
+        maxImages
+      },
       extra
     ) =>
       withAuth(extra, async (token) => {
@@ -296,11 +421,31 @@ export function createPhotosDriveMcpServer(
           withinMediaItemIds,
           topK
         });
-        return jsonResult({
-          query,
-          count: res.mediaItems.length,
-          mediaItems: res.mediaItems
-        });
+        const { imageBlocks, inlinedImages } = await fetchThumbnails(
+          token,
+          res.mediaItems,
+          includeImages,
+          maxImages
+        );
+
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(
+                {
+                  query,
+                  count: res.mediaItems.length,
+                  inlinedImages,
+                  mediaItems: res.mediaItems
+                },
+                null,
+                2
+              )
+            },
+            ...imageBlocks
+          ]
+        };
       })
   );
 
@@ -333,7 +478,7 @@ export function createPhotosDriveMcpServer(
     {
       title: 'Fetch photo image',
       description:
-        'Downloads a resized copy of a photo so you can inspect it visually. Keep width/height modest (default 800x800) to avoid oversized payloads.',
+        'Downloads a resized copy of a photo so you can inspect it visually and display it to the user. Keep width/height modest (default 800x800) to avoid oversized payloads.',
       inputSchema: {
         mediaItemId: mediaItemIdSchema.describe(
           'Media item ID ("<clientId>:<objectId>").'
