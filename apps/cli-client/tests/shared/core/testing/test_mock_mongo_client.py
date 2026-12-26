@@ -1,38 +1,11 @@
-import os
-from pathlib import Path
-import tempfile
 import unittest
-from unittest.mock import patch
 
 from photos_drive.shared.core.testing.embedded_mongo import (
-    _configure_docker_host,
     get_embedded_mongo_server,
 )
 from photos_drive.shared.core.testing.mock_mongo_client import (
     create_mock_mongo_client,
 )
-
-
-class TestConfigureDockerHost(unittest.TestCase):
-    def test_uses_orbstack_socket_when_default_missing(self):
-        with tempfile.TemporaryDirectory() as tmp_home:
-            sock = Path(tmp_home) / '.orbstack' / 'run' / 'docker.sock'
-            sock.parent.mkdir(parents=True)
-            sock.touch()
-
-            with (
-                patch.dict(os.environ, {}, clear=False),
-                patch('pathlib.Path.home', return_value=Path(tmp_home)),
-                patch.object(
-                    Path,
-                    'exists',
-                    side_effect=lambda self: str(self) == str(sock),
-                    autospec=True,
-                ),
-            ):
-                os.environ.pop('DOCKER_HOST', None)
-                _configure_docker_host()
-                self.assertEqual(os.environ.get('DOCKER_HOST'), f'unix://{sock}')
 
 
 class TestCreateMockMongoClient(unittest.TestCase):

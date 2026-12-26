@@ -1,10 +1,9 @@
 import os
-from pathlib import Path
 import threading
 import uuid
 
 from pymongo import MongoClient
-from testcontainers.mongodb import MongoDbContainer
+from testcontainers.community.mongodb import MongoDbContainer
 
 # Matches MongoDB Atlas M0 Free Tier major version (8.0).
 DEFAULT_MONGODB_IMAGE = 'mongo:8.0'
@@ -13,27 +12,11 @@ _server_lock = threading.Lock()
 _singleton_server: 'EmbeddedMongoServer | None' = None
 
 
-def _configure_docker_host() -> None:
-    """
-    Points `DOCKER_HOST` at OrbStack / Docker Desktop user sockets on macOS
-    when `/var/run/docker.sock` is not present.
-    """
-    if os.environ.get('DOCKER_HOST') or Path('/var/run/docker.sock').exists():
-        return
-
-    for candidate in (
-        Path.home() / '.orbstack' / 'run' / 'docker.sock',
-        Path.home() / '.docker' / 'run' / 'docker.sock',
-    ):
-        if candidate.exists():
-            os.environ['DOCKER_HOST'] = f'unix://{candidate}'
-            return
-
-
 class EmbeddedMongoServer:
     """
     Manages a single session-scoped MongoDB container via `testcontainers`,
     shared across tests with isolated database prefixes per client.
+    Assumes a Docker runtime is already running.
     """
 
     def __init__(self, image: str | None = None) -> None:
@@ -51,7 +34,6 @@ class EmbeddedMongoServer:
             if self._container is not None and self._client is not None:
                 return
 
-            _configure_docker_host()
             self._container = MongoDbContainer(self._image)
             self._container.start()
             self._client = self._container.get_connection_client()
