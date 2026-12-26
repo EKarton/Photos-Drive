@@ -45,24 +45,14 @@ export interface HttpConfig extends BaseConfig {
   /** Ed25519 SPKI PEM public key used to verify Photos Drive MCP access JWTs. */
   readonly jwtPublicKey: string;
 
-  /**
-   * Symmetric secret (>= 32 chars) used to sign/encrypt stateless OAuth
-   * handshake tokens (client IDs, upstream state JWE, and 60s auth code JWEs).
-   * Share the same value across replicas for multi-instance deployments.
-   */
-  readonly oauthSecret: string;
-
-  /** Number of reverse proxy hops to trust for X-Forwarded-For rate limiting. */
+  /** Number of reverse proxy hops to trust behind a reverse proxy. */
   readonly trustProxyHops: number;
 
   /** Allowed Host header hostnames for DNS rebinding protection. */
   readonly allowedHosts: readonly string[];
 
-  /**
-   * Optional allowlist of HTTPS origins permitted for non-loopback OAuth
-   * client redirect URIs during Dynamic Client Registration.
-   */
-  readonly allowedRedirectOrigins: readonly string[];
+  /** Optional allowlist of additional https:// browser CORS origins for /mcp. */
+  readonly allowedOrigins: readonly string[];
 }
 
 /** Runtime configuration for the MCP server, read from environment variables. */
@@ -140,20 +130,13 @@ function buildEnvSchema(homeDir: string) {
         .min(1)
         .transform((value) => value.replace(/\\n/g, '\n'))
         .optional(),
-      PHOTOS_DRIVE_MCP_OAUTH_SECRET: z
-        .string()
-        .min(
-          32,
-          'PHOTOS_DRIVE_MCP_OAUTH_SECRET must be at least 32 characters (e.g. openssl rand -base64 32).'
-        )
-        .optional(),
       PHOTOS_DRIVE_TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(1),
       PHOTOS_DRIVE_MCP_ALLOWED_HOSTS: z
         .string()
         .min(1)
         .transform(parseCommaSeparatedList)
         .optional(),
-      PHOTOS_DRIVE_MCP_ALLOWED_REDIRECT_ORIGINS: z
+      PHOTOS_DRIVE_MCP_ALLOWED_ORIGINS: z
         .string()
         .min(1)
         .transform(parseCommaSeparatedList)
@@ -172,7 +155,7 @@ function buildEnvSchema(homeDir: string) {
                 return false;
               }
             }),
-          'PHOTOS_DRIVE_MCP_ALLOWED_REDIRECT_ORIGINS must be comma-separated https:// origins (e.g. https://claude.ai).'
+          'PHOTOS_DRIVE_MCP_ALLOWED_ORIGINS must be comma-separated https:// origins (e.g. https://claude.ai).'
         )
         .optional()
     })
@@ -196,15 +179,6 @@ function buildEnvSchema(homeDir: string) {
           path: ['PHOTOS_DRIVE_JWT_PUBLIC_KEY'],
           message:
             'PHOTOS_DRIVE_JWT_PUBLIC_KEY is required when PHOTOS_DRIVE_MCP_TRANSPORT=http.'
-        });
-      }
-
-      if (!data.PHOTOS_DRIVE_MCP_OAUTH_SECRET) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['PHOTOS_DRIVE_MCP_OAUTH_SECRET'],
-          message:
-            'PHOTOS_DRIVE_MCP_OAUTH_SECRET is required when PHOTOS_DRIVE_MCP_TRANSPORT=http.'
         });
       }
     });
@@ -243,12 +217,10 @@ export function loadConfig(
       httpHost: parsed.data.PHOTOS_DRIVE_MCP_HOST,
       publicUrl,
       jwtPublicKey: parsed.data.PHOTOS_DRIVE_JWT_PUBLIC_KEY!,
-      oauthSecret: parsed.data.PHOTOS_DRIVE_MCP_OAUTH_SECRET!,
       trustProxyHops: parsed.data.PHOTOS_DRIVE_TRUST_PROXY_HOPS,
       allowedHosts:
         parsed.data.PHOTOS_DRIVE_MCP_ALLOWED_HOSTS ?? defaultAllowedHosts,
-      allowedRedirectOrigins:
-        parsed.data.PHOTOS_DRIVE_MCP_ALLOWED_REDIRECT_ORIGINS ?? []
+      allowedOrigins: parsed.data.PHOTOS_DRIVE_MCP_ALLOWED_ORIGINS ?? []
     };
   }
 

@@ -4,8 +4,8 @@ A [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server that le
 
 It supports **two deployment modes** from the same codebase:
 
-1. **Local (`stdio`, default):** Runs automatically on each user's machine with zero extra cloud infrastructure (CLIP embeddings run locally).
-2. **Hosted (Streamable HTTP + MCP OAuth 2.1):** Deploy once (Docker / Render / Cloud Run / Azure) so any user can connect with a single HTTPS URL and zero local Node.js or model setup.
+1. **Local (`stdio`, default):** Auto-spawned by your AI client on demand with zero extra cloud infrastructure (CLIP embeddings run locally).
+2. **Hosted (Streamable HTTP Resource Server):** Deploy once (Docker / Render / Cloud Run / Azure) with **zero secrets and zero state** — `apps/web-api` acts as the stateless OAuth 2.1 Authorization Server directly, and any user connects with a single HTTPS URL.
 
 ---
 
@@ -26,25 +26,25 @@ AI Agent (Antigravity / Claude Code / Codex)
 
 ### Hosted Mode (`PHOTOS_DRIVE_MCP_TRANSPORT=http`)
 
+Follows the official **MCP OAuth 2.1 / RFC 9728** Resource Server + Authorization Server split:
+
 ```text
 AI Agent (Antigravity / Claude Code / Codex)
-  └─ Streamable HTTP + MCP OAuth 2.1 ─▶ photos-drive-mcp (cloud container)
-                                          • Exposes /.well-known/oauth-protected-resource/mcp,
-                                            /.well-known/oauth-authorization-server, /register,
-                                            /authorize, /token, /oauth/callback, /mcp, /health
-                                          • Holds NO Google secrets and NO JWT private key
-                                            (verifies EdDSA JWTs with public key only)
-                                          • Stateless per-request Bearer auth (no cross-user session state)
-                                                │
-                                                ▼ HTTPS + per-request Bearer JWT
-                                        Photos Drive Web API
+  ├─ 1. OAuth 2.1 (DCR + PKCE S256) ──────────▶ Photos Drive Web API (stateless AS)
+  │     /.well-known/oauth-authorization-server   • Google Sign-In + allow-list check
+  │     /auth/v1/mcp/{register,authorize,token}   • Mints short-lived EdDSA MCP JWT
+  │
+  └─ 2. Streamable HTTP + Bearer JWT ─────────▶ photos-drive-mcp (stateless RS)
+        /.well-known/oauth-protected-resource/mcp • Holds ZERO secrets and ZERO state
+        /mcp, /health                             • Verifies JWT with public key only
+                                                  • Runs CLIP text→embedding & calls Web API
 ```
 
 ### Security Model
 
-- **Zero vault or Google secrets in the MCP server:** MongoDB credentials, Google OAuth secrets, and the Ed25519 JWT signing private key remain exclusively inside `apps/web-api`.
-- **Single-use, short-lived sessions (no refresh tokens):** Access JWTs expire automatically (default 1 hour). In local mode tokens stay strictly in memory; in hosted mode every `/mcp` HTTP request carries its own verified Bearer JWT with zero shared session state across users.
-- **PKCE (`S256`) end-to-end:** Local mode uses RFC 8252 IPv4 loopback (`127.0.0.1`); hosted mode enforces PKCE between both the MCP client ↔ hosted MCP server and hosted MCP server ↔ Web API.
+- **Zero secrets & zero state in hosted `apps/mcp-server`:** MongoDB credentials, Google OAuth secrets, and the Ed25519 JWT signing private key remain exclusively inside `apps/web-api`. Hosted `apps/mcp-server` only needs the non-secret Ed25519 **public** key (`PHOTOS_DRIVE_JWT_PUBLIC_KEY`).
+- **100% stateless across replicas:** Both `apps/web-api` (signed EdDSA `client_id` + login state + 60s PKCE exchange codes) and hosted `apps/mcp-server` (stateless `StreamableHTTPServerTransport` + per-request Bearer JWT verification) require no Redis, database, or sticky sessions.
+- **Single-use, short-lived sessions (no refresh tokens):** Access JWTs expire automatically (default 1 hour) and are scoped to `aud: Photos-Drive-Mcp` (isolated from `Photos-Drive-WebUI`).
 - **Safe image redirects:** `get_photo_image` handles redirects manually so your Photos Drive Bearer JWT is never forwarded to third-party image hosts.
 
 ---
@@ -103,18 +103,19 @@ tool_timeout_sec = 60
 
 ## Option B: Host Remotely (Streamable HTTP + OAuth 2.1)
 
-### 1. Allowlist Your Hosted MCP Callback on `apps/web-api`
+### 1. Enable MCP OAuth on `apps/web-api`
 
-In addition to `CLI_LOGIN_GOOGLE_CALLBACK_URI`, set `CLI_LOGIN_ALLOWED_REDIRECT_URIS` on `apps/web-api` to your hosted MCP server's `/oauth/callback` URL:
+Setting `CLI_LOGIN_GOOGLE_CALLBACK_URI` on `apps/web-api` automatically enables the stateless MCP OAuth 2.1 Authorization Server endpoints (`/.well-known/oauth-authorization-server` and `/auth/v1/mcp/{register,authorize,token}`) using the same Google Cloud Console callback URI:
 
 ```env
 CLI_LOGIN_GOOGLE_CALLBACK_URI="https://<your-web-api-host>/auth/v1/cli/google/callback"
-CLI_LOGIN_ALLOWED_REDIRECT_URIS="https://<your-mcp-host>/oauth/callback"
+# Optional: restrict non-loopback HTTPS client redirect URIs to specific origins
+# CLI_OAUTH_ALLOWED_REDIRECT_ORIGINS="https://claude.ai,https://chatgpt.com"
 ```
 
 ### 2. Run the Hosted MCP Container
 
-Budget at least **1 GB RAM** for the container so the ONNX CLIP text encoder stays warm in memory, and mount a persistent volume at `/app/.cache/photos-drive/models` (optional, avoids re-downloading the model on restarts).
+Budget at least **1 GB RAM** for the container so the ONNX CLIP text encoder stays warm in memory, and optionally mount a persistent volume at `/app/.cache/photos-drive/models` to avoid re-downloading the model on restarts.
 
 ```bash
 docker build -t photos-drive-mcp ./apps/mcp-server
@@ -123,19 +124,16 @@ docker run --rm -p 3001:3001 \
   -e PHOTOS_DRIVE_API_URL="https://<your-web-api-host>" \
   -e PHOTOS_DRIVE_MCP_PUBLIC_URL="https://<your-mcp-host>" \
   -e PHOTOS_DRIVE_JWT_PUBLIC_KEY="-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----" \
-  -e PHOTOS_DRIVE_MCP_OAUTH_SECRET="$(openssl rand -base64 32)" \
   photos-drive-mcp
 ```
 
 > `PHOTOS_DRIVE_JWT_PUBLIC_KEY` is the non-secret Ed25519 **public** key matching `ACCESS_TOKEN_JWT_PUBLIC_KEY` on `apps/web-api`. Never put the private key on the MCP server.
->
-> **Stateless scaling:** All OAuth handshake state (`client_id`, upstream `state`, and 60s auth codes) is carried in signed/encrypted JWS/JWE tokens derived from `PHOTOS_DRIVE_MCP_OAUTH_SECRET` — no Redis, database, or sticky sessions are required across restarts or replicas.
 
 Health check endpoint: `GET https://<your-mcp-host>/health` → `200 {"status":"ok"}`.
 
 ### 3. Connect Any MCP Client to the Hosted URL
 
-Users only need the hosted MCP endpoint URL (`https://<your-mcp-host>/mcp`). When they first connect, their client discovers OAuth metadata automatically and opens Google Sign-In in their browser:
+Users only need the hosted MCP endpoint URL (`https://<your-mcp-host>/mcp`). When they first connect, their client discovers `/.well-known/oauth-protected-resource/mcp`, authenticates directly against `apps/web-api`, and attaches the Bearer JWT automatically:
 
 #### Claude Code
 
@@ -170,7 +168,7 @@ Add a remote Streamable HTTP MCP server pointing to `https://<your-mcp-host>/mcp
 | `get_photo_details`     |       Yes       |       Yes       | Fetches metadata for a single photo/video.                                |
 | `get_photo_image`       |       Yes       |       Yes       | Downloads a resized photo image (`image` content block) for inspection.   |
 
-\* In hosted HTTP mode, sign-in and session management are handled natively by the MCP client via OAuth 2.1.
+\* In hosted HTTP mode, sign-in and session management are handled natively by the MCP client via OAuth 2.1 against `apps/web-api`.
 
 ## Environment Variables
 
@@ -192,16 +190,15 @@ Add a remote Streamable HTTP MCP server pointing to `https://<your-mcp-host>/mcp
 
 ### Hosted (`http`) Mode Only
 
-| Variable                                    | Required | Default                   | Description                                                                             |
-| :------------------------------------------ | :------- | :------------------------ | :-------------------------------------------------------------------------------------- |
-| `PHOTOS_DRIVE_MCP_PUBLIC_URL`               | Yes      | —                         | Public HTTPS URL of this server (e.g. `https://mcp.photos-drive.example.com`).          |
-| `PHOTOS_DRIVE_JWT_PUBLIC_KEY`               | Yes      | —                         | Ed25519 SPKI PEM public key matching `ACCESS_TOKEN_JWT_PUBLIC_KEY` on `apps/web-api`.   |
-| `PHOTOS_DRIVE_MCP_OAUTH_SECRET`             | Yes      | —                         | Random secret (>= 32 chars, e.g. `openssl rand -base64 32`) for stateless OAuth tokens. |
-| `PORT`                                      | No       | `3001`                    | Port to bind the HTTP server on.                                                        |
-| `PHOTOS_DRIVE_MCP_HOST`                     | No       | `127.0.0.1`               | Bind address (`0.0.0.0` in Docker / cloud).                                             |
-| `PHOTOS_DRIVE_TRUST_PROXY_HOPS`             | No       | `1`                       | Reverse proxy hops to trust for rate limiting.                                          |
-| `PHOTOS_DRIVE_MCP_ALLOWED_HOSTS`            | No       | Hostname of `PUBLIC_URL`  | Comma-separated Host header allowlist for DNS rebinding protection.                     |
-| `PHOTOS_DRIVE_MCP_ALLOWED_REDIRECT_ORIGINS` | No       | Any `https://` + loopback | Optional comma-separated `https://` origin allowlist for Dynamic Client Registration.   |
+| Variable                           | Required | Default                  | Description                                                                           |
+| :--------------------------------- | :------- | :----------------------- | :------------------------------------------------------------------------------------ |
+| `PHOTOS_DRIVE_MCP_PUBLIC_URL`      | Yes      | —                        | Public HTTPS URL of this server (e.g. `https://mcp.photos-drive.example.com`).        |
+| `PHOTOS_DRIVE_JWT_PUBLIC_KEY`      | Yes      | —                        | Ed25519 SPKI PEM public key matching `ACCESS_TOKEN_JWT_PUBLIC_KEY` on `apps/web-api`. |
+| `PORT`                             | No       | `3001`                   | Port to bind the HTTP server on.                                                      |
+| `PHOTOS_DRIVE_MCP_HOST`            | No       | `127.0.0.1`              | Bind address (`0.0.0.0` in Docker / cloud).                                           |
+| `PHOTOS_DRIVE_TRUST_PROXY_HOPS`    | No       | `1`                      | Reverse proxy hops to trust behind a proxy.                                           |
+| `PHOTOS_DRIVE_MCP_ALLOWED_HOSTS`   | No       | Hostname of `PUBLIC_URL` | Comma-separated Host header allowlist for DNS rebinding protection.                   |
+| `PHOTOS_DRIVE_MCP_ALLOWED_ORIGINS` | No       | `PUBLIC_URL` origin      | Optional comma-separated `https://` browser CORS origins for `/mcp`.                  |
 
 ## Development
 
