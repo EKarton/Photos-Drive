@@ -1,14 +1,14 @@
 import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
-import { catchError, EMPTY, throwError } from 'rxjs';
+import { catchError, from, ignoreElements, throwError } from 'rxjs';
 
 import { environment } from '../../../environments/environment';
 import { WINDOW } from '../../app.tokens';
-import { generateOAuthState } from '../../auth/oauth-state';
+import { startOAuthLogin } from '../../auth/oauth-state';
 
 /**
- * An Angular request interceptor that automatically redirects the user to the login page
- * whenever the call to the web api returns a 401.
+ * An Angular request interceptor that automatically redirects the user to the
+ * unified OAuth 2.1 login endpoint whenever the Web API returns a 401.
  */
 export const webApiAuthRequestInterceptor: HttpInterceptorFn = (req, next) => {
   const window: Window = inject(WINDOW);
@@ -21,11 +21,9 @@ export const webApiAuthRequestInterceptor: HttpInterceptorFn = (req, next) => {
             'auth_redirect_path',
             window.location.pathname,
           );
-          const state = generateOAuthState();
-          window.sessionStorage.setItem('oauth_state', state);
-          window.location.href = `${environment.loginUrl}?state=${encodeURIComponent(state)}`;
-
-          return EMPTY;
+          return from(startOAuthLogin(window, environment.webApiEndpoint)).pipe(
+            ignoreElements(),
+          );
         }
       }
 
