@@ -1,0 +1,45 @@
+{
+  "name": "photos-drive-mcp",
+  "version": "0.1.0",
+  "description": "Local MCP server that lets AI agents (Google Antigravity, Claude Code, Codex) search Photos Drive by text, album, date, and location.",
+  "license": "GPL-3.0-only",
+  "author": "Emilio Kartono",
+  "type": "module",
+  "bin": {
+    "photos-drive-mcp": "dist/index.js"
+  },
+  "main": "dist/index.js",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/index.js",
+    "lint": "tsc --noEmit && eslint . && prettier . --check",
+    "lint:fix": "eslint . --fix && prettier . --write",
+    "test": "vitest run --coverage"
+  },
+  "packageManager": "pnpm@9.6.0",
+  "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.37.0",
+    "@ianvs/prettier-plugin-sort-imports": "^4.7.0",
+    "@types/node": "^24.7.1",
+    "@vitest/coverage-v8": "^4.0.18",
+    "eslint": "^9.37.0",
+    "eslint-config-prettier": "^10.1.8",
+    "globals": "^16.4.0",
+    "prettier": "^3.6.2",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.46.0",
+    "vitest": "^4.0.18"
+  }
+}
