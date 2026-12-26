@@ -7,7 +7,7 @@ import {
   PhotosDriveClient,
   UnauthorizedError
 } from './api/photosDriveClient.js';
-import { BeginSignInResult, SessionManager } from './auth/sessionManager.js';
+import { SessionManager, SignInRequiredResult } from './auth/sessionManager.js';
 import type { TextEmbedder } from './embeddings/textEmbedder.js';
 
 export const SERVER_NAME = 'photos-drive-mcp';
@@ -50,7 +50,7 @@ export function createPhotosDriveMcpServer(
   );
 
   const formatSignInPrompt = (
-    result: Extract<BeginSignInResult, { status: 'sign_in_required' }>,
+    result: SignInRequiredResult,
     prefix: string
   ): CallToolResult => {
     const lines = [prefix];
