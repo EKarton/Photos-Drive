@@ -4,9 +4,12 @@ import { importPKCS8, importSPKI, jwtVerify, SignJWT } from 'jose';
 import nock from 'nock';
 import request from 'supertest';
 import { verifyAuthentication } from '../../../src/middlewares/authentication';
+import authRouter from '../../../src/routes/authentication';
 import cliAuthRouter from '../../../src/routes/cli_authentication';
 import {
   CLI_LOGIN_STATE_AUDIENCE,
+  CLI_OAUTH_CLIENT_ID,
+  getWebUiRedirectUri,
   isAllowedOAuthRedirectUri,
   redirectUriMatches,
   safeEqual,
@@ -15,11 +18,13 @@ import {
   signCliLoginState,
   verifyCliExchangeCode,
   verifyCliLoginState,
-  verifyMcpOAuthClient
+  verifyMcpOAuthClient,
+  WEB_UI_OAUTH_CLIENT_ID
 } from '../../../src/routes/cli_authentication/tokens';
 import {
   ACCESS_TOKEN_ISSUER,
-  MCP_ACCESS_TOKEN_AUDIENCE
+  MCP_ACCESS_TOKEN_AUDIENCE,
+  WEB_UI_ACCESS_TOKEN_AUDIENCE
 } from '../../../src/utils/accessTokenClaims';
 import { fakeAuthEnv, fakePrivateKey, fakePublicKey } from '../utils/auth';
 import { setupTestEnv } from '../utils/env';
@@ -85,7 +90,7 @@ describe('CLI authentication routes (stateless PKCE)', () => {
 
       expect(res.statusCode).toEqual(501);
       expect(res.body).toEqual({
-        error: 'CLI / MCP login is not enabled on this server'
+        error: 'OAuth / CLI / MCP login is not enabled on this server'
       });
     });
   });
@@ -507,9 +512,10 @@ describe('CLI authentication routes (stateless PKCE)', () => {
       );
       expect(metaAllowed.body).toEqual({
         issuer: 'https://api.example.com',
-        authorization_endpoint: 'https://api.example.com/auth/v1/mcp/authorize',
-        token_endpoint: 'https://api.example.com/auth/v1/mcp/token',
-        registration_endpoint: 'https://api.example.com/auth/v1/mcp/register',
+        authorization_endpoint:
+          'https://api.example.com/auth/v1/oauth/authorize',
+        token_endpoint: 'https://api.example.com/auth/v1/oauth/token',
+        registration_endpoint: 'https://api.example.com/auth/v1/oauth/register',
         response_types_supported: ['code'],
         grant_types_supported: ['authorization_code'],
         token_endpoint_auth_methods_supported: ['none', 'client_secret_post'],
@@ -893,6 +899,235 @@ describe('CLI authentication routes (stateless PKCE)', () => {
       } finally {
         jest.restoreAllMocks();
       }
+    });
+
+    it('supports unified OAuth 2.1 PKCE flows for Web UI and local CLI static clients', async () => {
+      cleanupTestEnvFn();
+      cleanupTestEnvFn = setupTestEnv({
+        ...fakeAuthEnv,
+        OAUTH_GOOGLE_CALLBACK_URI:
+          'https://api.example.com/auth/v1/oauth/google/callback',
+        MAPBOX_API_TOKEN: 'pk.unified-mapbox-token'
+      });
+
+      const app = express();
+      app.use(await authRouter());
+      app.use(await cliAuthRouter());
+
+      const webUiRedirect = getWebUiRedirectUri(
+        fakeAuthEnv.CORS_FRONTEND_ENDPOINT
+      );
+      const verifier = generateVerifier();
+      const challenge = sha256Base64Url(verifier);
+
+      // 1. Web UI authorize rejects foreign redirect_uri
+      const badWebUiRedirect = await request(app)
+        .get('/auth/v1/oauth/authorize')
+        .query({
+          response_type: 'code',
+          client_id: WEB_UI_OAUTH_CLIENT_ID,
+          redirect_uri: 'https://evil.example.com/callback',
+          code_challenge: challenge,
+          code_challenge_method: 'S256'
+        });
+      expect(badWebUiRedirect.statusCode).toEqual(400);
+
+      // 2. Web UI authorize without prompt=select_account omits prompt on Google URL
+      const silentAuth = await request(app)
+        .get('/auth/v1/oauth/authorize')
+        .query({
+          response_type: 'code',
+          client_id: WEB_UI_OAUTH_CLIENT_ID,
+          state: CLIENT_STATE,
+          code_challenge: challenge,
+          code_challenge_method: 'S256'
+        });
+      expect(silentAuth.statusCode).toEqual(302);
+      const silentGoogleUrl = new URL(silentAuth.headers['location']);
+      expect(silentGoogleUrl.searchParams.get('prompt')).toBeNull();
+      expect(silentGoogleUrl.searchParams.get('redirect_uri')).toEqual(
+        'https://api.example.com/auth/v1/oauth/google/callback'
+      );
+
+      // 3. Web UI authorize with prompt=select_account forwards it to Google
+      const explicitAuth = await request(app)
+        .get('/auth/v1/oauth/authorize')
+        .query({
+          response_type: 'code',
+          client_id: WEB_UI_OAUTH_CLIENT_ID,
+          redirect_uri: webUiRedirect,
+          state: CLIENT_STATE,
+          code_challenge: challenge,
+          code_challenge_method: 'S256',
+          prompt: 'select_account'
+        });
+      expect(explicitAuth.statusCode).toEqual(302);
+      const explicitGoogleUrl = new URL(explicitAuth.headers['location']);
+      expect(explicitGoogleUrl.searchParams.get('prompt')).toEqual(
+        'select_account'
+      );
+      const webUiSignedState = explicitGoogleUrl.searchParams.get('state')!;
+
+      // 4. Google callback returns exchange code to Web UI callback URI
+      nock('https://oauth2.googleapis.com').post('/token').reply(200, {
+        access_token: 'google-access-token',
+        expires_in: 3600,
+        scope: 'profile',
+        token_type: 'Bearer'
+      });
+      nock('https://www.googleapis.com').get('/oauth2/v2/userinfo').reply(200, {
+        id: 'web-user-1',
+        picture: 'https://lh4.googleusercontent.com/web-user-1.jpg'
+      });
+
+      const webUiCb = await request(app)
+        .get('/auth/v1/oauth/google/callback')
+        .query({ code: 'google-web-code', state: webUiSignedState });
+      expect(webUiCb.statusCode).toEqual(302);
+      const webUiCbUrl = new URL(webUiCb.headers['location']);
+      expect(webUiCbUrl.origin + webUiCbUrl.pathname).toEqual(webUiRedirect);
+      expect(webUiCbUrl.searchParams.get('state')).toEqual(CLIENT_STATE);
+      const webUiExchangeCode = webUiCbUrl.searchParams.get('code')!;
+
+      // Cannot redeem a Web UI code using photos-drive-cli client_id
+      const crossClientRes = await request(app)
+        .post('/auth/v1/oauth/token')
+        .send({
+          grant_type: 'authorization_code',
+          client_id: CLI_OAUTH_CLIENT_ID,
+          code: webUiExchangeCode,
+          code_verifier: verifier,
+          redirect_uri: webUiRedirect
+        });
+      expect(crossClientRes.statusCode).toEqual(400);
+      expect(crossClientRes.body).toEqual({ error: 'invalid_grant' });
+
+      // 5. Redeem Web UI code with CORS from frontend origin -> Web UI JWT + /api/v1/auth/me
+      const webUiTokenRes = await request(app)
+        .post('/auth/v1/oauth/token')
+        .set('Origin', fakeAuthEnv.CORS_FRONTEND_ENDPOINT)
+        .send({
+          grant_type: 'authorization_code',
+          client_id: WEB_UI_OAUTH_CLIENT_ID,
+          code: webUiExchangeCode,
+          code_verifier: verifier,
+          redirect_uri: webUiRedirect
+        });
+      expect(webUiTokenRes.statusCode).toEqual(200);
+      expect(webUiTokenRes.headers['access-control-allow-origin']).toEqual(
+        fakeAuthEnv.CORS_FRONTEND_ENDPOINT
+      );
+
+      const publicKey = await importSPKI(fakePublicKey, 'EdDSA');
+      const verifiedWebUiJwt = await jwtVerify(
+        webUiTokenRes.body.access_token,
+        publicKey,
+        {
+          issuer: ACCESS_TOKEN_ISSUER,
+          audience: WEB_UI_ACCESS_TOKEN_AUDIENCE
+        }
+      );
+      expect(verifiedWebUiJwt.payload.sub).toEqual('web-user-1');
+      expect(verifiedWebUiJwt.payload.picture).toEqual(
+        'https://lh4.googleusercontent.com/web-user-1.jpg'
+      );
+
+      const meRes = await request(app)
+        .get('/api/v1/auth/me')
+        .set('Authorization', `Bearer ${webUiTokenRes.body.access_token}`);
+      expect(meRes.statusCode).toEqual(200);
+      expect(meRes.body).toEqual({
+        userId: 'web-user-1',
+        userProfileUrl: 'https://lh4.googleusercontent.com/web-user-1.jpg',
+        mapboxApiToken: 'pk.unified-mapbox-token'
+      });
+
+      // 6. Local CLI static client (photos-drive-cli) rejects non-loopback & works for loopback
+      const badCliAuth = await request(app)
+        .get('/auth/v1/oauth/authorize')
+        .query({
+          response_type: 'code',
+          client_id: CLI_OAUTH_CLIENT_ID,
+          redirect_uri: 'https://evil.example.com/callback',
+          code_challenge: challenge,
+          code_challenge_method: 'S256'
+        });
+      expect(badCliAuth.statusCode).toEqual(400);
+
+      const cliAuth = await request(app).get('/auth/v1/oauth/authorize').query({
+        response_type: 'code',
+        client_id: CLI_OAUTH_CLIENT_ID,
+        redirect_uri: REDIRECT_URI,
+        state: CLIENT_STATE,
+        code_challenge: challenge,
+        code_challenge_method: 'S256'
+      });
+      expect(cliAuth.statusCode).toEqual(302);
+      const cliSignedState = new URL(
+        cliAuth.headers['location']
+      ).searchParams.get('state')!;
+
+      nock('https://oauth2.googleapis.com').post('/token').reply(200, {
+        access_token: 'google-cli-token',
+        expires_in: 3600,
+        scope: 'profile',
+        token_type: 'Bearer'
+      });
+      nock('https://www.googleapis.com').get('/oauth2/v2/userinfo').reply(200, {
+        id: 'cli-user-1',
+        picture: 'https://lh4.googleusercontent.com/cli-user-1.jpg'
+      });
+
+      const cliCb = await request(app)
+        .get('/auth/v1/oauth/google/callback')
+        .query({ code: 'google-cli-code', state: cliSignedState });
+      expect(cliCb.statusCode).toEqual(302);
+      const cliExchangeCode = new URL(
+        cliCb.headers['location']
+      ).searchParams.get('code')!;
+
+      // Cannot escalate CLI code to Web UI token
+      const escalateRes = await request(app).post('/auth/v1/oauth/token').send({
+        grant_type: 'authorization_code',
+        client_id: WEB_UI_OAUTH_CLIENT_ID,
+        code: cliExchangeCode,
+        code_verifier: verifier,
+        redirect_uri: REDIRECT_URI
+      });
+      expect(escalateRes.statusCode).toEqual(400);
+
+      const cliTokenRes = await request(app).post('/auth/v1/oauth/token').send({
+        grant_type: 'authorization_code',
+        client_id: CLI_OAUTH_CLIENT_ID,
+        code: cliExchangeCode,
+        code_verifier: verifier,
+        redirect_uri: REDIRECT_URI
+      });
+      expect(cliTokenRes.statusCode).toEqual(200);
+
+      const verifiedCliJwt = await jwtVerify(
+        cliTokenRes.body.access_token,
+        publicKey,
+        {
+          issuer: ACCESS_TOKEN_ISSUER,
+          audience: MCP_ACCESS_TOKEN_AUDIENCE
+        }
+      );
+      expect(verifiedCliJwt.payload.sub).toEqual('cli-user-1');
+      expect(verifiedCliJwt.payload.picture).toBeUndefined();
+    });
+
+    it('returns 501 for /auth/v1/oauth when neither OAUTH_GOOGLE_CALLBACK_URI nor CLI_LOGIN_GOOGLE_CALLBACK_URI is set', async () => {
+      cleanupTestEnvFn();
+      cleanupTestEnvFn = setupTestEnv({
+        ...fakeAuthEnv,
+        OAUTH_GOOGLE_CALLBACK_URI: '',
+        CLI_LOGIN_GOOGLE_CALLBACK_URI: ''
+      });
+
+      const app = await buildApp();
+      const res = await request(app).get('/auth/v1/oauth/authorize');
+      expect(res.statusCode).toEqual(501);
     });
 
     it.each([

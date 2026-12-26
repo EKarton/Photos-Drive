@@ -1,12 +1,17 @@
 import express from 'express';
 import rateLimit from 'express-rate-limit';
+import { importPKCS8, SignJWT } from 'jose';
 import request from 'supertest';
 import { verifyAuthentication } from '../../src/middlewares/authentication';
 import {
   CLI_EXCHANGE_CODE_AUDIENCE,
   CLI_LOGIN_STATE_AUDIENCE
 } from '../../src/routes/cli_authentication/tokens';
-import { MCP_ACCESS_TOKEN_AUDIENCE } from '../../src/utils/accessTokenClaims';
+import {
+  ACCESS_TOKEN_ISSUER,
+  MCP_ACCESS_TOKEN_AUDIENCE,
+  WEB_UI_ACCESS_TOKEN_AUDIENCE
+} from '../../src/utils/accessTokenClaims';
 import {
   fakeAuthEnv,
   fakePrivateKey,
@@ -23,8 +28,8 @@ describe('verifyAuthentication()', () => {
       '/api/v1/protected-resource',
       rateLimit({ windowMs: 15 * 60 * 1000, max: 100 }),
       await verifyAuthentication(),
-      (_req, res) => {
-        res.send('OK');
+      (req, res) => {
+        res.json(req.decodedAccessToken);
       }
     );
     return app;
@@ -47,7 +52,36 @@ describe('verifyAuthentication()', () => {
       .set('Authorization', `Bearer ${token}`);
 
     expect(res.statusCode).toEqual(200);
-    expect(res.text).toEqual('OK');
+    expect(res.body).toEqual({
+      id: '',
+      audience: WEB_UI_ACCESS_TOKEN_AUDIENCE
+    });
+  });
+
+  it('extracts array audience and picture claim when present', async () => {
+    const secretKey = await importPKCS8(fakePrivateKey, 'EdDSA');
+    const token = await new SignJWT({
+      picture: 'https://lh4.googleusercontent.com/avatar.jpg'
+    })
+      .setProtectedHeader({ alg: 'EdDSA' })
+      .setIssuedAt()
+      .setIssuer(ACCESS_TOKEN_ISSUER)
+      .setAudience([WEB_UI_ACCESS_TOKEN_AUDIENCE])
+      .setSubject('user-array-aud')
+      .setExpirationTime('1h')
+      .sign(secretKey);
+
+    const app = await createTestApp();
+    const res = await request(app)
+      .get('/api/v1/protected-resource')
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(res.statusCode).toEqual(200);
+    expect(res.body).toEqual({
+      id: 'user-array-aud',
+      audience: WEB_UI_ACCESS_TOKEN_AUDIENCE,
+      picture: 'https://lh4.googleusercontent.com/avatar.jpg'
+    });
   });
 
   it('should return 200, given access token minted for the MCP server', async () => {
