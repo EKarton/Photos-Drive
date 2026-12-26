@@ -1,5 +1,5 @@
 import { ComponentRef } from '@angular/core';
-import * as mapboxgl from 'mapbox-gl';
+import mapboxgl from 'mapbox-gl';
 
 /** A wrapper on the {@code mapboxgl.Marker} so that we can capture its component instance */
 export class MapboxMarker<T> extends mapboxgl.Marker {

@@ -3,7 +3,7 @@ const eslint = require('@eslint/js');
 const tseslint = require('typescript-eslint');
 const angular = require('angular-eslint');
 const prettier = require('eslint-plugin-prettier/recommended');
-const ngrx = require('@ngrx/eslint-plugin/v9');
+const ngrx = require('@ngrx/eslint-plugin');
 const simpleImportSort = require('eslint-plugin-simple-import-sort');
 
 module.exports = tseslint.config(
