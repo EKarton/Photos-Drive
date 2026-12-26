@@ -27,6 +27,7 @@
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",
     "@modelcontextprotocol/sdk": "^1.32.3",
+    "open": "^11.0.4",
     "zod": "^4.3.6"
   },
   "devDependencies": {

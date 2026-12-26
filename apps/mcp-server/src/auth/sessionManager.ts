@@ -159,7 +159,7 @@ export class SessionManager {
     );
 
     const browserOpened = this.shouldOpenBrowser
-      ? this.browserOpener.open(pending.authorizeUrl)
+      ? await this.browserOpener.open(pending.authorizeUrl)
       : false;
 
     return {

@@ -25,7 +25,7 @@ describe('SessionManager', () => {
     let currentMs = 1_700_000_000_000;
     const deferred = createDeferredLogin();
     const startLoginFn = vi.fn().mockResolvedValue(deferred.pending);
-    const open = vi.fn().mockReturnValue(true);
+    const open = vi.fn().mockResolvedValue(true);
 
     const manager = new SessionManager({
       apiUrl: 'https://api.example.com',
@@ -93,7 +93,7 @@ describe('SessionManager', () => {
       apiUrl: 'https://api.example.com',
       openBrowser: false,
       startLoginFn: vi.fn().mockResolvedValue(deferred.pending),
-      browserOpener: { open: vi.fn().mockReturnValue(false) },
+      browserOpener: { open: vi.fn().mockResolvedValue(false) },
       clock: { now: () => 1_700_000_000_000 }
     });
 
@@ -116,7 +116,7 @@ describe('SessionManager', () => {
       apiUrl: 'https://api.example.com',
       openBrowser: false,
       startLoginFn: vi.fn().mockResolvedValue(deferred.pending),
-      browserOpener: { open: vi.fn().mockReturnValue(false) },
+      browserOpener: { open: vi.fn().mockResolvedValue(false) },
       clock: { now: () => 1_700_000_000_000 }
     });
 

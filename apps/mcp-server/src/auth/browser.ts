@@ -1,56 +1,37 @@
-import { execFile } from 'node:child_process';
+import open from 'open';
 
 const LOCALHOST_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /** Opens an HTTP(S) URL in the user's default browser. */
 export interface BrowserOpener {
-  open(rawUrl: string): boolean;
+  open(rawUrl: string): Promise<boolean>;
 }
 
 /**
- * Safely opens an HTTP(S) URL in the user's default browser without invoking a
- * shell. Only accepts https:// or loopback http:// URLs.
+ * Safely opens an HTTP(S) URL in the user's default browser via the `open`
+ * package. Only accepts https:// or loopback http:// URLs.
  */
 export class SystemBrowserOpener implements BrowserOpener {
-  private readonly platform: NodeJS.Platform;
-  private readonly execFileFn: typeof execFile;
+  private readonly openFn: typeof open;
 
-  constructor(
-    platform: NodeJS.Platform = process.platform,
-    execFileFn: typeof execFile = execFile
-  ) {
-    this.platform = platform;
-    this.execFileFn = execFileFn;
+  constructor(openFn: typeof open = open) {
+    this.openFn = openFn;
   }
 
-  open(rawUrl: string): boolean {
+  async open(rawUrl: string): Promise<boolean> {
     const parsed = parseSafeBrowserUrl(rawUrl);
     if (!parsed) {
       return false;
     }
 
-    const url = parsed.toString();
-    if (this.platform === 'darwin') {
-      return this.runCommand('open', [url]);
-    } else if (this.platform === 'win32') {
-      return this.runCommand('rundll32', ['url.dll,FileProtocolHandler', url]);
-    } else {
-      return this.runCommand('xdg-open', [url]);
-    }
-  }
-
-  private runCommand(command: string, args: string[]): boolean {
     try {
-      const child = this.execFileFn(command, args, (error) => {
-        if (error) {
-          console.error(
-            `Could not open browser automatically (${error.message}). Open the sign-in URL manually.`
-          );
-        }
-      });
-      child.unref();
+      await this.openFn(parsed.toString());
       return true;
-    } catch {
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(
+        `Could not open browser automatically (${message}). Open the sign-in URL manually.`
+      );
       return false;
     }
   }
