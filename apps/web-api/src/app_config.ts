@@ -10,13 +10,17 @@ export type AppConfig = {
   /** The client secret of the Google OAuth2 login flow. */
   googleLoginClientSecret: string;
 
-  /** The callback uri of the Google OAuth2 login flow (should match whats in GCP).  */
-  googleLoginCallbackUri: string;
+  /**
+   * The Google OAuth2 callback URI used by the unified OAuth 2.1 Authorization
+   * Server (must point to `/auth/v1/oauth/google/callback` on this server and
+   * be registered in GCP Console).
+   */
+  oauthGoogleCallbackUri: string;
 
-  /** The JWT public key used to generate the access token. */
+  /** The JWT public key used to verify access tokens. */
   accessTokenJwtPublicKey: string;
 
-  /** The JWT private key used to generate the access token. */
+  /** The JWT private key used to sign access tokens. */
   accessTokenJwtPrivateKey: string;
 
   /** The allowed subject for the access token. */
@@ -31,7 +35,7 @@ export type AppConfig = {
   /** The file path to the vault. */
   vaultFilePath: string;
 
-  /** The MongoDB connection string to the vault */
+  /** The MongoDB connection string to the vault. */
   vaultMongoDb: string;
 
   /** The frontend endpoint for CORS. */
@@ -46,18 +50,6 @@ export type AppConfig = {
   /** The OpenTelemetry OTLP exporter endpoint URL. */
   otelExporterEndpoint: string;
 
-  /**
-   * The Google OAuth2 callback URI used by the unified OAuth 2.1 Authorization
-   * Server (should point to /auth/v1/oauth/google/callback or
-   * /auth/v1/cli/google/callback on this server and be registered in GCP).
-   * Falls back to CLI_LOGIN_GOOGLE_CALLBACK_URI when OAUTH_GOOGLE_CALLBACK_URI
-   * is unset. Unified OAuth / CLI / MCP login is disabled when empty.
-   */
-  oauthGoogleCallbackUri: string;
-
-  /** Alias for oauthGoogleCallbackUri kept for backwards compatibility. */
-  cliLoginGoogleCallbackUri: string;
-
   /** How long Web UI access tokens live for, in seconds. */
   webUiAccessTokenTtlSeconds: number;
 
@@ -66,9 +58,9 @@ export type AppConfig = {
 
   /**
    * Optional comma-separated allowlist of https:// origins permitted for
-   * non-loopback OAuth client redirect URIs during MCP Dynamic Client
-   * Registration (POST /auth/v1/mcp/register). When empty, any https:// or
-   * loopback http:// redirect URI is allowed.
+   * non-loopback OAuth client redirect URIs during Dynamic Client Registration
+   * (POST /auth/v1/oauth/register). When empty, any https:// or loopback
+   * http:// redirect URI is allowed.
    */
   cliOAuthAllowedRedirectOrigins: readonly string[];
 };
@@ -104,7 +96,7 @@ const appConfigSchema = z
   .object({
     GOOGLE_CLIENT_ID: z.string().min(1),
     GOOGLE_CLIENT_SECRET: z.string().min(1),
-    GOOGLE_CALLBACK_URI: z.string().min(1),
+    OAUTH_GOOGLE_CALLBACK_URI: z.string().min(1),
     ACCESS_TOKEN_JWT_PUBLIC_KEY: z.string().min(1),
     ACCESS_TOKEN_JWT_PRIVATE_KEY: z.string().min(1),
     ACCESS_TOKEN_ALLOWED_SUBJECT: z.string().min(1),
@@ -121,8 +113,6 @@ const appConfigSchema = z
       .int()
       .positive()
       .default(3600000),
-    OAUTH_GOOGLE_CALLBACK_URI: z.string().default(''),
-    CLI_LOGIN_GOOGLE_CALLBACK_URI: z.string().default(''),
     CLI_ACCESS_TOKEN_TTL_SECONDS: z.coerce
       .number()
       .int()
@@ -145,7 +135,7 @@ export function getAppConfig(): AppConfig {
   return {
     googleLoginClientId: env.GOOGLE_CLIENT_ID,
     googleLoginClientSecret: env.GOOGLE_CLIENT_SECRET,
-    googleLoginCallbackUri: env.GOOGLE_CALLBACK_URI,
+    oauthGoogleCallbackUri: env.OAUTH_GOOGLE_CALLBACK_URI,
     accessTokenJwtPublicKey: env.ACCESS_TOKEN_JWT_PUBLIC_KEY,
     accessTokenJwtPrivateKey: env.ACCESS_TOKEN_JWT_PRIVATE_KEY,
     accessTokenAllowedSubject: env.ACCESS_TOKEN_ALLOWED_SUBJECT,
@@ -157,10 +147,6 @@ export function getAppConfig(): AppConfig {
     mapboxApiToken: env.MAPBOX_API_TOKEN,
     otelServiceName: env.OTEL_SERVICE_NAME,
     otelExporterEndpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT,
-    oauthGoogleCallbackUri:
-      env.OAUTH_GOOGLE_CALLBACK_URI || env.CLI_LOGIN_GOOGLE_CALLBACK_URI,
-    cliLoginGoogleCallbackUri:
-      env.OAUTH_GOOGLE_CALLBACK_URI || env.CLI_LOGIN_GOOGLE_CALLBACK_URI,
     webUiAccessTokenTtlSeconds: Math.max(
       1,
       Math.floor(env.JWT_EXPIRY_IN_MILLISECONDS / 1000)

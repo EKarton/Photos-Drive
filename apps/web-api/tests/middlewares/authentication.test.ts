@@ -4,9 +4,9 @@ import { importPKCS8, SignJWT } from 'jose';
 import request from 'supertest';
 import { verifyAuthentication } from '../../src/middlewares/authentication';
 import {
-  CLI_EXCHANGE_CODE_AUDIENCE,
-  CLI_LOGIN_STATE_AUDIENCE
-} from '../../src/routes/cli_authentication/tokens';
+  OAUTH_EXCHANGE_CODE_AUDIENCE,
+  OAUTH_LOGIN_STATE_AUDIENCE
+} from '../../src/routes/authentication/tokens';
 import {
   ACCESS_TOKEN_ISSUER,
   MCP_ACCESS_TOKEN_AUDIENCE,
@@ -99,8 +99,8 @@ describe('verifyAuthentication()', () => {
   });
 
   it.each([
-    { audience: CLI_LOGIN_STATE_AUDIENCE, issuer: 'Photos-Drive-WebApi' },
-    { audience: CLI_EXCHANGE_CODE_AUDIENCE, issuer: 'Photos-Drive-WebApi' },
+    { audience: OAUTH_LOGIN_STATE_AUDIENCE, issuer: 'Photos-Drive-WebApi' },
+    { audience: OAUTH_EXCHANGE_CODE_AUDIENCE, issuer: 'Photos-Drive-WebApi' },
     { audience: 'http://localhost:3000', issuer: 'Photos-Drive-WebApi' },
     { audience: MCP_ACCESS_TOKEN_AUDIENCE, issuer: 'Someone-Else' }
   ])(

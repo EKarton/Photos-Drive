@@ -6,17 +6,18 @@ import { getAppConfig } from '../../app_config';
 import logger from '../../utils/logger';
 import { rateLimitKey } from '../../utils/rateLimitKey';
 import {
-  GOOGLE_TOKEN_URL,
-  GOOGLE_USER_INFO_URL
-} from '../authentication/exchange_google_token';
-import {
-  CliLoginState,
   getWebUiRedirectUri,
   isSubjectAllowed,
-  signCliExchangeCode,
-  verifyCliLoginState,
+  OAuthLoginState,
+  signOAuthExchangeCode,
+  verifyOAuthLoginState,
   WEB_UI_OAUTH_CLIENT_ID
 } from './tokens';
+
+export const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
+
+export const GOOGLE_USER_INFO_URL =
+  'https://www.googleapis.com/oauth2/v2/userinfo';
 
 const callbackQuerySchema = z.object({
   state: z.string().min(1),
@@ -25,9 +26,10 @@ const callbackQuerySchema = z.object({
 });
 
 /**
- * Handles the redirect back from Google: verifies the signed state, exchanges
+ * Handles the single Google OAuth2 callback for all clients (Web UI, local
+ * stdio MCP / CLI, and hosted MCP): verifies the signed state, exchanges
  * Google's code, checks the allow-list, mints a 60s PKCE-bound exchange code,
- * and redirects to the local loopback listener.
+ * and redirects back to the client's validated redirect_uri.
  */
 export default async function () {
   const config = getAppConfig();
@@ -35,7 +37,7 @@ export default async function () {
   const webUiRedirectUri = getWebUiRedirectUri(config.corsFrontendEndpoint);
 
   router.get(
-    ['/auth/v1/oauth/google/callback', '/auth/v1/cli/google/callback'],
+    '/auth/v1/oauth/google/callback',
     rateLimit({
       windowMs: 15 * 60 * 1000,
       max: 50,
@@ -48,19 +50,19 @@ export default async function () {
 
       const query = callbackQuerySchema.safeParse(req.query);
 
-      let loginState: CliLoginState;
+      let loginState: OAuthLoginState;
       try {
         if (!query.success) {
           throw new Error('Invalid query');
         }
-        loginState = await verifyCliLoginState(
+        loginState = await verifyOAuthLoginState(
           query.data.state,
           config.accessTokenJwtPublicKey,
-          config.cliOAuthAllowedRedirectOrigins,
-          webUiRedirectUri
+          webUiRedirectUri,
+          config.cliOAuthAllowedRedirectOrigins
         );
       } catch (error) {
-        logger.debug(`Invalid CLI login state: ${error}`);
+        logger.debug(`Invalid OAuth login state: ${error}`);
         return res
           .status(400)
           .type('text/plain')
@@ -117,7 +119,7 @@ export default async function () {
         return redirectToClient({ error: 'access_denied' });
       }
 
-      const exchangeCode = await signCliExchangeCode(
+      const exchangeCode = await signOAuthExchangeCode(
         {
           subject,
           redirectUri: loginState.redirectUri,

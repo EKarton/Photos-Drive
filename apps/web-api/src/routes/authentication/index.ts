@@ -1,13 +1,17 @@
 import { Router } from 'express';
-import exchangeGoogleToken from './exchange_google_token';
 import getMe from './get_me';
-import gotoGoogleLogin from './goto_google_login';
+import googleCallback from './google_callback';
+import oauth from './oauth';
 
+/**
+ * Unified stateless OAuth 2.1 Authorization Server and session routes serving
+ * Web UI, local stdio MCP / CLI, and hosted MCP clients.
+ */
 export default async function () {
   const router: Router = Router();
 
-  router.use(await gotoGoogleLogin());
-  router.use(await exchangeGoogleToken());
+  router.use(await oauth());
+  router.use(await googleCallback());
   router.use(await getMe());
 
   return router;
