@@ -143,6 +143,18 @@ describe('Hosted Streamable HTTP MCP App', () => {
 
     expect((await request(app).get('/mcp')).status).toBe(405);
     expect((await request(app).delete('/mcp')).status).toBe(405);
+
+    const allowedCors = await request(app)
+      .options('/mcp')
+      .set('Origin', 'http://127.0.0.1:3001');
+    expect(allowedCors.headers['access-control-allow-origin']).toBe(
+      'http://127.0.0.1:3001'
+    );
+
+    const blockedCors = await request(app)
+      .options('/mcp')
+      .set('Origin', 'https://evil.example.com');
+    expect(blockedCors.headers['access-control-allow-origin']).toBeUndefined();
   });
 
   it('runs end-to-end OAuth 2.1 DCR + PKCE login and isolates per-request Bearer tokens', async () => {

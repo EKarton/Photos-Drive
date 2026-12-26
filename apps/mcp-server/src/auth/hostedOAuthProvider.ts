@@ -1,4 +1,10 @@
-import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  randomUUID,
+  scryptSync
+} from 'node:crypto';
 import type { OAuthRegisteredClientsStore } from '@modelcontextprotocol/sdk/server/auth/clients.js';
 import {
   InvalidClientMetadataError,
@@ -83,9 +89,7 @@ const authCodePayloadSchema = z.object({
 });
 
 function deriveKey(secret: string, purpose: string): Uint8Array {
-  return new Uint8Array(
-    createHash('sha256').update(`${purpose}:${secret}`).digest()
-  );
+  return new Uint8Array(scryptSync(secret, purpose, 32));
 }
 
 function hashClientId(clientId: string): string {

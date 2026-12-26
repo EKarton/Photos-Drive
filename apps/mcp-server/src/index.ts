@@ -28,9 +28,7 @@ async function main(): Promise<void> {
     });
 
     const httpServer = app.listen(config.port, config.httpHost, () => {
-      console.error(
-        `Photos Drive MCP HTTP server listening on http://${config.httpHost}:${config.port}/mcp (public URL: ${config.publicUrl})`
-      );
+      console.error('Photos Drive MCP HTTP server listening on /mcp.');
     });
 
     const shutdown = () => {
