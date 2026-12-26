@@ -3,7 +3,6 @@ import unittest
 from unittest.mock import Mock, patch
 
 from bson.objectid import ObjectId
-import mongomock
 from pymongo import MongoClient
 
 from photos_drive.shared.core.config.config import (
@@ -21,7 +20,7 @@ from photos_drive.shared.core.testing import (
 class TestMongoDBClientsRepository(unittest.TestCase):
 
     @patch.object(MongoClient, '__init__', return_value=None)
-    @patch.object(MongoClient, '__new__', return_value=mongomock.MongoClient())
+    @patch.object(MongoClient, '__new__', return_value=Mock(spec=MongoClient))
     def test_build_from_config__fetches_and_adds_mongodb_client_to_repo(
         self, mongodb_new_mock, _mongodb_init_mock
     ):

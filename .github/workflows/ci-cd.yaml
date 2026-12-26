@@ -122,6 +122,12 @@ jobs:
       - name: Set up ExifTool
         uses: woss/exiftool-action@v12.87
 
+      - name: Cache MongoDB binary
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: ${{ runner.os }}-mongodb-8.0.40
+
       - name: Install dependencies and run tests
         working-directory: ./apps/cli-client
         run: |
