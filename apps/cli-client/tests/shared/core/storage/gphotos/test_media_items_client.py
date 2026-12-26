@@ -1013,3 +1013,30 @@ class GPhotosMediaItemClientTests(unittest.TestCase):
                     photo_file_path=PHOTO_FILE_PATH,
                     file_name="small-image.jpg",
                 )
+
+    def test_upload_does_not_mutate_shared_session_headers(self):
+        get_upload_link_url = "https://photoslibrary.googleapis.com/v1/uploads"
+        upload_url = "https://photoslibrary.googleapis.com/v1/upload-url/thread-safe"
+        with requests_mock.Mocker() as request_mocker:
+            request_mocker.post(
+                get_upload_link_url,
+                status_code=200,
+                headers={
+                    "X-Goog-Upload-URL": upload_url,
+                    "X-Goog-Upload-Chunk-Granularity": "3000000",
+                },
+                text="",
+            )
+            request_mocker.post(upload_url, status_code=200, text="tok")
+
+            session = AuthorizedSession(MOCK_CREDENTIALS)
+            initial_headers = dict(session.headers)
+            client = GPhotosClientV2("bob@gmail.com", session)
+            client.media_items().upload_photo_in_chunks(
+                photo_file_path=PHOTO_FILE_PATH,
+                file_name="small-image.jpg",
+            )
+
+            self.assertEqual(dict(session.headers), initial_headers)
+            self.assertNotIn("X-Goog-Upload-Command", session.headers)
+            self.assertNotIn("X-Goog-Upload-Offset", session.headers)

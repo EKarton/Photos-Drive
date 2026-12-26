@@ -1,3 +1,4 @@
+import threading
 from typing import Dict
 
 from bson.objectid import ObjectId
@@ -9,8 +10,10 @@ from photos_drive.shared.core.config.config import (
     AddMongoDbConfigRequest,
     AddMongoDbVectorStoreConfigRequest,
     AddVectorStoreConfigRequest,
+    CommitRefreshedCredentialsRequest,
     Config,
     GPhotosConfig,
+    MarkGPhotosReauthRequiredRequest,
     MongoDbConfig,
     MongoDbVectorStoreConfig,
     UpdateGPhotosConfigRequest,
@@ -23,6 +26,7 @@ class InMemoryConfig(Config):
     """Represents the config repository stored in memory."""
 
     def __init__(self) -> None:
+        self.__lock = threading.RLock()
         self.__id_to_mongodb_config: Dict[ObjectId, MongoDbConfig] = {}
         self.__id_to_gphotos_config: Dict[ObjectId, GPhotosConfig] = {}
         self.__id_to_vector_store_config: Dict[ObjectId, VectorStoreConfig] = {}
@@ -30,99 +34,175 @@ class InMemoryConfig(Config):
 
     @override
     def get_mongodb_configs(self) -> list[MongoDbConfig]:
-        return [item for (_, item) in self.__id_to_mongodb_config.items()]
+        with self.__lock:
+            return [item for (_, item) in self.__id_to_mongodb_config.items()]
 
     @override
     def add_mongodb_config(self, request: AddMongoDbConfigRequest) -> MongoDbConfig:
-        new_id = self.__generate_unique_object_id()
-        config = MongoDbConfig(
-            id=new_id,
-            name=request.name,
-            read_write_connection_string=request.read_write_connection_string,
-            read_only_connection_string=request.read_only_connection_string,
-        )
-        self.__id_to_mongodb_config[new_id] = config
-        return config
+        with self.__lock:
+            new_id = self.__generate_unique_object_id()
+            config = MongoDbConfig(
+                id=new_id,
+                name=request.name,
+                read_write_connection_string=request.read_write_connection_string,
+                read_only_connection_string=request.read_only_connection_string,
+            )
+            self.__id_to_mongodb_config[new_id] = config
+            return config
 
     @override
     def update_mongodb_config(self, request: UpdateMongoDbConfigRequest):
-        if request.id not in self.__id_to_mongodb_config:
-            raise ValueError(f"Mongo Config ID {request.id} does not exist")
+        with self.__lock:
+            if request.id not in self.__id_to_mongodb_config:
+                raise ValueError(f"Mongo Config ID {request.id} does not exist")
 
-        old_config = self.__id_to_mongodb_config[request.id]
-        new_config = MongoDbConfig(
-            id=old_config.id,
-            name=request.new_name if request.new_name else old_config.name,
-            read_write_connection_string=(
-                request.new_read_write_connection_string
-                if request.new_read_write_connection_string
-                else old_config.read_write_connection_string
-            ),
-            read_only_connection_string=(
-                request.new_read_only_connection_string
-                if request.new_read_only_connection_string
-                else old_config.read_only_connection_string
-            ),
-        )
+            old_config = self.__id_to_mongodb_config[request.id]
+            new_config = MongoDbConfig(
+                id=old_config.id,
+                name=request.new_name if request.new_name else old_config.name,
+                read_write_connection_string=(
+                    request.new_read_write_connection_string
+                    if request.new_read_write_connection_string
+                    else old_config.read_write_connection_string
+                ),
+                read_only_connection_string=(
+                    request.new_read_only_connection_string
+                    if request.new_read_only_connection_string
+                    else old_config.read_only_connection_string
+                ),
+            )
 
-        self.__id_to_mongodb_config[request.id] = new_config
+            self.__id_to_mongodb_config[request.id] = new_config
 
     @override
     def get_gphotos_configs(self) -> list[GPhotosConfig]:
-        return [item for _, item in self.__id_to_gphotos_config.items()]
+        with self.__lock:
+            return [item for _, item in self.__id_to_gphotos_config.items()]
+
+    @override
+    def get_gphotos_config_by_id(self, id: ObjectId) -> GPhotosConfig:
+        with self.__lock:
+            if id not in self.__id_to_gphotos_config:
+                raise ValueError(f"GPhotos Config ID {id} does not exist")
+            return self.__id_to_gphotos_config[id]
 
     @override
     def add_gphotos_config(self, request: AddGPhotosConfigRequest) -> GPhotosConfig:
-        new_id = self.__generate_unique_object_id()
-        config = GPhotosConfig(
-            id=new_id,
-            name=request.name,
-            read_write_credentials=request.read_write_credentials,
-        )
-        self.__id_to_gphotos_config[new_id] = config
-        return config
+        with self.__lock:
+            new_id = self.__generate_unique_object_id()
+            config = GPhotosConfig(
+                id=new_id,
+                name=request.name,
+                read_write_credentials=request.read_write_credentials,
+                token_version=0,
+                last_fencing_token=0,
+                auth_status="ACTIVE",
+            )
+            self.__id_to_gphotos_config[new_id] = config
+            return config
 
     @override
     def update_gphotos_config(self, request: UpdateGPhotosConfigRequest):
-        if request.id not in self.__id_to_gphotos_config:
-            raise ValueError(f"GPhotos Config ID {request.id} does not exist")
+        with self.__lock:
+            if request.id not in self.__id_to_gphotos_config:
+                raise ValueError(f"GPhotos Config ID {request.id} does not exist")
 
-        old_config = self.__id_to_gphotos_config[request.id]
-        new_config = GPhotosConfig(
-            id=old_config.id,
-            name=request.new_name if request.new_name else old_config.name,
-            read_write_credentials=(
-                request.new_read_write_credentials
-                if request.new_read_write_credentials
-                else old_config.read_write_credentials
-            ),
-        )
+            old_config = self.__id_to_gphotos_config[request.id]
+            has_new_creds = request.new_read_write_credentials is not None
+            new_config = GPhotosConfig(
+                id=old_config.id,
+                name=request.new_name if request.new_name else old_config.name,
+                read_write_credentials=(
+                    request.new_read_write_credentials
+                    if request.new_read_write_credentials
+                    else old_config.read_write_credentials
+                ),
+                token_version=(
+                    old_config.token_version + 1
+                    if has_new_creds
+                    else old_config.token_version
+                ),
+                last_fencing_token=old_config.last_fencing_token,
+                auth_status="ACTIVE" if has_new_creds else old_config.auth_status,
+            )
 
-        self.__id_to_gphotos_config[request.id] = new_config
+            self.__id_to_gphotos_config[request.id] = new_config
+
+    @override
+    def commit_refreshed_credentials(
+        self, request: CommitRefreshedCredentialsRequest
+    ) -> bool:
+        with self.__lock:
+            if request.id not in self.__id_to_gphotos_config:
+                return False
+
+            old_config = self.__id_to_gphotos_config[request.id]
+            if (
+                old_config.token_version != request.expected_token_version
+                or old_config.last_fencing_token >= request.fencing_token
+            ):
+                return False
+
+            self.__id_to_gphotos_config[request.id] = GPhotosConfig(
+                id=old_config.id,
+                name=old_config.name,
+                read_write_credentials=request.new_credentials,
+                token_version=old_config.token_version + 1,
+                last_fencing_token=request.fencing_token,
+                auth_status="ACTIVE",
+            )
+            return True
+
+    @override
+    def mark_gphotos_reauth_required(
+        self, request: MarkGPhotosReauthRequiredRequest
+    ) -> None:
+        with self.__lock:
+            if request.id not in self.__id_to_gphotos_config:
+                return
+
+            old_config = self.__id_to_gphotos_config[request.id]
+            if old_config.token_version != request.expected_token_version:
+                return
+
+            self.__id_to_gphotos_config[request.id] = GPhotosConfig(
+                id=old_config.id,
+                name=old_config.name,
+                read_write_credentials=old_config.read_write_credentials,
+                token_version=old_config.token_version,
+                last_fencing_token=old_config.last_fencing_token,
+                auth_status="REAUTH_REQUIRED",
+            )
 
     @override
     def get_root_album_id(self) -> AlbumId:
-        if self.__root_album_id:
-            return self.__root_album_id
+        with self.__lock:
+            if self.__root_album_id:
+                return self.__root_album_id
 
-        raise ValueError("Cannot find root album")
+            raise ValueError("Cannot find root album")
 
     @override
     def set_root_album_id(self, album_id: AlbumId):
-        self.__root_album_id = album_id
+        with self.__lock:
+            self.__root_album_id = album_id
 
     @override
     def get_vector_store_configs(self) -> list[VectorStoreConfig]:
-        return [item for _, item in self.__id_to_vector_store_config.items()]
+        with self.__lock:
+            return [item for _, item in self.__id_to_vector_store_config.items()]
 
     @override
     def add_vector_store_config(
         self, request: AddVectorStoreConfigRequest
     ) -> VectorStoreConfig:
-        if isinstance(request, AddMongoDbVectorStoreConfigRequest):
-            return self._add_mongodb_vector_store_config(request)
-        else:
-            raise NotImplementedError(f'Adding {request} vector store not supported!')
+        with self.__lock:
+            if isinstance(request, AddMongoDbVectorStoreConfigRequest):
+                return self._add_mongodb_vector_store_config(request)
+            else:
+                raise NotImplementedError(
+                    f'Adding {request} vector store not supported!'
+                )
 
     def _add_mongodb_vector_store_config(
         self, request: AddMongoDbVectorStoreConfigRequest
@@ -139,10 +219,13 @@ class InMemoryConfig(Config):
 
     @override
     def update_vector_store_config(self, request):
-        if isinstance(request, UpdateMongoDbConfigRequest):
-            self._update_mongodb_vector_store_config(request)
-        else:
-            raise NotImplementedError(f'Adding {request} vector store not supported!')
+        with self.__lock:
+            if isinstance(request, UpdateMongoDbConfigRequest):
+                self._update_mongodb_vector_store_config(request)
+            else:
+                raise NotImplementedError(
+                    f'Adding {request} vector store not supported!'
+                )
 
     def _update_mongodb_vector_store_config(self, request: UpdateMongoDbConfigRequest):
         if request.id not in self.__id_to_vector_store_config:
