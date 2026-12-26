@@ -1,6 +1,9 @@
 import { AlbumId } from '../albums/Albums';
 import { GPhotosCredentials } from '../storage/gphotos/GPhotosClient';
 
+/** Lifecycle status for stored Google Photos OAuth2 credentials. */
+export type GPhotosAuthStatus = 'ACTIVE' | 'REAUTH_REQUIRED';
+
 /** Represents a Google Photos config. */
 export interface GPhotosConfig {
   /** Unique ID for this Google Photos config. */
@@ -11,6 +14,15 @@ export interface GPhotosConfig {
 
   /** Its credentials. */
   credentials: GPhotosCredentials;
+
+  /** Monotonically increasing version bumped on every credential update. */
+  tokenVersion?: number;
+
+  /** Highest distributed-lock fencing token that committed credentials. */
+  lastFencingToken?: number;
+
+  /** Auth health status; REAUTH_REQUIRED stops refresh loops after invalid_grant. */
+  authStatus?: GPhotosAuthStatus;
 }
 
 /** Represents a MongoDB config */
@@ -32,6 +44,30 @@ export interface UpdateGPhotosConfigRequest {
 
   /** New credentials, if they exist. */
   newCredentials?: GPhotosCredentials;
+}
+
+/** Request to atomically commit refreshed credentials guarded by version & fencing token. */
+export interface CommitRefreshedCredentialsRequest {
+  /** The ID of the GPhotos config. */
+  id: string;
+
+  /** Expected tokenVersion currently stored in the config store. */
+  expectedTokenVersion: number;
+
+  /** Fencing token from the DistributedLockLease guarding this refresh. */
+  fencingToken: number;
+
+  /** Newly refreshed credentials (including expiresAt and rotated refreshToken). */
+  newCredentials: GPhotosCredentials;
+}
+
+/** Request to mark a GPhotos config as requiring user re-authorization. */
+export interface MarkGPhotosReauthRequiredRequest {
+  /** The ID of the GPhotos config. */
+  id: string;
+
+  /** Expected tokenVersion to avoid marking freshly re-authorized credentials. */
+  expectedTokenVersion: number;
 }
 
 /** Represents a Vector Store config */
@@ -62,11 +98,34 @@ export interface ConfigStore {
   getGPhotosConfigs(): Promise<GPhotosConfig[]>;
 
   /**
+   * Returns a single GPhotos config by ID.
+   *
+   * @throws Error if no config exists for the given ID.
+   */
+  getGPhotosConfigById(id: string): Promise<GPhotosConfig>;
+
+  /**
    * Updates a GPhotos config.
    *
    * @param request The request to update a particular config.
    */
   updateGPhotosConfig(request: UpdateGPhotosConfigRequest): Promise<void>;
+
+  /**
+   * Atomically commits refreshed credentials if tokenVersion matches and
+   * fencingToken is strictly greater than lastFencingToken.
+   * Returns true if committed, false if fenced out or superseded.
+   */
+  commitRefreshedCredentials(
+    request: CommitRefreshedCredentialsRequest
+  ): Promise<boolean>;
+
+  /**
+   * Marks a GPhotos config as REAUTH_REQUIRED if tokenVersion still matches.
+   */
+  markGPhotosReauthRequired(
+    request: MarkGPhotosReauthRequiredRequest
+  ): Promise<void>;
 
   /**
    * Gets the ID of the root album.
