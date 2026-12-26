@@ -1,6 +1,6 @@
 [project]
 name = "photos_drive"
-version = "9.4.3"
+version = "9.4.4"
 description = ""
 authors = [{ name = "Emilio Kartono", email = "e.kartonoe@gmail.com" }]
 packages = [{include = "photos_drive"}]

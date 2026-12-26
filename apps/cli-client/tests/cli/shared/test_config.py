@@ -3,12 +3,26 @@ from unittest.mock import Mock, patch
 
 from pymongo import MongoClient
 
-from photos_drive.cli.shared.config import build_config_from_options
+from photos_drive.cli.shared.config import (
+    build_config_from_options,
+    build_lock_store_from_config,
+    build_lock_store_from_options,
+)
 from photos_drive.shared.core.config.config_from_file import (
     ConfigFromFile,
 )
 from photos_drive.shared.core.config.config_from_mongodb import (
     ConfigFromMongoDb,
+)
+from photos_drive.shared.core.config.inmemory_config import InMemoryConfig
+from photos_drive.shared.core.locks.distributed_lock_from_file import (
+    DistributedLockFromFile,
+)
+from photos_drive.shared.core.locks.distributed_lock_from_mongodb import (
+    DistributedLockFromMongoDb,
+)
+from photos_drive.shared.core.locks.inmemory_distributed_lock import (
+    InMemoryDistributedLockStore,
 )
 
 
@@ -55,3 +69,40 @@ class TestBuildConfigFromOptions(unittest.TestCase):
 
         self.assertIsNotNone(result)
         mock_config_from_file.assert_called_once_with("test_config.yaml")
+
+    def test_build_lock_store_from_config_file_mongodb_and_inmemory(self):
+        mock_file_config = Mock(spec=ConfigFromFile)
+        mock_file_config.get_config_file_path.return_value = "/tmp/test.ini"
+        self.assertIsInstance(
+            build_lock_store_from_config(mock_file_config), DistributedLockFromFile
+        )
+
+        mock_mongo_config = Mock(spec=ConfigFromMongoDb)
+        mock_mongo_config.get_mongodb_client.return_value = Mock(spec=MongoClient)
+        self.assertIsInstance(
+            build_lock_store_from_config(mock_mongo_config), DistributedLockFromMongoDb
+        )
+
+        self.assertIsInstance(
+            build_lock_store_from_config(InMemoryConfig()),
+            InMemoryDistributedLockStore,
+        )
+
+    @patch.object(MongoClient, '__init__', return_value=None)
+    @patch.object(MongoClient, '__new__', return_value=Mock(spec=MongoClient))
+    def test_build_lock_store_from_options(self, mock_mongo_client, _):
+        self.assertIsInstance(
+            build_lock_store_from_options(config_file="test.ini", config_mongodb=None),
+            DistributedLockFromFile,
+        )
+        self.assertIsInstance(
+            build_lock_store_from_options(
+                config_file=None, config_mongodb="mongodb://localhost:27017"
+            ),
+            DistributedLockFromMongoDb,
+        )
+        mock_mongo_client.assert_called_once_with(
+            MongoClient, "mongodb://localhost:27017"
+        )
+        with self.assertRaises(ValueError):
+            build_lock_store_from_options(config_file=None, config_mongodb=None)
