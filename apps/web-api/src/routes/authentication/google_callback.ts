@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { Request, Response, Router } from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { getAppConfig } from '../../app_config';
 import logger from '../../utils/logger';

@@ -1,7 +1,7 @@
 import { wrap } from 'async-middleware';
 import axios from 'axios';
 import { Router } from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { verifyAuthentication } from '../../../middlewares/authentication';
 import { verifyAuthorization } from '../../../middlewares/authorization';
