@@ -34,7 +34,7 @@
     "@opentelemetry/sdk-node": "^0.303.0",
     "async-middleware": "^1.2.1",
     "axios": "^1.12.2",
-    "compression": "^1.8.1",
+    "compression": "^1.8.2",
     "cors": "^2.8.5",
     "dotenv": "^17.2.3",
     "express": "^5.1.0",
