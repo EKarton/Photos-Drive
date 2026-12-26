@@ -24,6 +24,9 @@ import {
   MongoDbClientsStore,
   MongoDbClientsStoreImpl
 } from './services/core/databases/MongoDbClientsStore';
+import { DistributedLockFromFile } from './services/core/locks/DistributedLockFromFile';
+import { DistributedLockFromMongoDb } from './services/core/locks/DistributedLockFromMongoDb';
+import { DistributedLockStore } from './services/core/locks/DistributedLockStore';
 import { MediaItemsStore } from './services/core/media_items/BaseMediaItemsStore';
 import { DistributedMediaItemsStore } from './services/core/media_items/DistributedMediaItemsStore';
 import { MongoDbMediaItemsStore } from './services/core/media_items/MongoDbMediaItemsStore';
@@ -41,6 +44,7 @@ export class App {
   private appConfig: AppConfig;
 
   private config?: ConfigStore;
+  private lockStore?: DistributedLockStore;
   private vaultMongoClient?: MongoClient;
   private mongoDbClientsRepository?: MongoDbClientsStore;
   private gPhotosClientsRepository?: GPhotosClientsRepository;
@@ -59,9 +63,13 @@ export class App {
   async run() {
     if (this.appConfig.vaultFilePath) {
       this.config = new ConfigStoreFromFile(this.appConfig.vaultFilePath);
+      this.lockStore = new DistributedLockFromFile(
+        this.appConfig.vaultFilePath
+      );
     } else if (this.appConfig.vaultMongoDb) {
       this.vaultMongoClient = new MongoClient(this.appConfig.vaultMongoDb);
       this.config = new ConfigStoreFromMongoDb(this.vaultMongoClient);
+      this.lockStore = new DistributedLockFromMongoDb(this.vaultMongoClient);
     } else {
       throw new Error(
         'Vault file path or vault mongo db env var needs to be set!'
@@ -71,7 +79,10 @@ export class App {
     this.mongoDbClientsRepository =
       await MongoDbClientsStoreImpl.buildFromVault(this.config);
     this.gPhotosClientsRepository =
-      await GPhotosClientsRepository.buildFromVault(this.config);
+      await GPhotosClientsRepository.buildFromVault(
+        this.config,
+        this.lockStore
+      );
 
     this.albumsStore = new DistributedAlbumsStore(
       this.mongoDbClientsRepository
