@@ -123,10 +123,13 @@ docker run --rm -p 3001:3001 \
   -e PHOTOS_DRIVE_API_URL="https://<your-web-api-host>" \
   -e PHOTOS_DRIVE_MCP_PUBLIC_URL="https://<your-mcp-host>" \
   -e PHOTOS_DRIVE_JWT_PUBLIC_KEY="-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----" \
+  -e PHOTOS_DRIVE_MCP_OAUTH_SECRET="$(openssl rand -base64 32)" \
   photos-drive-mcp
 ```
 
 > `PHOTOS_DRIVE_JWT_PUBLIC_KEY` is the non-secret Ed25519 **public** key matching `ACCESS_TOKEN_JWT_PUBLIC_KEY` on `apps/web-api`. Never put the private key on the MCP server.
+>
+> **Stateless scaling:** All OAuth handshake state (`client_id`, upstream `state`, and 60s auth codes) is carried in signed/encrypted JWS/JWE tokens derived from `PHOTOS_DRIVE_MCP_OAUTH_SECRET` — no Redis, database, or sticky sessions are required across restarts or replicas.
 
 Health check endpoint: `GET https://<your-mcp-host>/health` → `200 {"status":"ok"}`.
 
@@ -189,15 +192,16 @@ Add a remote Streamable HTTP MCP server pointing to `https://<your-mcp-host>/mcp
 
 ### Hosted (`http`) Mode Only
 
-| Variable                                    | Required | Default                   | Description                                                                           |
-| :------------------------------------------ | :------- | :------------------------ | :------------------------------------------------------------------------------------ |
-| `PHOTOS_DRIVE_MCP_PUBLIC_URL`               | Yes      | —                         | Public HTTPS URL of this server (e.g. `https://mcp.photos-drive.example.com`).        |
-| `PHOTOS_DRIVE_JWT_PUBLIC_KEY`               | Yes      | —                         | Ed25519 SPKI PEM public key matching `ACCESS_TOKEN_JWT_PUBLIC_KEY` on `apps/web-api`. |
-| `PORT`                                      | No       | `3001`                    | Port to bind the HTTP server on.                                                      |
-| `PHOTOS_DRIVE_MCP_HOST`                     | No       | `127.0.0.1`               | Bind address (`0.0.0.0` in Docker / cloud).                                           |
-| `PHOTOS_DRIVE_TRUST_PROXY_HOPS`             | No       | `1`                       | Reverse proxy hops to trust for rate limiting.                                        |
-| `PHOTOS_DRIVE_MCP_ALLOWED_HOSTS`            | No       | Hostname of `PUBLIC_URL`  | Comma-separated Host header allowlist for DNS rebinding protection.                   |
-| `PHOTOS_DRIVE_MCP_ALLOWED_REDIRECT_ORIGINS` | No       | Any `https://` + loopback | Optional comma-separated `https://` origin allowlist for Dynamic Client Registration. |
+| Variable                                    | Required | Default                   | Description                                                                             |
+| :------------------------------------------ | :------- | :------------------------ | :-------------------------------------------------------------------------------------- |
+| `PHOTOS_DRIVE_MCP_PUBLIC_URL`               | Yes      | —                         | Public HTTPS URL of this server (e.g. `https://mcp.photos-drive.example.com`).          |
+| `PHOTOS_DRIVE_JWT_PUBLIC_KEY`               | Yes      | —                         | Ed25519 SPKI PEM public key matching `ACCESS_TOKEN_JWT_PUBLIC_KEY` on `apps/web-api`.   |
+| `PHOTOS_DRIVE_MCP_OAUTH_SECRET`             | Yes      | —                         | Random secret (>= 32 chars, e.g. `openssl rand -base64 32`) for stateless OAuth tokens. |
+| `PORT`                                      | No       | `3001`                    | Port to bind the HTTP server on.                                                        |
+| `PHOTOS_DRIVE_MCP_HOST`                     | No       | `127.0.0.1`               | Bind address (`0.0.0.0` in Docker / cloud).                                             |
+| `PHOTOS_DRIVE_TRUST_PROXY_HOPS`             | No       | `1`                       | Reverse proxy hops to trust for rate limiting.                                          |
+| `PHOTOS_DRIVE_MCP_ALLOWED_HOSTS`            | No       | Hostname of `PUBLIC_URL`  | Comma-separated Host header allowlist for DNS rebinding protection.                     |
+| `PHOTOS_DRIVE_MCP_ALLOWED_REDIRECT_ORIGINS` | No       | Any `https://` + loopback | Optional comma-separated `https://` origin allowlist for Dynamic Client Registration.   |
 
 ## Development
 

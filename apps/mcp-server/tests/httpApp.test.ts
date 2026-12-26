@@ -64,6 +64,7 @@ describe('Hosted Streamable HTTP MCP App', () => {
       httpHost: '127.0.0.1',
       publicUrl: 'http://127.0.0.1:3001',
       jwtPublicKey: keys.publicKeyPem,
+      oauthSecret: 'test-oauth-secret-at-least-32-chars-long-0123456789',
       trustProxyHops: 1,
       allowedHosts: ['127.0.0.1', 'localhost'],
       allowedRedirectOrigins: []
@@ -88,6 +89,7 @@ describe('Hosted Streamable HTTP MCP App', () => {
           apiUrl: config.apiUrl,
           publicUrl: config.publicUrl,
           jwtPublicKey: config.jwtPublicKey,
+          oauthSecret: config.oauthSecret,
           clock,
           fetchFn
         })

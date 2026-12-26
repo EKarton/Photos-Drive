@@ -1,9 +1,9 @@
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import type { OAuthRegisteredClientsStore } from '@modelcontextprotocol/sdk/server/auth/clients.js';
 import {
   InvalidClientMetadataError,
   InvalidGrantError,
   InvalidTokenError,
-  ServerError,
   UnsupportedGrantTypeError
 } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import type {
@@ -16,25 +16,33 @@ import type {
   OAuthTokens
 } from '@modelcontextprotocol/sdk/shared/auth.js';
 import type { Request, Response } from 'express';
-import { importSPKI, jwtVerify, type CryptoKey } from 'jose';
+import {
+  EncryptJWT,
+  importSPKI,
+  jwtDecrypt,
+  jwtVerify,
+  SignJWT,
+  type CryptoKey
+} from 'jose';
 import { z } from 'zod';
 import type { Clock } from './clock.js';
 import {
   computeCodeChallenge,
   generateCodeVerifier,
-  generateState
+  safeEqual
 } from './pkce.js';
 
 const ACCESS_TOKEN_ISSUER = 'Photos-Drive';
 const MCP_ACCESS_TOKEN_AUDIENCE = 'Photos-Drive-Mcp';
 
+const STATELESS_CLIENT_ISSUER = 'Photos-Drive-Mcp-Client';
+const STATELESS_STATE_AUDIENCE = 'Photos-Drive-Mcp-OAuthState';
+const STATELESS_CODE_AUDIENCE = 'Photos-Drive-Mcp-OAuthCode';
+
 const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost']);
-const MAX_REGISTERED_CLIENTS = 500;
-const MAX_PENDING_AUTHS = 1_000;
-const MAX_AUTH_CODES = 1_000;
-const DEFAULT_CLIENT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-const PENDING_AUTH_TTL_MS = 10 * 60 * 1000;
-const AUTH_CODE_TTL_MS = 60 * 1000;
+const DEFAULT_CLIENT_TTL_SECONDS = 30 * 24 * 60 * 60;
+const PENDING_AUTH_TTL_SECONDS = 10 * 60;
+const AUTH_CODE_TTL_SECONDS = 60;
 
 const upstreamTokenResponseSchema = z.object({
   access_token: z.string().min(1),
@@ -48,33 +56,44 @@ const upstreamCallbackQuerySchema = z.object({
   error: z.string().optional()
 });
 
-export interface PendingUpstreamAuth {
-  readonly clientId: string;
-  readonly redirectUri: string;
-  readonly clientState?: string;
-  readonly clientCodeChallenge: string;
-  readonly upstreamCodeVerifier: string;
-  readonly expiresAtMs: number;
+const clientTokenPayloadSchema = z.object({
+  r: z.array(z.string().min(1)).min(1),
+  m: z.string().min(1),
+  sid: z.string().min(1).optional(),
+  iat: z.number().optional(),
+  exp: z.number().optional()
+});
+
+const pendingAuthPayloadSchema = z.object({
+  ch: z.string().min(1),
+  rdr: z.string().min(1),
+  cst: z.string().optional(),
+  cch: z.string().min(1),
+  uv: z.string().min(1)
+});
+
+const authCodePayloadSchema = z.object({
+  jti: z.string().min(1),
+  ch: z.string().min(1),
+  rdr: z.string().min(1),
+  cch: z.string().min(1),
+  tok: z.string().min(1),
+  expIn: z.number().positive(),
+  exp: z.number()
+});
+
+function deriveKey(secret: string, purpose: string): Uint8Array {
+  return new Uint8Array(
+    createHash('sha256').update(`${purpose}:${secret}`).digest()
+  );
 }
 
-export interface IssuedAuthCode {
-  readonly clientId: string;
-  readonly redirectUri: string;
-  readonly codeChallenge: string;
-  readonly accessToken: string;
-  readonly expiresIn: number;
-  readonly expiresAtMs: number;
+function hashClientId(clientId: string): string {
+  return createHash('sha256').update(clientId).digest('base64url');
 }
 
-interface StoredClient {
-  readonly client: OAuthClientInformationFull;
-  readonly expiresAtMs: number;
-}
-
-export interface InMemoryOAuthClientsStoreOptions {
-  readonly clock: Clock;
-  readonly allowedRedirectOrigins?: readonly string[];
-  readonly maxClients?: number;
+function deriveClientSecret(clientKey: Uint8Array, secretId: string): string {
+  return createHmac('sha256', clientKey).update(secretId).digest('hex');
 }
 
 /** Validates an OAuth client redirect_uri submitted during dynamic registration. */
@@ -107,36 +126,62 @@ export function isAllowedClientRedirectUri(
   return false;
 }
 
+export interface StatelessOAuthClientsStoreOptions {
+  readonly oauthSecret: string;
+  readonly clock: Clock;
+  readonly allowedRedirectOrigins?: readonly string[];
+}
+
 /**
- * Bounded in-memory OAuth client registry for RFC 7591 Dynamic Client
- * Registration, enforcing strict redirect_uri validation.
+ * Stateless RFC 7591 Dynamic Client Registration store.
+ *
+ * Encodes registered client metadata into a signed HS256 JWT returned as
+ * `client_id` (and HMAC-derives `client_secret` for confidential clients), so
+ * registrations survive restarts and work across any replica with zero storage.
  */
-export class InMemoryOAuthClientsStore implements OAuthRegisteredClientsStore {
+export class StatelessOAuthClientsStore implements OAuthRegisteredClientsStore {
+  private readonly clientKey: Uint8Array;
   private readonly clock: Clock;
   private readonly allowedRedirectOrigins: readonly string[];
-  private readonly maxClients: number;
-  private readonly clients = new Map<string, StoredClient>();
 
-  constructor(options: InMemoryOAuthClientsStoreOptions) {
+  constructor(options: StatelessOAuthClientsStoreOptions) {
+    this.clientKey = deriveKey(options.oauthSecret, 'photos-drive-mcp:client');
     this.clock = options.clock;
     this.allowedRedirectOrigins = options.allowedRedirectOrigins ?? [];
-    this.maxClients = options.maxClients ?? MAX_REGISTERED_CLIENTS;
   }
 
   async getClient(
     clientId: string
   ): Promise<OAuthClientInformationFull | undefined> {
-    const stored = this.clients.get(clientId);
-    if (!stored) {
+    try {
+      const { payload } = await jwtVerify(clientId, this.clientKey, {
+        algorithms: ['HS256'],
+        issuer: STATELESS_CLIENT_ISSUER,
+        currentDate: new Date(this.clock.now())
+      });
+
+      const parsed = clientTokenPayloadSchema.parse(payload);
+      for (const uri of parsed.r) {
+        if (!isAllowedClientRedirectUri(uri, this.allowedRedirectOrigins)) {
+          return undefined;
+        }
+      }
+
+      const clientSecret = parsed.sid
+        ? deriveClientSecret(this.clientKey, parsed.sid)
+        : undefined;
+
+      return {
+        client_id: clientId,
+        client_id_issued_at: parsed.iat,
+        redirect_uris: parsed.r,
+        token_endpoint_auth_method: parsed.m,
+        client_secret: clientSecret,
+        client_secret_expires_at: clientSecret ? parsed.exp : undefined
+      };
+    } catch {
       return undefined;
     }
-
-    if (stored.expiresAtMs <= this.clock.now()) {
-      this.clients.delete(clientId);
-      return undefined;
-    }
-
-    return stored.client;
   }
 
   async registerClient(
@@ -154,30 +199,46 @@ export class InMemoryOAuthClientsStore implements OAuthRegisteredClientsStore {
       }
     }
 
-    const nowMs = this.clock.now();
-    this.pruneExpired(nowMs);
-    if (this.clients.size >= this.maxClients) {
-      const oldestKey = this.clients.keys().next().value;
-      if (oldestKey !== undefined) {
-        this.clients.delete(oldestKey);
-      }
+    const nowSec = Math.floor(this.clock.now() / 1000);
+    const authMethod =
+      client.token_endpoint_auth_method ?? 'client_secret_post';
+    const isPublicClient = authMethod === 'none';
+    const expSec =
+      client.client_secret_expires_at &&
+      client.client_secret_expires_at > nowSec
+        ? client.client_secret_expires_at
+        : nowSec + DEFAULT_CLIENT_TTL_SECONDS;
+
+    const secretId = isPublicClient
+      ? undefined
+      : randomBytes(16).toString('base64url');
+    const clientSecret = secretId
+      ? deriveClientSecret(this.clientKey, secretId)
+      : undefined;
+
+    const claims: Record<string, unknown> = {
+      r: client.redirect_uris,
+      m: authMethod
+    };
+    if (secretId) {
+      claims.sid = secretId;
     }
 
-    const expiresAtMs =
-      client.client_secret_expires_at && client.client_secret_expires_at > 0
-        ? client.client_secret_expires_at * 1000
-        : nowMs + DEFAULT_CLIENT_TTL_MS;
+    const signedClientId = await new SignJWT(claims)
+      .setProtectedHeader({ alg: 'HS256' })
+      .setIssuedAt(nowSec)
+      .setIssuer(STATELESS_CLIENT_ISSUER)
+      .setExpirationTime(expSec)
+      .sign(this.clientKey);
 
-    this.clients.set(client.client_id, { client, expiresAtMs });
-    return client;
-  }
-
-  private pruneExpired(nowMs: number): void {
-    for (const [id, stored] of this.clients) {
-      if (stored.expiresAtMs <= nowMs) {
-        this.clients.delete(id);
-      }
-    }
+    return {
+      ...client,
+      client_id: signedClientId,
+      client_id_issued_at: nowSec,
+      token_endpoint_auth_method: authMethod,
+      client_secret: clientSecret,
+      client_secret_expires_at: clientSecret ? expSec : undefined
+    };
   }
 }
 
@@ -185,28 +246,31 @@ export interface HostedOAuthProviderOptions {
   readonly apiUrl: string;
   readonly publicUrl: string;
   readonly jwtPublicKey: string;
+  readonly oauthSecret: string;
   readonly clock: Clock;
   readonly allowedRedirectOrigins?: readonly string[];
   readonly fetchFn?: typeof fetch;
 }
 
 /**
- * MCP OAuth 2.1 provider for hosted Streamable HTTP mode.
+ * Stateless MCP OAuth 2.1 provider for hosted Streamable HTTP mode.
  *
  * Bridges standard MCP client OAuth (PKCE + Dynamic Client Registration) to the
- * Photos Drive Web API's stateless Google Sign-In endpoints (/auth/v1/cli/*),
- * keeping all Google secrets and JWT signing keys exclusively on the Web API.
+ * Photos Drive Web API's stateless Google Sign-In endpoints (/auth/v1/cli/*).
+ * All OAuth handshake state is carried in domain-separated signed/encrypted
+ * JWS/JWE tokens so any replica can handle any step with zero external store.
  */
 export class HostedOAuthProvider implements OAuthServerProvider {
-  readonly clientsStore: InMemoryOAuthClientsStore;
+  readonly clientsStore: StatelessOAuthClientsStore;
 
   private readonly apiUrl: string;
   private readonly upstreamCallbackUri: string;
   private readonly jwtPublicKeyPem: string;
+  private readonly stateKey: Uint8Array;
+  private readonly codeKey: Uint8Array;
   private readonly clock: Clock;
   private readonly fetchFn: typeof fetch;
-  private readonly pendingAuths = new Map<string, PendingUpstreamAuth>();
-  private readonly authCodes = new Map<string, IssuedAuthCode>();
+  private readonly consumedCodeJtis = new Map<string, number>();
 
   private verificationKeyPromise: Promise<CryptoKey> | null = null;
 
@@ -214,9 +278,12 @@ export class HostedOAuthProvider implements OAuthServerProvider {
     this.apiUrl = options.apiUrl;
     this.upstreamCallbackUri = `${options.publicUrl}/oauth/callback`;
     this.jwtPublicKeyPem = options.jwtPublicKey;
+    this.stateKey = deriveKey(options.oauthSecret, 'photos-drive-mcp:state');
+    this.codeKey = deriveKey(options.oauthSecret, 'photos-drive-mcp:code');
     this.clock = options.clock;
     this.fetchFn = options.fetchFn ?? fetch;
-    this.clientsStore = new InMemoryOAuthClientsStore({
+    this.clientsStore = new StatelessOAuthClientsStore({
+      oauthSecret: options.oauthSecret,
       clock: options.clock,
       allowedRedirectOrigins: options.allowedRedirectOrigins
     });
@@ -227,28 +294,30 @@ export class HostedOAuthProvider implements OAuthServerProvider {
     params: AuthorizationParams,
     res: Response
   ): Promise<void> {
-    const nowMs = this.clock.now();
-    this.pruneMap(this.pendingAuths, nowMs);
-    if (this.pendingAuths.size >= MAX_PENDING_AUTHS) {
-      throw new ServerError('Too many pending sign-in attempts.');
+    const nowSec = Math.floor(this.clock.now() / 1000);
+    const upstreamCodeVerifier = generateCodeVerifier();
+
+    const stateClaims: Record<string, unknown> = {
+      ch: hashClientId(client.client_id),
+      rdr: params.redirectUri,
+      cch: params.codeChallenge,
+      uv: upstreamCodeVerifier
+    };
+    if (params.state) {
+      stateClaims.cst = params.state;
     }
 
-    const upstreamCodeVerifier = generateCodeVerifier();
-    const upstreamState = generateState();
-
-    this.pendingAuths.set(upstreamState, {
-      clientId: client.client_id,
-      redirectUri: params.redirectUri,
-      clientState: params.state,
-      clientCodeChallenge: params.codeChallenge,
-      upstreamCodeVerifier,
-      expiresAtMs: nowMs + PENDING_AUTH_TTL_MS
-    });
+    const encryptedState = await new EncryptJWT(stateClaims)
+      .setProtectedHeader({ alg: 'dir', enc: 'A256GCM' })
+      .setIssuedAt(nowSec)
+      .setAudience(STATELESS_STATE_AUDIENCE)
+      .setExpirationTime(nowSec + PENDING_AUTH_TTL_SECONDS)
+      .encrypt(this.stateKey);
 
     const upstreamUrl = new URL(`${this.apiUrl}/auth/v1/cli/authorize`);
     upstreamUrl.search = new URLSearchParams({
       redirect_uri: this.upstreamCallbackUri,
-      state: upstreamState,
+      state: encryptedState,
       code_challenge: computeCodeChallenge(upstreamCodeVerifier),
       code_challenge_method: 'S256'
     }).toString();
@@ -263,8 +332,8 @@ export class HostedOAuthProvider implements OAuthServerProvider {
   async handleUpstreamCallback(req: Request, res: Response): Promise<void> {
     res.setHeader('Cache-Control', 'no-store');
 
-    const parsed = upstreamCallbackQuerySchema.safeParse(req.query);
-    if (!parsed.success) {
+    const parsedQuery = upstreamCallbackQuerySchema.safeParse(req.query);
+    if (!parsedQuery.success) {
       res
         .status(400)
         .type('text/plain')
@@ -272,11 +341,19 @@ export class HostedOAuthProvider implements OAuthServerProvider {
       return;
     }
 
-    const pending = this.pendingAuths.get(parsed.data.state);
-    this.pendingAuths.delete(parsed.data.state);
-
     const nowMs = this.clock.now();
-    if (!pending || pending.expiresAtMs <= nowMs) {
+    let pending: z.infer<typeof pendingAuthPayloadSchema>;
+    try {
+      const { payload } = await jwtDecrypt(
+        parsedQuery.data.state,
+        this.stateKey,
+        {
+          audience: STATELESS_STATE_AUDIENCE,
+          currentDate: new Date(nowMs)
+        }
+      );
+      pending = pendingAuthPayloadSchema.parse(payload);
+    } catch {
       res
         .status(400)
         .type('text/plain')
@@ -285,9 +362,9 @@ export class HostedOAuthProvider implements OAuthServerProvider {
     }
 
     const redirectToClient = (params: Record<string, string>) => {
-      const target = new URL(pending.redirectUri);
-      if (pending.clientState) {
-        target.searchParams.set('state', pending.clientState);
+      const target = new URL(pending.rdr);
+      if (pending.cst) {
+        target.searchParams.set('state', pending.cst);
       }
       for (const [key, value] of Object.entries(params)) {
         target.searchParams.set(key, value);
@@ -295,7 +372,7 @@ export class HostedOAuthProvider implements OAuthServerProvider {
       res.redirect(target.toString());
     };
 
-    const { code, error } = parsed.data;
+    const { code, error } = parsedQuery.data;
     if (error || !code) {
       redirectToClient({ error: error ?? 'access_denied' });
       return;
@@ -308,7 +385,7 @@ export class HostedOAuthProvider implements OAuthServerProvider {
         body: JSON.stringify({
           grant_type: 'authorization_code',
           code,
-          code_verifier: pending.upstreamCodeVerifier,
+          code_verifier: pending.uv,
           redirect_uri: this.upstreamCallbackUri
         })
       });
@@ -322,22 +399,22 @@ export class HostedOAuthProvider implements OAuthServerProvider {
       const tokens = upstreamTokenResponseSchema.parse(await tokenRes.json());
       await this.verifyAccessToken(tokens.access_token);
 
-      this.pruneMap(this.authCodes, nowMs);
-      if (this.authCodes.size >= MAX_AUTH_CODES) {
-        throw new Error('Too many pending authorization codes');
-      }
+      const nowSec = Math.floor(nowMs / 1000);
+      const encryptedCode = await new EncryptJWT({
+        ch: pending.ch,
+        rdr: pending.rdr,
+        cch: pending.cch,
+        tok: tokens.access_token,
+        expIn: tokens.expires_in
+      })
+        .setProtectedHeader({ alg: 'dir', enc: 'A256GCM' })
+        .setJti(randomUUID())
+        .setIssuedAt(nowSec)
+        .setAudience(STATELESS_CODE_AUDIENCE)
+        .setExpirationTime(nowSec + AUTH_CODE_TTL_SECONDS)
+        .encrypt(this.codeKey);
 
-      const authCode = generateState();
-      this.authCodes.set(authCode, {
-        clientId: pending.clientId,
-        redirectUri: pending.redirectUri,
-        codeChallenge: pending.clientCodeChallenge,
-        accessToken: tokens.access_token,
-        expiresIn: tokens.expires_in,
-        expiresAtMs: nowMs + AUTH_CODE_TTL_MS
-      });
-
-      redirectToClient({ code: authCode });
+      redirectToClient({ code: encryptedCode });
     } catch {
       redirectToClient({ error: 'server_error' });
     }
@@ -347,17 +424,8 @@ export class HostedOAuthProvider implements OAuthServerProvider {
     client: OAuthClientInformationFull,
     authorizationCode: string
   ): Promise<string> {
-    const record = this.authCodes.get(authorizationCode);
-    if (
-      !record ||
-      record.expiresAtMs <= this.clock.now() ||
-      record.clientId !== client.client_id
-    ) {
-      this.authCodes.delete(authorizationCode);
-      throw new InvalidGrantError('Invalid or expired authorization code.');
-    }
-
-    return record.codeChallenge;
+    const record = await this.decryptAuthCode(client, authorizationCode);
+    return record.cch;
   }
 
   async exchangeAuthorizationCode(
@@ -366,25 +434,18 @@ export class HostedOAuthProvider implements OAuthServerProvider {
     _codeVerifier?: string,
     redirectUri?: string
   ): Promise<OAuthTokens> {
-    const record = this.authCodes.get(authorizationCode);
-    this.authCodes.delete(authorizationCode);
+    const record = await this.decryptAuthCode(client, authorizationCode);
 
-    if (
-      !record ||
-      record.expiresAtMs <= this.clock.now() ||
-      record.clientId !== client.client_id
-    ) {
-      throw new InvalidGrantError('Invalid or expired authorization code.');
-    }
-
-    if (redirectUri && record.redirectUri !== redirectUri) {
+    if (redirectUri && record.rdr !== redirectUri) {
       throw new InvalidGrantError('redirect_uri mismatch.');
     }
 
+    this.consumedCodeJtis.set(record.jti, record.exp * 1000);
+
     return {
-      access_token: record.accessToken,
+      access_token: record.tok,
       token_type: 'Bearer',
-      expires_in: record.expiresIn
+      expires_in: record.expIn
     };
   }
 
@@ -420,6 +481,34 @@ export class HostedOAuthProvider implements OAuthServerProvider {
     }
   }
 
+  private async decryptAuthCode(
+    client: OAuthClientInformationFull,
+    authorizationCode: string
+  ): Promise<z.infer<typeof authCodePayloadSchema>> {
+    const nowMs = this.clock.now();
+    this.pruneConsumedJtis(nowMs);
+
+    let record: z.infer<typeof authCodePayloadSchema>;
+    try {
+      const { payload } = await jwtDecrypt(authorizationCode, this.codeKey, {
+        audience: STATELESS_CODE_AUDIENCE,
+        currentDate: new Date(nowMs)
+      });
+      record = authCodePayloadSchema.parse(payload);
+    } catch {
+      throw new InvalidGrantError('Invalid or expired authorization code.');
+    }
+
+    if (
+      !safeEqual(record.ch, hashClientId(client.client_id)) ||
+      this.consumedCodeJtis.has(record.jti)
+    ) {
+      throw new InvalidGrantError('Invalid or expired authorization code.');
+    }
+
+    return record;
+  }
+
   private getVerificationKey(): Promise<CryptoKey> {
     if (!this.verificationKeyPromise) {
       this.verificationKeyPromise = importSPKI(
@@ -433,13 +522,10 @@ export class HostedOAuthProvider implements OAuthServerProvider {
     return this.verificationKeyPromise;
   }
 
-  private pruneMap<T extends { readonly expiresAtMs: number }>(
-    map: Map<string, T>,
-    nowMs: number
-  ): void {
-    for (const [key, entry] of map) {
-      if (entry.expiresAtMs <= nowMs) {
-        map.delete(key);
+  private pruneConsumedJtis(nowMs: number): void {
+    for (const [jti, expiresAtMs] of this.consumedCodeJtis) {
+      if (expiresAtMs <= nowMs) {
+        this.consumedCodeJtis.delete(jti);
       }
     }
   }

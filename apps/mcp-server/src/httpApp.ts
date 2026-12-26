@@ -38,6 +38,7 @@ export function createHostedMcpApp(deps: HostedMcpAppDependencies): Express {
       apiUrl: config.apiUrl,
       publicUrl: config.publicUrl,
       jwtPublicKey: config.jwtPublicKey,
+      oauthSecret: config.oauthSecret,
       clock,
       allowedRedirectOrigins: config.allowedRedirectOrigins
     });
@@ -64,7 +65,10 @@ export function createHostedMcpApp(deps: HostedMcpAppDependencies): Express {
       issuerUrl: publicBaseUrl,
       baseUrl: publicBaseUrl,
       resourceServerUrl,
-      resourceName: 'Photos Drive MCP'
+      resourceName: 'Photos Drive MCP',
+      clientRegistrationOptions: {
+        clientIdGeneration: false
+      }
     })
   );
 

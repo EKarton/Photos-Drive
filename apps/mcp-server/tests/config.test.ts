@@ -90,7 +90,8 @@ describe('loadConfig', () => {
         PHOTOS_DRIVE_MCP_TRANSPORT: 'http',
         PHOTOS_DRIVE_MCP_PUBLIC_URL: 'https://mcp.example.com/',
         PHOTOS_DRIVE_JWT_PUBLIC_KEY:
-          '-----BEGIN PUBLIC KEY-----\\nabc\\n-----END PUBLIC KEY-----'
+          '-----BEGIN PUBLIC KEY-----\\nabc\\n-----END PUBLIC KEY-----',
+        PHOTOS_DRIVE_MCP_OAUTH_SECRET: '0123456789abcdef0123456789abcdef'
       },
       '/Users/tester'
     );
@@ -110,6 +111,7 @@ describe('loadConfig', () => {
       httpHost: '127.0.0.1',
       publicUrl: 'https://mcp.example.com',
       jwtPublicKey: '-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----',
+      oauthSecret: '0123456789abcdef0123456789abcdef',
       trustProxyHops: 1,
       allowedHosts: ['mcp.example.com'],
       allowedRedirectOrigins: []
@@ -125,6 +127,7 @@ describe('loadConfig', () => {
         PORT: '8080',
         PHOTOS_DRIVE_MCP_PUBLIC_URL: 'https://mcp.example.com',
         PHOTOS_DRIVE_JWT_PUBLIC_KEY: 'pem-key',
+        PHOTOS_DRIVE_MCP_OAUTH_SECRET: '0123456789abcdef0123456789abcdef',
         PHOTOS_DRIVE_TRUST_PROXY_HOPS: '2',
         PHOTOS_DRIVE_MCP_ALLOWED_HOSTS: 'mcp.example.com, localhost',
         PHOTOS_DRIVE_MCP_ALLOWED_REDIRECT_ORIGINS:
@@ -146,12 +149,37 @@ describe('loadConfig', () => {
     }
   });
 
-  it('throws ConfigError when HTTP mode is missing required public URL or JWT public key', () => {
+  it('throws ConfigError when HTTP mode is missing required public URL, JWT key, or OAuth secret', () => {
     expect(() =>
       loadConfig(
         {
           PHOTOS_DRIVE_API_URL: 'https://api.example.com',
           PHOTOS_DRIVE_MCP_TRANSPORT: 'http',
+          PHOTOS_DRIVE_JWT_PUBLIC_KEY: 'pem-key',
+          PHOTOS_DRIVE_MCP_OAUTH_SECRET: '0123456789abcdef0123456789abcdef'
+        },
+        '/Users/tester'
+      )
+    ).toThrow(ConfigError);
+
+    expect(() =>
+      loadConfig(
+        {
+          PHOTOS_DRIVE_API_URL: 'https://api.example.com',
+          PHOTOS_DRIVE_MCP_TRANSPORT: 'http',
+          PHOTOS_DRIVE_MCP_PUBLIC_URL: 'https://mcp.example.com',
+          PHOTOS_DRIVE_MCP_OAUTH_SECRET: '0123456789abcdef0123456789abcdef'
+        },
+        '/Users/tester'
+      )
+    ).toThrow(ConfigError);
+
+    expect(() =>
+      loadConfig(
+        {
+          PHOTOS_DRIVE_API_URL: 'https://api.example.com',
+          PHOTOS_DRIVE_MCP_TRANSPORT: 'http',
+          PHOTOS_DRIVE_MCP_PUBLIC_URL: 'https://mcp.example.com',
           PHOTOS_DRIVE_JWT_PUBLIC_KEY: 'pem-key'
         },
         '/Users/tester'
@@ -163,7 +191,9 @@ describe('loadConfig', () => {
         {
           PHOTOS_DRIVE_API_URL: 'https://api.example.com',
           PHOTOS_DRIVE_MCP_TRANSPORT: 'http',
-          PHOTOS_DRIVE_MCP_PUBLIC_URL: 'https://mcp.example.com'
+          PHOTOS_DRIVE_MCP_PUBLIC_URL: 'https://mcp.example.com',
+          PHOTOS_DRIVE_JWT_PUBLIC_KEY: 'pem-key',
+          PHOTOS_DRIVE_MCP_OAUTH_SECRET: 'too-short'
         },
         '/Users/tester'
       )
@@ -177,7 +207,8 @@ describe('loadConfig', () => {
           PHOTOS_DRIVE_API_URL: 'https://api.example.com',
           PHOTOS_DRIVE_MCP_TRANSPORT: 'http',
           PHOTOS_DRIVE_MCP_PUBLIC_URL: 'https://mcp.example.com?foo=bar',
-          PHOTOS_DRIVE_JWT_PUBLIC_KEY: 'pem-key'
+          PHOTOS_DRIVE_JWT_PUBLIC_KEY: 'pem-key',
+          PHOTOS_DRIVE_MCP_OAUTH_SECRET: '0123456789abcdef0123456789abcdef'
         },
         '/Users/tester'
       )
@@ -190,6 +221,7 @@ describe('loadConfig', () => {
           PHOTOS_DRIVE_MCP_TRANSPORT: 'http',
           PHOTOS_DRIVE_MCP_PUBLIC_URL: 'https://mcp.example.com',
           PHOTOS_DRIVE_JWT_PUBLIC_KEY: 'pem-key',
+          PHOTOS_DRIVE_MCP_OAUTH_SECRET: '0123456789abcdef0123456789abcdef',
           PHOTOS_DRIVE_MCP_ALLOWED_REDIRECT_ORIGINS: 'http://insecure.com'
         },
         '/Users/tester'
@@ -203,6 +235,7 @@ describe('loadConfig', () => {
           PHOTOS_DRIVE_MCP_TRANSPORT: 'http',
           PHOTOS_DRIVE_MCP_PUBLIC_URL: 'https://mcp.example.com',
           PHOTOS_DRIVE_JWT_PUBLIC_KEY: 'pem-key',
+          PHOTOS_DRIVE_MCP_OAUTH_SECRET: '0123456789abcdef0123456789abcdef',
           PHOTOS_DRIVE_MCP_ALLOWED_REDIRECT_ORIGINS: 'not-a-url'
         },
         '/Users/tester'

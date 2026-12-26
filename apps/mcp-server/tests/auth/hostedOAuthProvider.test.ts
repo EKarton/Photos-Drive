@@ -5,13 +5,15 @@ import { importPKCS8, SignJWT } from 'jose';
 import { describe, expect, it, vi } from 'vitest';
 import {
   HostedOAuthProvider,
-  InMemoryOAuthClientsStore,
-  isAllowedClientRedirectUri
+  isAllowedClientRedirectUri,
+  StatelessOAuthClientsStore
 } from '../../src/auth/hostedOAuthProvider.js';
 import {
   computeCodeChallenge,
   generateCodeVerifier
 } from '../../src/auth/pkce.js';
+
+const OAUTH_SECRET = 'test-oauth-secret-at-least-32-chars-long-0123456789';
 
 function createEd25519KeyPair() {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
@@ -121,74 +123,84 @@ describe('isAllowedClientRedirectUri', () => {
   });
 });
 
-describe('InMemoryOAuthClientsStore', () => {
-  it('registers, expires, and caps clients', async () => {
+describe('StatelessOAuthClientsStore', () => {
+  it('issues signed stateless client_id tokens readable by another replica and supports confidential secrets', async () => {
     let nowMs = 1_700_000_000_000;
-    const store = new InMemoryOAuthClientsStore({
-      clock: { now: () => nowMs },
-      maxClients: 2
+    const replica1 = new StatelessOAuthClientsStore({
+      oauthSecret: OAUTH_SECRET,
+      clock: { now: () => nowMs }
+    });
+    const replica2 = new StatelessOAuthClientsStore({
+      oauthSecret: OAUTH_SECRET,
+      clock: { now: () => nowMs }
     });
 
-    const clientA: OAuthClientInformationFull = {
-      client_id: 'client-a',
+    // Public client
+    const registeredPublic = await replica1.registerClient({
+      client_id: '',
       redirect_uris: ['http://127.0.0.1:4000/cb'],
-      client_secret_expires_at: Math.floor(nowMs / 1000) + 60
-    };
-    const clientB: OAuthClientInformationFull = {
-      client_id: 'client-b',
-      redirect_uris: ['https://claude.ai/cb']
-    };
-    const clientC: OAuthClientInformationFull = {
-      client_id: 'client-c',
-      redirect_uris: ['http://localhost:5000/cb']
-    };
+      token_endpoint_auth_method: 'none'
+    });
+    const lookedUpPublic = await replica2.getClient(registeredPublic.client_id);
+    expect(lookedUpPublic?.redirect_uris).toEqual(['http://127.0.0.1:4000/cb']);
+    expect(lookedUpPublic?.client_secret).toBeUndefined();
 
-    await store.registerClient(clientA);
-    expect(await store.getClient('client-a')).toEqual(clientA);
-    expect(await store.getClient('missing')).toBeUndefined();
+    // Confidential client with deterministic HMAC-derived secret
+    const registeredConf = await replica1.registerClient({
+      client_id: '',
+      redirect_uris: ['https://claude.ai/cb'],
+      token_endpoint_auth_method: 'client_secret_post',
+      client_secret_expires_at: Math.floor(nowMs / 1000) + 120
+    });
+    expect(registeredConf.client_secret).toBeTruthy();
+    const lookedUpConf = await replica2.getClient(registeredConf.client_id);
+    expect(lookedUpConf?.client_secret).toBe(registeredConf.client_secret);
 
-    // Evicts oldest when exceeding maxClients.
-    await store.registerClient(clientB);
-    await store.registerClient(clientC);
-    expect(await store.getClient('client-a')).toBeUndefined();
-    expect(await store.getClient('client-b')).toEqual(clientB);
-    expect(await store.getClient('client-c')).toEqual(clientC);
+    // Tightened allowedRedirectOrigins on replica invalidates previously issued client
+    const restrictedReplica = new StatelessOAuthClientsStore({
+      oauthSecret: OAUTH_SECRET,
+      clock: { now: () => nowMs },
+      allowedRedirectOrigins: ['https://other.example.com']
+    });
+    expect(
+      await restrictedReplica.getClient(registeredConf.client_id)
+    ).toBeUndefined();
 
-    // Expires client after TTL.
-    nowMs += 31 * 24 * 60 * 60 * 1000;
-    expect(await store.getClient('client-b')).toBeUndefined();
+    // Invalid/tampered client_id returns undefined
+    expect(await replica2.getClient('not-a-jwt')).toBeUndefined();
+
+    // Expired client returns undefined
+    nowMs += 300 * 1000;
+    expect(await replica2.getClient(registeredConf.client_id)).toBeUndefined();
   });
 
   it('rejects clients with missing or disallowed redirect_uris', async () => {
-    const store = new InMemoryOAuthClientsStore({
+    const store = new StatelessOAuthClientsStore({
+      oauthSecret: OAUTH_SECRET,
       clock: { now: () => 1_700_000_000_000 }
     });
 
     await expect(
       store.registerClient({
-        client_id: 'no-redirects',
+        client_id: '',
         redirect_uris: []
       })
     ).rejects.toThrow(/redirect_uri/);
 
     await expect(
       store.registerClient({
-        client_id: 'bad-redirect',
+        client_id: '',
         redirect_uris: ['http://evil.example.com/cb']
       })
     ).rejects.toThrow(/Disallowed redirect_uri/);
   });
 });
 
-describe('HostedOAuthProvider', () => {
+describe('HostedOAuthProvider (stateless across replicas)', () => {
   const keys = createEd25519KeyPair();
-  const client: OAuthClientInformationFull = {
-    client_id: 'mcp-client-1',
-    redirect_uris: ['http://127.0.0.1:43210/callback']
-  };
 
-  it('bridges authorize, upstream callback, PKCE challenge, and single-use code exchange', async () => {
-    const nowMs = 1_700_000_000_000;
+  it('completes register -> authorize -> callback -> token -> verify across completely separate replicas', async () => {
+    let nowMs = 1_700_000_000_000;
     const validJwt = await signJwt(keys.privateKeyPem, {
       sub: 'google-user-123',
       nowMs
@@ -205,20 +217,33 @@ describe('HostedOAuthProvider', () => {
       )
     );
 
-    const provider = new HostedOAuthProvider({
-      apiUrl: 'https://api.example.com',
-      publicUrl: 'https://mcp.example.com',
-      jwtPublicKey: keys.publicKeyPem,
-      clock: { now: () => nowMs },
-      fetchFn: fetchMock
+    const makeReplica = () =>
+      new HostedOAuthProvider({
+        apiUrl: 'https://api.example.com',
+        publicUrl: 'https://mcp.example.com',
+        jwtPublicKey: keys.publicKeyPem,
+        oauthSecret: OAUTH_SECRET,
+        clock: { now: () => nowMs },
+        fetchFn: fetchMock
+      });
+
+    const replica1 = makeReplica();
+    const replica2 = makeReplica();
+    const replica3 = makeReplica();
+    const replica4 = makeReplica();
+
+    // 1. Replica 1 registers client and starts /authorize
+    const client = await replica1.clientsStore.registerClient({
+      client_id: '',
+      redirect_uris: ['http://127.0.0.1:43210/callback'],
+      token_endpoint_auth_method: 'none'
     });
 
     const clientVerifier = generateCodeVerifier();
     const clientChallenge = computeCodeChallenge(clientVerifier);
 
-    // 1. authorize redirects to Photos Drive Web API /auth/v1/cli/authorize
     const authRes = createMockResponse();
-    await provider.authorize(
+    await replica1.authorize(
       client,
       {
         redirectUri: 'http://127.0.0.1:43210/callback',
@@ -239,9 +264,9 @@ describe('HostedOAuthProvider', () => {
     const upstreamState = upstreamUrl.searchParams.get('state')!;
     const upstreamChallenge = upstreamUrl.searchParams.get('code_challenge')!;
 
-    // 2. handleUpstreamCallback exchanges upstream code and redirects back to MCP client
+    // 2. Replica 2 (zero shared memory with Replica 1) handles /oauth/callback
     const cbRes = createMockResponse();
-    await provider.handleUpstreamCallback(
+    await replica2.handleUpstreamCallback(
       {
         query: { state: upstreamState, code: 'web-api-exchange-code' }
       } as unknown as Request,
@@ -268,23 +293,12 @@ describe('HostedOAuthProvider', () => {
       upstreamChallenge
     );
 
-    // Replaying the same upstream state is rejected with 400
-    const replayCb = createMockResponse();
-    await provider.handleUpstreamCallback(
-      {
-        query: { state: upstreamState, code: 'web-api-exchange-code' }
-      } as unknown as Request,
-      replayCb.res
-    );
-    expect(replayCb.getStatus()).toBe(400);
-
-    // 3. challengeForAuthorizationCode returns the client's PKCE challenge
+    // 3. Replica 3 verifies PKCE challenge and exchanges encrypted code for JWT
     expect(
-      await provider.challengeForAuthorizationCode(client, mcpAuthCode)
+      await replica3.challengeForAuthorizationCode(client, mcpAuthCode)
     ).toBe(clientChallenge);
 
-    // 4. exchangeAuthorizationCode returns the short-lived Bearer JWT once
-    const tokens = await provider.exchangeAuthorizationCode(
+    const tokens = await replica3.exchangeAuthorizationCode(
       client,
       mcpAuthCode,
       undefined,
@@ -296,13 +310,13 @@ describe('HostedOAuthProvider', () => {
       expires_in: 3600
     });
 
-    // Replaying the auth code fails
+    // Replaying the same auth code on the same replica is rejected
     await expect(
-      provider.exchangeAuthorizationCode(client, mcpAuthCode)
+      replica3.exchangeAuthorizationCode(client, mcpAuthCode)
     ).rejects.toThrow(/Invalid or expired/);
 
-    // 5. verifyAccessToken succeeds and returns subject & expiry
-    const authInfo = await provider.verifyAccessToken(validJwt);
+    // 4. Replica 4 verifies the resulting EdDSA JWT
+    const authInfo = await replica4.verifyAccessToken(validJwt);
     expect(authInfo).toEqual({
       token: validJwt,
       clientId: 'photos-drive-mcp',
@@ -310,9 +324,15 @@ describe('HostedOAuthProvider', () => {
       expiresAt: Math.floor(nowMs / 1000) + 3600,
       extra: { subject: 'google-user-123' }
     });
+
+    // Advance clock past 60s code TTL so consumed JTI pruning runs cleanly
+    nowMs += 120 * 1000;
+    await expect(
+      replica3.challengeForAuthorizationCode(client, mcpAuthCode)
+    ).rejects.toThrow(/Invalid or expired/);
   });
 
-  it('handles upstream errors, bad queries, redirect mismatch, and rejects refresh tokens', async () => {
+  it('handles upstream errors, bad/expired state, client mismatch, and rejects refresh tokens', async () => {
     const nowMs = 1_700_000_000_000;
     const fetchMock = vi
       .fn<typeof fetch>()
@@ -322,9 +342,15 @@ describe('HostedOAuthProvider', () => {
       apiUrl: 'https://api.example.com',
       publicUrl: 'https://mcp.example.com',
       jwtPublicKey: keys.publicKeyPem,
+      oauthSecret: OAUTH_SECRET,
       clock: { now: () => nowMs },
       fetchFn: fetchMock
     });
+
+    const client: OAuthClientInformationFull = {
+      client_id: 'mcp-client-1',
+      redirect_uris: ['http://127.0.0.1:43210/callback']
+    };
 
     // Missing query state -> 400
     const badQuery = createMockResponse();
@@ -333,6 +359,14 @@ describe('HostedOAuthProvider', () => {
       badQuery.res
     );
     expect(badQuery.getStatus()).toBe(400);
+
+    // Invalid/tampered state -> 400
+    const tamperedState = createMockResponse();
+    await provider.handleUpstreamCallback(
+      { query: { state: 'not-a-jwe', code: 'x' } } as unknown as Request,
+      tamperedState.res
+    );
+    expect(tamperedState.getStatus()).toBe(400);
 
     // Upstream access_denied redirects error back to client
     const authRes1 = createMockResponse();
@@ -395,6 +429,7 @@ describe('HostedOAuthProvider', () => {
       apiUrl: 'https://api.example.com',
       publicUrl: 'https://mcp.example.com',
       jwtPublicKey: keys.publicKeyPem,
+      oauthSecret: OAUTH_SECRET,
       clock: { now: () => nowMs }
     });
 
@@ -426,7 +461,7 @@ describe('HostedOAuthProvider', () => {
     );
   });
 
-  it('rejects redirect_uri mismatch on exchangeAuthorizationCode', async () => {
+  it('rejects redirect_uri mismatch and wrong client_id on exchangeAuthorizationCode', async () => {
     const nowMs = 1_700_000_000_000;
     const validJwt = await signJwt(keys.privateKeyPem, {
       sub: 'user1',
@@ -447,9 +482,19 @@ describe('HostedOAuthProvider', () => {
       apiUrl: 'https://api.example.com',
       publicUrl: 'https://mcp.example.com',
       jwtPublicKey: keys.publicKeyPem,
+      oauthSecret: OAUTH_SECRET,
       clock: { now: () => nowMs },
       fetchFn: fetchMock
     });
+
+    const client: OAuthClientInformationFull = {
+      client_id: 'mcp-client-1',
+      redirect_uris: ['http://127.0.0.1:43210/callback']
+    };
+    const otherClient: OAuthClientInformationFull = {
+      client_id: 'other-client',
+      redirect_uris: ['http://127.0.0.1:43210/callback']
+    };
 
     const authRes = createMockResponse();
     await provider.authorize(
@@ -467,6 +512,10 @@ describe('HostedOAuthProvider', () => {
       cbRes.res
     );
     const code = new URL(cbRes.getRedirect()!).searchParams.get('code')!;
+
+    await expect(
+      provider.challengeForAuthorizationCode(otherClient, code)
+    ).rejects.toThrow(/Invalid or expired/);
 
     await expect(
       provider.exchangeAuthorizationCode(
