@@ -34,20 +34,38 @@ There is only one database in the Config store, and it has the following tables:
   }
   ```
 
-- **Google Photos Config table**
-  Stores credentials for Google Photos accounts:
+- **Google Photos Config table (`gphotos_configs`)**
+  Stores OAuth2 credentials and concurrency metadata for Google Photos accounts (see [token_refresh_concurrency.md](./token_refresh_concurrency.md) for the versioned-pull & fenced refresh protocol):
 
   ```json
   {
-    "_id": "ObjectId",          // Unique ID for this config object
-    "name": "string",           // Human-readable name for this Google Photos account config
+    "_id": "ObjectId",              // Unique ID for this config object
+    "name": "string",               // Human-readable name for this Google Photos account config
     "read_write_credentials": {
-      "token": "string",        // OAuth2 access token for Google Photos API
-      "tokenUri": "string",     // URI to request a new access token
-      "refreshToken": "string", // OAuth2 refresh token to renew the access token
-      "clientId": "string",     // OAuth2 client ID for this application
-      "clientSecret": "string"  // OAuth2 client secret for this application
-    }
+      "token": "string",            // OAuth2 access token for Google Photos API
+      "token_uri": "string",        // URI to request a new access token
+      "refresh_token": "string",    // OAuth2 refresh token to renew the access token
+      "client_id": "string",        // OAuth2 client ID for this application
+      "client_secret": "string",    // OAuth2 client secret for this application
+      "expires_at": "Date"          // Optional UTC expiration timestamp of the access token
+    },
+    "token_version": "int",         // Optional monotonic version incremented on each refresh/reauth (default 0)
+    "last_fencing_token": "int",    // Optional highest distributed lock fencing token committed (default 0)
+    "auth_status": "string"         // Optional status: "ACTIVE" (default) or "REAUTH_REQUIRED"
+  }
+  ```
+
+- **Distributed Locks table (`distributed_locks`)**
+  Stores lease-based distributed locks with monotonic fencing tokens shared across CLI processes and Web API workers/replicas (used for `token_refresh:<gphotos_config_id>` and `cli_write`). Lock documents are never deleted on release (`expires_at` is set to Unix epoch `0`) so `fencing_token` increases monotonically forever:
+
+  ```json
+  {
+    "_id": "string",                // Lock key (e.g. "token_refresh:<ObjectId>" or "cli_write")
+    "owner": "string | null",       // Unique holder identifier, or null when released
+    "fencing_token": "int",         // Strictly monotonically increasing integer per acquisition
+    "acquired_at": "Date",          // MongoDB server UTC timestamp when acquired
+    "expires_at": "Date",           // MongoDB server UTC lease expiration (epoch 0 when released)
+    "metadata": "object | null"     // Optional diagnostic context (e.g. CLI command, host, pid)
   }
   ```
 
