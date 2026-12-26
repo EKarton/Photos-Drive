@@ -5,16 +5,7 @@ import { z } from 'zod';
 /** Must match the model used to embed photos in Photos Drive (768-dim CLIP). */
 export const DEFAULT_CLIP_MODEL = 'Xenova/clip-vit-large-patch14';
 
-export const CLIP_DTYPES = [
-  'fp32',
-  'fp16',
-  'q8',
-  'int8',
-  'uint8',
-  'q4'
-] as const;
-
-export type ClipDtype = (typeof CLIP_DTYPES)[number];
+export type ClipDType = 'fp32' | 'fp16' | 'q8' | 'int8' | 'uint8' | 'q4';
 
 /** Runtime configuration for the MCP server, read from environment variables. */
 export interface Config {
@@ -28,7 +19,7 @@ export interface Config {
   readonly clipModel: string;
 
   /** The ONNX data type of the CLIP model. */
-  readonly clipDtype: ClipDtype;
+  readonly clipDtype: ClipDType;
 
   /** Whether to automatically open the browser when sign-in is required. */
   readonly openBrowser: boolean;
@@ -44,40 +35,27 @@ export class ConfigError extends Error {
 
 const LOCALHOST_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
 
-const apiUrlSchema = z.string().transform((rawUrl, ctx) => {
-  let url: URL;
-  try {
-    url = new URL(rawUrl);
-  } catch {
-    ctx.addIssue({
-      code: 'custom',
-      message:
-        'PHOTOS_DRIVE_API_URL must be a valid URL (e.g. https://photos-drive-api.example.com).'
-    });
-    return z.NEVER;
-  }
-
-  if (
-    url.protocol !== 'https:' &&
-    !(url.protocol === 'http:' && LOCALHOST_HOSTNAMES.has(url.hostname))
-  ) {
-    ctx.addIssue({
-      code: 'custom',
-      message:
-        'PHOTOS_DRIVE_API_URL must use https:// (http:// is only allowed for localhost).'
-    });
-    return z.NEVER;
-  }
-
-  return `${url.origin}${url.pathname}`.replace(/\/+$/, '');
-});
+const apiUrlSchema = z
+  .url(
+    'PHOTOS_DRIVE_API_URL must be a valid URL (e.g. https://photos-drive-api.example.com).'
+  )
+  .transform((rawUrl) => new URL(rawUrl))
+  .refine(
+    (url) =>
+      url.protocol === 'https:' ||
+      (url.protocol === 'http:' && LOCALHOST_HOSTNAMES.has(url.hostname)),
+    'PHOTOS_DRIVE_API_URL must use https:// (http:// is only allowed for localhost).'
+  )
+  .transform((url) => `${url.origin}${url.pathname}`.replace(/\/+$/, ''));
 
 const envSchema = z.object({
   PHOTOS_DRIVE_API_URL: apiUrlSchema,
   XDG_CACHE_HOME: z.string().optional(),
   PHOTOS_DRIVE_MODEL_CACHE_DIR: z.string().optional(),
   PHOTOS_DRIVE_CLIP_MODEL: z.string().default(DEFAULT_CLIP_MODEL),
-  PHOTOS_DRIVE_CLIP_DTYPE: z.enum(CLIP_DTYPES).default('fp32'),
+  PHOTOS_DRIVE_CLIP_DTYPE: z
+    .enum(['fp32', 'fp16', 'q8', 'int8', 'uint8', 'q4'])
+    .default('fp32'),
   PHOTOS_DRIVE_OPEN_BROWSER: z
     .string()
     .default('true')
