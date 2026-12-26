@@ -36,7 +36,7 @@ describe('DistributedMediaItemsStore', () => {
       new MongoDbMediaItemsStore('client1', mongoClient1),
       new MongoDbMediaItemsStore('client2', mongoClient2)
     ]);
-  });
+  }, 20000);
 
   afterEach(async () => {
     if (mongoClient1) {
