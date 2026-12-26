@@ -1,7 +1,7 @@
 import { wrap } from 'async-middleware';
 import cors from 'cors';
 import { json, Request, Response, Router, urlencoded } from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { getAppConfig } from '../../app_config';
 import { rateLimitKey } from '../../utils/rateLimitKey';

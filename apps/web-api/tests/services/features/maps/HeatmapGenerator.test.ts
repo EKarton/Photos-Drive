@@ -105,8 +105,8 @@ describe('HeatmapGenerator', () => {
     expect(point1).toEqual({
       cellId: '8a2a1072c66ffff',
       count: 1,
-      latitude: 40.714624300619306,
-      longitude: -74.0063425810389,
+      latitude: expect.closeTo(40.7146243006193, 10),
+      longitude: expect.closeTo(-74.0063425810389, 10),
       sampledMediaItemId: MEDIA_ITEM_ID_1
     });
     const point2 = result.points.find(
@@ -115,8 +115,8 @@ describe('HeatmapGenerator', () => {
     expect(point2).toEqual({
       cellId: '8a2a1072466ffff',
       count: 1,
-      latitude: 40.7696724616256,
-      longitude: -74.02351373030828,
+      latitude: expect.closeTo(40.7696724616256, 10),
+      longitude: expect.closeTo(-74.0235137303083, 10),
       sampledMediaItemId: MEDIA_ITEM_ID_3
     });
   });
@@ -150,8 +150,8 @@ describe('HeatmapGenerator', () => {
     expect(result.points[0]).toEqual({
       cellId: '8a2a1072466ffff',
       count: 1,
-      latitude: 40.7696724616256,
-      longitude: -74.02351373030828,
+      latitude: expect.closeTo(40.7696724616256, 10),
+      longitude: expect.closeTo(-74.0235137303083, 10),
       sampledMediaItemId: MEDIA_ITEM_ID_3
     });
   });

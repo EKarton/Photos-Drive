@@ -46,6 +46,11 @@ describe('GPhotosClient', () => {
     nock.cleanAll();
   });
 
+  afterAll(() => {
+    nock.cleanAll();
+    nock.restore();
+  });
+
   describe('getName', () => {
     it('should return the name of the Google Photos client', () => {
       const gphotosClient = new GPhotosClient('Test Account', credentials);

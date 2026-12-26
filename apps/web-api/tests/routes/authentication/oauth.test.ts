@@ -73,6 +73,11 @@ describe('Unified OAuth 2.1 Authorization Server routes', () => {
     cleanupTestEnvFn();
   });
 
+  afterAll(() => {
+    nock.cleanAll();
+    nock.restore();
+  });
+
   describe('token & redirect URI helpers', () => {
     it('validates loopback redirect URIs strictly', () => {
       expect(isValidLoopbackRedirectUri(LOOPBACK_REDIRECT_URI)).toBe(true);
