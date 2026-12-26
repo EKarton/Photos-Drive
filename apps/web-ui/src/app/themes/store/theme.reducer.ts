@@ -6,13 +6,10 @@ import { FEATURE_KEY, initialState, ThemeState } from './theme.state';
 /** The theme reducer */
 export const themeReducer = createReducer(
   initialState,
-  on(
-    themeActions.toggleTheme,
-    (state): ThemeState => ({
-      ...state,
-      isDarkMode: !state.isDarkMode,
-    }),
-  ),
+  on(themeActions.toggleTheme, (state): ThemeState => ({
+    ...state,
+    isDarkMode: !state.isDarkMode,
+  })),
 
   on(
     themeActions.initializeTheme,
