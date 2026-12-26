@@ -99,7 +99,6 @@ describe('Photos Drive MCP Server', () => {
       'auth_status',
       'get_album_details',
       'get_photo_details',
-      'get_photo_image',
       'list_albums',
       'search_photos',
       'search_photos_by_text',
@@ -206,17 +205,20 @@ describe('Photos Drive MCP Server', () => {
       mimeType: 'image/jpeg'
     });
 
-    // includeImages: false skips thumbnail fetching.
+    // Empty search returns no image blocks without calling getMediaItemImage.
+    vi.mocked(apiClient.vectorSearchMediaItems).mockResolvedValueOnce({
+      mediaItems: []
+    });
     vi.mocked(apiClient.getMediaItemImage).mockClear();
-    const noImgRes = await client.callTool({
+    const emptyRes = await client.callTool({
       name: 'search_photos_by_text',
-      arguments: { query: 'ramen in Tokyo', topK: 5, includeImages: false }
+      arguments: { query: 'nothing matches', topK: 5 }
     });
     expect(apiClient.getMediaItemImage).not.toHaveBeenCalled();
-    expect(noImgRes.content).toHaveLength(1);
+    expect(emptyRes.content).toHaveLength(1);
   });
 
-  it('supports sign_in, sign_out, albums, metadata search, details, and image fetching', async () => {
+  it('supports sign_in, sign_out, albums, metadata search, and photo details with inline images', async () => {
     const { client, apiClient } = await setup({ signedIn: true });
 
     const signInAgain = await client.callTool({
@@ -313,22 +315,29 @@ describe('Photos Drive MCP Server', () => {
       dateTaken: '2025-05-10T00:00:00.000Z',
       mimeType: 'image/jpeg'
     });
-    await client.callTool({
-      name: 'get_photo_details',
-      arguments: { mediaItemId: 'c1:m1' }
-    });
-
-    vi.mocked(apiClient.getMediaItemImage).mockResolvedValue({
+    vi.mocked(apiClient.getMediaItemImage).mockResolvedValueOnce({
       base64Data: 'AQID',
       mimeType: 'image/jpeg'
     });
-    const imgRes = await client.callTool({
-      name: 'get_photo_image',
-      arguments: { mediaItemId: 'c1:m1', width: 400, height: 400 }
+    const detailsRes = await client.callTool({
+      name: 'get_photo_details',
+      arguments: { mediaItemId: 'c1:m1' }
     });
-    expect(imgRes.content).toEqual([
-      { type: 'image', data: 'AQID', mimeType: 'image/jpeg' }
-    ]);
+    expect(apiClient.getMediaItemImage).toHaveBeenCalledWith(
+      'valid-jwt',
+      'c1:m1',
+      { width: 800, height: 800 }
+    );
+    const detailsContent = detailsRes.content as Array<
+      | { type: 'text'; text: string }
+      | { type: 'image'; data: string; mimeType: string }
+    >;
+    expect(detailsContent).toHaveLength(2);
+    expect(detailsContent[1]).toEqual({
+      type: 'image',
+      data: 'AQID',
+      mimeType: 'image/jpeg'
+    });
 
     const signOutRes = await client.callTool({
       name: 'sign_out',
