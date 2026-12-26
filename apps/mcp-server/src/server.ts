@@ -14,8 +14,10 @@ import type { TextEmbedder } from './embeddings/textEmbedder.js';
 export const SERVER_NAME = 'photos-drive-mcp';
 export const SERVER_VERSION = '0.1.0';
 
-const DEFAULT_THUMBNAIL_SIZE = 384;
-const DEFAULT_MAX_INLINE_IMAGES = 5;
+const THUMBNAIL_SIZE = 384;
+const DETAIL_IMAGE_SIZE = 800;
+const DEFAULT_SEARCH_LIMIT = 10;
+const MAX_SEARCH_LIMIT = 20;
 
 const SERVER_INSTRUCTIONS = [
   'Photos Drive MCP server lets you browse and search a user’s Photos Drive library.',
@@ -23,8 +25,8 @@ const SERVER_INSTRUCTIONS = [
   'If any tool reports that sign-in is required, show the user the sign-in URL and ask them to finish signing in in their browser, then retry the original request once they confirm.',
   'Use `search_photos_by_text` for semantic visual queries (e.g. "sunset at the beach", "ramen in Tokyo", "dog playing in snow").',
   'Use `search_photos` for structured filtering by album, date range, or GPS coordinates/radius, and `list_albums` to discover album IDs first.',
-  'Both search tools automatically return resized thumbnail images for top matches directly in the tool result — display these thumbnails to the user when presenting photo search results.',
-  'Use `get_photo_image` when the user wants to view additional photos or a higher-resolution copy.'
+  'All photo tools (`search_photos_by_text`, `search_photos`, and `get_photo_details`) automatically include resized photo images directly in their results — display these images inline to the user.',
+  'Use `get_photo_details` when the user wants full metadata and a larger (800x800) preview of a specific photo.'
 ].join(' ');
 
 export interface PhotosDriveMcpDependencies {
@@ -86,11 +88,10 @@ export function createPhotosDriveMcpServer(
     }
   };
 
-  const fetchThumbnails = async (
+  const fetchImages = async (
     token: string,
     mediaItems: readonly MediaItem[],
-    includeImages: boolean,
-    maxImages: number
+    size: number
   ): Promise<{
     imageBlocks: Array<{ type: 'image'; data: string; mimeType: string }>;
     inlinedImages: Array<{
@@ -100,16 +101,15 @@ export function createPhotosDriveMcpServer(
       dateTaken?: string;
     }>;
   }> => {
-    if (!includeImages || maxImages <= 0 || mediaItems.length === 0) {
+    if (mediaItems.length === 0) {
       return { imageBlocks: [], inlinedImages: [] };
     }
 
-    const targets = mediaItems.slice(0, maxImages);
     const settled = await Promise.allSettled(
-      targets.map(async (item) => {
+      mediaItems.map(async (item) => {
         const image = await apiClient.getMediaItemImage(token, item.id, {
-          width: DEFAULT_THUMBNAIL_SIZE,
-          height: DEFAULT_THUMBNAIL_SIZE
+          width: size,
+          height: size
         });
         return { item, image };
       })
@@ -217,7 +217,7 @@ export function createPhotosDriveMcpServer(
     {
       title: 'Search photos by metadata',
       description:
-        'Searches Photos Drive by album (optionally recursive), date range, and/or GPS location radius. Returns matching metadata plus resized thumbnail images for top matches.',
+        'Searches Photos Drive by album (optionally recursive), date range, and/or GPS location radius. Always returns matching metadata along with resized thumbnail images.',
       inputSchema: {
         albumId: albumIdSchema
           .optional()
@@ -273,26 +273,15 @@ export function createPhotosDriveMcpServer(
           .number()
           .int()
           .min(1)
-          .max(50)
-          .default(25)
-          .describe('Number of photos to return (1-50).'),
+          .max(MAX_SEARCH_LIMIT)
+          .default(DEFAULT_SEARCH_LIMIT)
+          .describe(
+            `Number of photos to return (1-${MAX_SEARCH_LIMIT}). Each returned photo includes a thumbnail image.`
+          ),
         pageToken: z
           .string()
           .optional()
-          .describe('Pagination token from a previous search_photos call.'),
-        includeImages: z
-          .boolean()
-          .default(true)
-          .describe(
-            'Include resized thumbnail images for top results directly in the tool response.'
-          ),
-        maxImages: z
-          .number()
-          .int()
-          .min(0)
-          .max(12)
-          .default(DEFAULT_MAX_INLINE_IMAGES)
-          .describe('Maximum number of thumbnail images to include (0-12).')
+          .describe('Pagination token from a previous search_photos call.')
       },
       annotations: {
         readOnlyHint: true,
@@ -310,15 +299,12 @@ export function createPhotosDriveMcpServer(
         );
       }
 
-      const { includeImages, maxImages, ...searchParams } = args;
-
       return withAuth(extra, async (token) => {
-        const res = await apiClient.searchMediaItems(token, searchParams);
-        const { imageBlocks, inlinedImages } = await fetchThumbnails(
+        const res = await apiClient.searchMediaItems(token, args);
+        const { imageBlocks, inlinedImages } = await fetchImages(
           token,
           res.mediaItems,
-          includeImages,
-          maxImages
+          THUMBNAIL_SIZE
         );
 
         return {
@@ -347,7 +333,7 @@ export function createPhotosDriveMcpServer(
     {
       title: 'Search photos by natural-language description',
       description:
-        'Semantically searches Photos Drive using a local CLIP text encoder and vector search. Returns matching metadata plus resized thumbnail images for top matches.',
+        'Semantically searches Photos Drive using a local CLIP text encoder and vector search. Always returns matching metadata along with resized thumbnail images.',
       inputSchema: {
         query: z
           .string()
@@ -377,22 +363,11 @@ export function createPhotosDriveMcpServer(
           .number()
           .int()
           .min(1)
-          .max(50)
-          .default(15)
-          .describe('Maximum number of matching photos to return (1-50).'),
-        includeImages: z
-          .boolean()
-          .default(true)
+          .max(MAX_SEARCH_LIMIT)
+          .default(DEFAULT_SEARCH_LIMIT)
           .describe(
-            'Include resized thumbnail images for top results directly in the tool response.'
-          ),
-        maxImages: z
-          .number()
-          .int()
-          .min(0)
-          .max(12)
-          .default(DEFAULT_MAX_INLINE_IMAGES)
-          .describe('Maximum number of thumbnail images to include (0-12).')
+            `Maximum number of matching photos to return (1-${MAX_SEARCH_LIMIT}). Each returned photo includes a thumbnail image.`
+          )
       },
       annotations: {
         readOnlyHint: true,
@@ -401,15 +376,7 @@ export function createPhotosDriveMcpServer(
       }
     },
     async (
-      {
-        query,
-        earliestDateTaken,
-        latestDateTaken,
-        withinMediaItemIds,
-        topK,
-        includeImages,
-        maxImages
-      },
+      { query, earliestDateTaken, latestDateTaken, withinMediaItemIds, topK },
       extra
     ) =>
       withAuth(extra, async (token) => {
@@ -421,11 +388,10 @@ export function createPhotosDriveMcpServer(
           withinMediaItemIds,
           topK
         });
-        const { imageBlocks, inlinedImages } = await fetchThumbnails(
+        const { imageBlocks, inlinedImages } = await fetchImages(
           token,
           res.mediaItems,
-          includeImages,
-          maxImages
+          THUMBNAIL_SIZE
         );
 
         return {
@@ -454,7 +420,7 @@ export function createPhotosDriveMcpServer(
     {
       title: 'Get photo details',
       description:
-        'Fetches metadata for a single photo or video (fileName, dateTaken, dimensions, albumId, GPS location, mimeType).',
+        'Fetches metadata for a single photo or video (fileName, dateTaken, dimensions, albumId, GPS location, mimeType) along with a resized (800x800) preview image.',
       inputSchema: {
         mediaItemId: mediaItemIdSchema.describe(
           'Media item ID ("<clientId>:<objectId>").'
@@ -469,54 +435,19 @@ export function createPhotosDriveMcpServer(
     async ({ mediaItemId }, extra) =>
       withAuth(extra, async (token) => {
         const res = await apiClient.getMediaItemDetails(token, mediaItemId);
-        return jsonResult(res);
-      })
-  );
+        const { imageBlocks } = await fetchImages(
+          token,
+          [res],
+          DETAIL_IMAGE_SIZE
+        );
 
-  server.registerTool(
-    'get_photo_image',
-    {
-      title: 'Fetch photo image',
-      description:
-        'Downloads a resized copy of a photo so you can inspect it visually and display it to the user. Keep width/height modest (default 800x800) to avoid oversized payloads.',
-      inputSchema: {
-        mediaItemId: mediaItemIdSchema.describe(
-          'Media item ID ("<clientId>:<objectId>").'
-        ),
-        width: z
-          .number()
-          .int()
-          .min(64)
-          .max(2048)
-          .default(800)
-          .describe('Requested max width in pixels (64-2048).'),
-        height: z
-          .number()
-          .int()
-          .min(64)
-          .max(2048)
-          .default(800)
-          .describe('Requested max height in pixels (64-2048).')
-      },
-      annotations: {
-        readOnlyHint: true,
-        idempotentHint: true,
-        openWorldHint: true
-      }
-    },
-    async ({ mediaItemId, width, height }, extra) =>
-      withAuth(extra, async (token) => {
-        const image = await apiClient.getMediaItemImage(token, mediaItemId, {
-          width,
-          height
-        });
         return {
           content: [
             {
-              type: 'image',
-              data: image.base64Data,
-              mimeType: image.mimeType
-            }
+              type: 'text',
+              text: JSON.stringify(res, null, 2)
+            },
+            ...imageBlocks
           ]
         };
       })
