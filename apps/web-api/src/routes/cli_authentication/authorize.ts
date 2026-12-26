@@ -4,23 +4,22 @@ import { z } from 'zod';
 import { getAppConfig } from '../../app_config';
 import { rateLimitKey } from '../../utils/rateLimitKey';
 import { GOOGLE_LOGIN_PAGE_URL } from '../authentication/goto_google_login';
-import { createCliRedirectUriSchema, signCliLoginState } from './tokens';
+import { loopbackRedirectUriSchema, signCliLoginState } from './tokens';
+
+const authorizeQuerySchema = z.object({
+  redirect_uri: loopbackRedirectUriSchema,
+  state: z.string().regex(/^[\w.~-]{16,256}$/),
+  code_challenge: z.string().regex(/^[\w-]{43,128}$/),
+  code_challenge_method: z.literal('S256')
+});
 
 /**
- * Starts a CLI / MCP login: validates the callback redirect + PKCE challenge,
- * signs them into `state`, and redirects the browser to Google Sign-In.
+ * Starts a local CLI / stdio MCP login: validates the loopback redirect + PKCE
+ * challenge, signs them into `state`, and redirects the browser to Google Sign-In.
  */
 export default async function () {
   const config = getAppConfig();
   const router: Router = Router();
-  const authorizeQuerySchema = z.object({
-    redirect_uri: createCliRedirectUriSchema(
-      config.cliLoginAllowedRedirectUris
-    ),
-    state: z.string().regex(/^[\w.~-]{16,2048}$/),
-    code_challenge: z.string().regex(/^[\w-]{43,128}$/),
-    code_challenge_method: z.literal('S256')
-  });
 
   router.get(
     '/auth/v1/cli/authorize',

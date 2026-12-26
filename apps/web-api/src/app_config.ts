@@ -57,17 +57,15 @@ export type AppConfig = {
   cliAccessTokenTtlSeconds: number;
 
   /**
-   * Optional exact-match allowlist of additional OAuth redirect URIs (e.g. a
-   * hosted MCP server's https://<host>/oauth/callback) permitted by
-   * /auth/v1/cli/authorize and /auth/v1/cli/token in addition to RFC 8252
-   * IPv4 loopback callbacks.
+   * Optional comma-separated allowlist of https:// origins permitted for
+   * non-loopback OAuth client redirect URIs during MCP Dynamic Client
+   * Registration (POST /auth/v1/mcp/register). When empty, any https:// or
+   * loopback http:// redirect URI is allowed.
    */
-  cliLoginAllowedRedirectUris: readonly string[];
+  cliOAuthAllowedRedirectOrigins: readonly string[];
 };
 
-const LOCALHOST_HOSTNAMES = new Set(['localhost', '127.0.0.1']);
-
-const cliLoginAllowedRedirectUrisSchema = z
+const cliOAuthAllowedRedirectOriginsSchema = z
   .string()
   .default('')
   .transform((raw) =>
@@ -77,20 +75,21 @@ const cliLoginAllowedRedirectUrisSchema = z
       .filter((entry) => entry.length > 0)
   )
   .refine(
-    (uris) =>
-      uris.every((rawUri) => {
+    (origins) =>
+      origins.every((origin) => {
         try {
-          const parsed = new URL(rawUri);
-          const isAllowedScheme =
-            parsed.protocol === 'https:' ||
-            (parsed.protocol === 'http:' &&
-              LOCALHOST_HOSTNAMES.has(parsed.hostname));
-          return isAllowedScheme && !parsed.search && !parsed.hash;
+          const parsed = new URL(origin);
+          return (
+            parsed.protocol === 'https:' &&
+            parsed.origin === origin &&
+            !parsed.search &&
+            !parsed.hash
+          );
         } catch {
           return false;
         }
       }),
-    'CLI_LOGIN_ALLOWED_REDIRECT_URIS entries must be valid https:// (or localhost http://) URLs without query or hash'
+    'CLI_OAUTH_ALLOWED_REDIRECT_ORIGINS entries must be valid https:// origins (e.g. https://claude.ai)'
   );
 
 const appConfigSchema = z
@@ -115,7 +114,7 @@ const appConfigSchema = z
       .int()
       .positive()
       .default(3600),
-    CLI_LOGIN_ALLOWED_REDIRECT_URIS: cliLoginAllowedRedirectUrisSchema
+    CLI_OAUTH_ALLOWED_REDIRECT_ORIGINS: cliOAuthAllowedRedirectOriginsSchema
   })
   .refine((data) => data.VAULT_FILE_PATH || data.VAULT_MONGODB, {
     message: 'Either VAULT_FILE_PATH or VAULT_MONGODB must be set',
@@ -146,6 +145,6 @@ export function getAppConfig(): AppConfig {
     otelExporterEndpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT,
     cliLoginGoogleCallbackUri: env.CLI_LOGIN_GOOGLE_CALLBACK_URI,
     cliAccessTokenTtlSeconds: env.CLI_ACCESS_TOKEN_TTL_SECONDS,
-    cliLoginAllowedRedirectUris: env.CLI_LOGIN_ALLOWED_REDIRECT_URIS
+    cliOAuthAllowedRedirectOrigins: env.CLI_OAUTH_ALLOWED_REDIRECT_ORIGINS
   };
 }

@@ -1,4 +1,10 @@
-import { createHash, randomUUID, timingSafeEqual } from 'crypto';
+import {
+  createHash,
+  randomBytes,
+  randomUUID,
+  scryptSync,
+  timingSafeEqual
+} from 'crypto';
 import { importPKCS8, importSPKI, jwtVerify, SignJWT } from 'jose';
 import { z } from 'zod';
 import {
@@ -9,8 +15,11 @@ import {
 /** Audience for the signed login-state JWT round-tripped through Google. */
 export const CLI_LOGIN_STATE_AUDIENCE = 'Photos-Drive-CliLoginState';
 
-/** Audience for the short-lived signed exchange code returned to loopback. */
+/** Audience for the short-lived signed exchange code returned to the client. */
 export const CLI_EXCHANGE_CODE_AUDIENCE = 'Photos-Drive-CliExchangeCode';
+
+/** Audience for stateless EdDSA-signed MCP OAuth client_id tokens. */
+export const MCP_CLIENT_TOKEN_AUDIENCE = 'Photos-Drive-McpClient';
 
 /** How long a user has to complete Google Sign-In before the state expires. */
 export const CLI_LOGIN_STATE_TTL_SECONDS = 10 * 60;
@@ -18,14 +27,19 @@ export const CLI_LOGIN_STATE_TTL_SECONDS = 10 * 60;
 /** How long the signed exchange code can be redeemed for an access token. */
 export const CLI_EXCHANGE_CODE_TTL_SECONDS = 60;
 
+/** How long dynamically registered stateless MCP OAuth clients stay valid. */
+export const MCP_CLIENT_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
+
+const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost']);
+
 /**
  * Only IPv4 loopback callbacks on non-privileged ports (1024-65535) are
- * allowed (RFC 8252), preventing open redirects and IPv6/hostname ambiguity.
+ * allowed for the local CLI flow (RFC 8252), preventing open redirects.
  */
 const LOOPBACK_REDIRECT_URI_REGEX =
   /^http:\/\/127\.0\.0\.1:(\d{4,5})\/callback$/;
 
-/** Validates that a URI is an allowed loopback callback URI. */
+/** Validates that a URI is an allowed local CLI loopback callback URI. */
 export function isValidLoopbackRedirectUri(uri: string): boolean {
   const match = LOOPBACK_REDIRECT_URI_REGEX.exec(uri);
   if (!match) {
@@ -36,31 +50,77 @@ export function isValidLoopbackRedirectUri(uri: string): boolean {
   return port >= 1024 && port <= 65535;
 }
 
-/**
- * Validates that a URI is either an RFC 8252 IPv4 loopback callback or an exact
- * match in the configured hosted MCP callback allowlist.
- */
-export function isValidCliRedirectUri(
-  uri: string,
-  allowedRedirectUris: readonly string[] = []
+/** Zod schema for a valid local CLI loopback redirect URI. */
+export const loopbackRedirectUriSchema = z
+  .string()
+  .refine(isValidLoopbackRedirectUri, {
+    message: 'Must be http://127.0.0.1:<1024-65535>/callback'
+  });
+
+/** Validates a redirect_uri registered by an MCP OAuth 2.1 client. */
+export function isAllowedOAuthRedirectUri(
+  rawUri: string,
+  allowedOrigins: readonly string[] = []
 ): boolean {
-  return isValidLoopbackRedirectUri(uri) || allowedRedirectUris.includes(uri);
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUri);
+  } catch {
+    return false;
+  }
+
+  if (parsed.hash) {
+    return false;
+  }
+
+  if (parsed.protocol === 'http:') {
+    return LOOPBACK_HOSTNAMES.has(parsed.hostname);
+  }
+
+  if (parsed.protocol === 'https:') {
+    return (
+      allowedOrigins.length === 0 || allowedOrigins.includes(parsed.origin)
+    );
+  }
+
+  return false;
 }
 
-/** Zod schema for a valid CLI / hosted MCP redirect URI. */
-export function createCliRedirectUriSchema(
-  allowedRedirectUris: readonly string[] = []
-) {
-  return z
-    .string()
-    .refine((uri) => isValidCliRedirectUri(uri, allowedRedirectUris), {
-      message:
-        'Must be http://127.0.0.1:<1024-65535>/callback or an allowed hosted callback URI'
-    });
-}
+/**
+ * Matches a requested redirect_uri against a registered URI, allowing RFC 8252
+ * §7.3 ephemeral port relaxation for loopback hosts (127.0.0.1 / localhost).
+ */
+export function redirectUriMatches(
+  requested: string,
+  registered: string
+): boolean {
+  if (requested === registered) {
+    return true;
+  }
 
-/** Zod schema for a valid loopback redirect URI. */
-export const loopbackRedirectUriSchema = createCliRedirectUriSchema();
+  let reqUrl: URL;
+  let regUrl: URL;
+  try {
+    reqUrl = new URL(requested);
+    regUrl = new URL(registered);
+  } catch {
+    return false;
+  }
+
+  if (
+    !LOOPBACK_HOSTNAMES.has(reqUrl.hostname) ||
+    !LOOPBACK_HOSTNAMES.has(regUrl.hostname)
+  ) {
+    return false;
+  }
+
+  return (
+    reqUrl.protocol === regUrl.protocol &&
+    reqUrl.hostname === regUrl.hostname &&
+    reqUrl.pathname === regUrl.pathname &&
+    reqUrl.search === regUrl.search
+  );
+}
 
 /** Returns base64url(sha256(value)). */
 export function sha256Base64Url(value: string): string {
@@ -87,37 +147,113 @@ export function isSubjectAllowed(
   return allowedSubject === '*' || allowedSubject === subject;
 }
 
+/** Registered stateless MCP OAuth 2.1 client decoded from its signed client_id. */
+export interface McpOAuthClient {
+  readonly clientId: string;
+  readonly redirectUris: readonly string[];
+  readonly tokenEndpointAuthMethod: 'none' | 'client_secret_post';
+  readonly secretSalt?: string;
+  readonly secretHash?: string;
+  readonly issuedAt: number;
+  readonly expiresAt: number;
+}
+
+const mcpClientPayloadSchema = z.object({
+  r: z.array(z.string().min(1)).min(1),
+  m: z.enum(['none', 'client_secret_post']),
+  ss: z.string().min(1).optional(),
+  sh: z.string().min(1).optional(),
+  iat: z.number(),
+  exp: z.number()
+});
+
+/** Signs a stateless MCP OAuth client_id JWT (and generates client_secret if confidential). */
+export async function issueMcpOAuthClient(
+  params: {
+    redirectUris: readonly string[];
+    tokenEndpointAuthMethod: 'none' | 'client_secret_post';
+  },
+  privateKey: string
+): Promise<{
+  readonly clientId: string;
+  readonly clientSecret?: string;
+  readonly issuedAt: number;
+  readonly expiresAt: number;
+}> {
+  const secretKey = await importPKCS8(privateKey, 'EdDSA');
+  const issuedAt = Math.floor(Date.now() / 1000);
+  const expiresAt = issuedAt + MCP_CLIENT_TOKEN_TTL_SECONDS;
+
+  let clientSecret: string | undefined;
+  const claims: Record<string, unknown> = {
+    r: params.redirectUris,
+    m: params.tokenEndpointAuthMethod
+  };
+
+  if (params.tokenEndpointAuthMethod === 'client_secret_post') {
+    clientSecret = randomBytes(32).toString('base64url');
+    const salt = randomBytes(16).toString('base64url');
+    claims.ss = salt;
+    claims.sh = scryptSync(clientSecret, salt, 32).toString('base64url');
+  }
+
+  const clientId = await new SignJWT(claims)
+    .setProtectedHeader({ alg: 'EdDSA' })
+    .setIssuedAt(issuedAt)
+    .setIssuer(ACCESS_TOKEN_ISSUER)
+    .setAudience(MCP_CLIENT_TOKEN_AUDIENCE)
+    .setExpirationTime(expiresAt)
+    .sign(secretKey);
+
+  return { clientId, clientSecret, issuedAt, expiresAt };
+}
+
+/** Verifies a stateless MCP OAuth client_id JWT and re-checks allowed redirect origins. */
+export async function verifyMcpOAuthClient(
+  clientId: string,
+  publicKey: string,
+  allowedOrigins: readonly string[] = []
+): Promise<McpOAuthClient> {
+  const key = await importSPKI(publicKey, 'EdDSA');
+  const { payload } = await jwtVerify(clientId, key, {
+    issuer: ACCESS_TOKEN_ISSUER,
+    audience: MCP_CLIENT_TOKEN_AUDIENCE
+  });
+  const parsed = mcpClientPayloadSchema.parse(payload);
+
+  for (const uri of parsed.r) {
+    if (!isAllowedOAuthRedirectUri(uri, allowedOrigins)) {
+      throw new Error('Client redirect_uri is no longer allowed');
+    }
+  }
+
+  return {
+    clientId,
+    redirectUris: parsed.r,
+    tokenEndpointAuthMethod: parsed.m,
+    secretSalt: parsed.ss,
+    secretHash: parsed.sh,
+    issuedAt: parsed.iat,
+    expiresAt: parsed.exp
+  };
+}
+
+/** Verifies a confidential client_secret against the scrypt hash in the signed client_id. */
+export function verifyMcpClientSecret(
+  clientSecret: string,
+  salt: string,
+  expectedHash: string
+): boolean {
+  const derived = scryptSync(clientSecret, salt, 32).toString('base64url');
+  return safeEqual(derived, expectedHash);
+}
+
 /** Login request carried through the Google OAuth `state` parameter. */
 export interface CliLoginState {
   readonly redirectUri: string;
-  readonly clientState: string;
+  readonly clientState?: string;
   readonly codeChallenge: string;
-}
-
-/** Verifies and decodes a signed login state JWT. */
-export async function verifyCliLoginState(
-  token: string,
-  publicKey: string,
-  allowedRedirectUris: readonly string[] = []
-): Promise<CliLoginState> {
-  const key = await importSPKI(publicKey, 'EdDSA');
-  const { payload } = await jwtVerify(token, key, {
-    issuer: ACCESS_TOKEN_ISSUER,
-    audience: CLI_LOGIN_STATE_AUDIENCE
-  });
-  const parsed = z
-    .object({
-      rdr: createCliRedirectUriSchema(allowedRedirectUris),
-      cst: z.string().min(1),
-      cch: z.string().min(1)
-    })
-    .parse(payload);
-
-  return {
-    redirectUri: parsed.rdr,
-    clientState: parsed.cst,
-    codeChallenge: parsed.cch
-  };
+  readonly clientIdHash?: string;
 }
 
 /** Signs the login state JWT so it cannot be tampered with in the browser. */
@@ -126,12 +262,18 @@ export async function signCliLoginState(
   privateKey: string
 ): Promise<string> {
   const secretKey = await importPKCS8(privateKey, 'EdDSA');
-
-  return await new SignJWT({
+  const claims: Record<string, unknown> = {
     rdr: state.redirectUri,
-    cst: state.clientState,
     cch: state.codeChallenge
-  })
+  };
+  if (state.clientState) {
+    claims.cst = state.clientState;
+  }
+  if (state.clientIdHash) {
+    claims.cid = state.clientIdHash;
+  }
+
+  return await new SignJWT(claims)
     .setProtectedHeader({ alg: 'EdDSA' })
     .setIssuedAt()
     .setIssuer(ACCESS_TOKEN_ISSUER)
@@ -140,12 +282,49 @@ export async function signCliLoginState(
     .sign(secretKey);
 }
 
-/** Short-lived exchange code bound to a PKCE challenge and callback URI. */
+/** Verifies and decodes a signed login state JWT. */
+export async function verifyCliLoginState(
+  token: string,
+  publicKey: string,
+  allowedOrigins: readonly string[] = []
+): Promise<CliLoginState> {
+  const key = await importSPKI(publicKey, 'EdDSA');
+  const { payload } = await jwtVerify(token, key, {
+    issuer: ACCESS_TOKEN_ISSUER,
+    audience: CLI_LOGIN_STATE_AUDIENCE
+  });
+  const parsed = z
+    .object({
+      rdr: z.string().min(1),
+      cst: z.string().min(1).optional(),
+      cch: z.string().min(1),
+      cid: z.string().min(1).optional()
+    })
+    .parse(payload);
+
+  const isRedirectAllowed = parsed.cid
+    ? isAllowedOAuthRedirectUri(parsed.rdr, allowedOrigins)
+    : isValidLoopbackRedirectUri(parsed.rdr);
+
+  if (!isRedirectAllowed) {
+    throw new Error('Disallowed redirect_uri in login state');
+  }
+
+  return {
+    redirectUri: parsed.rdr,
+    clientState: parsed.cst,
+    codeChallenge: parsed.cch,
+    clientIdHash: parsed.cid
+  };
+}
+
+/** Short-lived exchange code bound to a PKCE challenge, redirect URI, and optional client. */
 export interface CliExchangeCode {
   readonly jti: string;
   readonly subject: string;
   readonly redirectUri: string;
   readonly codeChallenge: string;
+  readonly clientIdHash?: string;
   readonly expiresAtMs: number;
 }
 
@@ -155,15 +334,20 @@ export async function signCliExchangeCode(
     subject: string;
     redirectUri: string;
     codeChallenge: string;
+    clientIdHash?: string;
   },
   privateKey: string
 ): Promise<string> {
   const secretKey = await importPKCS8(privateKey, 'EdDSA');
-
-  return await new SignJWT({
+  const claims: Record<string, unknown> = {
     rdr: code.redirectUri,
     cch: code.codeChallenge
-  })
+  };
+  if (code.clientIdHash) {
+    claims.cid = code.clientIdHash;
+  }
+
+  return await new SignJWT(claims)
     .setProtectedHeader({ alg: 'EdDSA' })
     .setJti(randomUUID())
     .setIssuedAt()
@@ -178,7 +362,7 @@ export async function signCliExchangeCode(
 export async function verifyCliExchangeCode(
   token: string,
   publicKey: string,
-  allowedRedirectUris: readonly string[] = []
+  allowedOrigins: readonly string[] = []
 ): Promise<CliExchangeCode> {
   const key = await importSPKI(publicKey, 'EdDSA');
   const { payload } = await jwtVerify(token, key, {
@@ -189,17 +373,27 @@ export async function verifyCliExchangeCode(
     .object({
       jti: z.string().min(1),
       sub: z.string().min(1),
-      rdr: createCliRedirectUriSchema(allowedRedirectUris),
+      rdr: z.string().min(1),
       cch: z.string().min(1),
+      cid: z.string().min(1).optional(),
       exp: z.number()
     })
     .parse(payload);
+
+  const isRedirectAllowed = parsed.cid
+    ? isAllowedOAuthRedirectUri(parsed.rdr, allowedOrigins)
+    : isValidLoopbackRedirectUri(parsed.rdr);
+
+  if (!isRedirectAllowed) {
+    throw new Error('Disallowed redirect_uri in exchange code');
+  }
 
   return {
     jti: parsed.jti,
     subject: parsed.sub,
     redirectUri: parsed.rdr,
     codeChallenge: parsed.cch,
+    clientIdHash: parsed.cid,
     expiresAtMs: parsed.exp * 1000
   };
 }

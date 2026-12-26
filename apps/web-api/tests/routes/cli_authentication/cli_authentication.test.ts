@@ -7,10 +7,13 @@ import { verifyAuthentication } from '../../../src/middlewares/authentication';
 import cliAuthRouter from '../../../src/routes/cli_authentication';
 import {
   CLI_LOGIN_STATE_AUDIENCE,
+  isAllowedOAuthRedirectUri,
+  redirectUriMatches,
   safeEqual,
   sha256Base64Url,
   signCliExchangeCode,
   signCliLoginState,
+  verifyCliExchangeCode,
   verifyCliLoginState
 } from '../../../src/routes/cli_authentication/tokens';
 import {
@@ -447,27 +450,99 @@ describe('CLI authentication routes (stateless PKCE)', () => {
     });
   });
 
-  describe('hosted MCP callback allowlist (CLI_LOGIN_ALLOWED_REDIRECT_URIS)', () => {
-    const HOSTED_CALLBACK_URI =
-      'https://mcp.photos-drive.example.com/oauth/callback';
+  describe('stateless MCP OAuth 2.1 Authorization Server', () => {
+    it('validates redirect URIs and RFC 8252 loopback port relaxation', () => {
+      expect(isAllowedOAuthRedirectUri('not-a-url')).toBe(false);
+      expect(isAllowedOAuthRedirectUri('https://claude.ai/cb#frag')).toBe(
+        false
+      );
+      expect(isAllowedOAuthRedirectUri('ftp://example.com/cb')).toBe(false);
+      expect(isAllowedOAuthRedirectUri('http://evil.example.com/cb')).toBe(
+        false
+      );
+      expect(isAllowedOAuthRedirectUri('http://127.0.0.1:4321/cb')).toBe(true);
+      expect(isAllowedOAuthRedirectUri('http://localhost:4321/cb')).toBe(true);
+      expect(
+        isAllowedOAuthRedirectUri('https://claude.ai/cb', ['https://claude.ai'])
+      ).toBe(true);
+      expect(
+        isAllowedOAuthRedirectUri('https://other.ai/cb', ['https://claude.ai'])
+      ).toBe(false);
 
-    it('completes the full PKCE flow for an allowlisted hosted HTTPS callback URI', async () => {
+      expect(
+        redirectUriMatches('https://claude.ai/cb', 'https://claude.ai/cb')
+      ).toBe(true);
+      expect(
+        redirectUriMatches(
+          'http://127.0.0.1:55555/cb',
+          'http://127.0.0.1:44444/cb'
+        )
+      ).toBe(true);
+      expect(
+        redirectUriMatches('https://claude.ai/cb', 'https://claude.ai/other')
+      ).toBe(false);
+      expect(redirectUriMatches('not-a-url', 'http://127.0.0.1:44444/cb')).toBe(
+        false
+      );
+    });
+
+    it('serves RFC 8414 metadata, supports CORS allowlist, and runs end-to-end public + confidential flows', async () => {
       cleanupTestEnvFn();
       cleanupTestEnvFn = setupTestEnv({
         ...fakeAuthEnv,
         CLI_LOGIN_GOOGLE_CALLBACK_URI: CLI_CALLBACK_URI,
-        CLI_LOGIN_ALLOWED_REDIRECT_URIS: ` ${HOSTED_CALLBACK_URI} , https://staging-mcp.example.com/oauth/callback `
+        CLI_OAUTH_ALLOWED_REDIRECT_ORIGINS: 'https://claude.ai'
       });
 
-      const codeVerifier = generateVerifier();
-      const codeChallenge = sha256Base64Url(codeVerifier);
-      const jweSizedState = `eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIn0..${'a'.repeat(400)}.${'b'.repeat(43)}`;
       const app = await buildApp();
 
-      // 1. Authorize with allowlisted hosted callback URI and compact JWE state succeeds.
-      const authRes = await request(app).get('/auth/v1/cli/authorize').query({
-        redirect_uri: HOSTED_CALLBACK_URI,
-        state: jweSizedState,
+      // 1. Metadata + CORS allow/block
+      const metaAllowed = await request(app)
+        .get('/.well-known/oauth-authorization-server')
+        .set('Origin', 'https://claude.ai');
+      expect(metaAllowed.statusCode).toEqual(200);
+      expect(metaAllowed.headers['access-control-allow-origin']).toEqual(
+        'https://claude.ai'
+      );
+      expect(metaAllowed.body).toEqual({
+        issuer: 'https://api.example.com',
+        authorization_endpoint: 'https://api.example.com/auth/v1/mcp/authorize',
+        token_endpoint: 'https://api.example.com/auth/v1/mcp/token',
+        registration_endpoint: 'https://api.example.com/auth/v1/mcp/register',
+        response_types_supported: ['code'],
+        grant_types_supported: ['authorization_code'],
+        token_endpoint_auth_methods_supported: ['none', 'client_secret_post'],
+        code_challenge_methods_supported: ['S256']
+      });
+
+      const metaBlocked = await request(app)
+        .get('/.well-known/oauth-authorization-server')
+        .set('Origin', 'https://evil.example.com');
+      expect(
+        metaBlocked.headers['access-control-allow-origin']
+      ).toBeUndefined();
+
+      // 2. Register confidential client (stateless EdDSA client_id + scrypt client_secret)
+      const regRes = await request(app)
+        .post('/auth/v1/mcp/register')
+        .send({
+          client_name: 'Claude Web',
+          redirect_uris: ['https://claude.ai/api/mcp/auth_callback'],
+          token_endpoint_auth_method: 'client_secret_post'
+        });
+      expect(regRes.statusCode).toEqual(201);
+      expect(regRes.body.client_id).toEqual(expect.any(String));
+      expect(regRes.body.client_secret).toEqual(expect.any(String));
+
+      const clientId = regRes.body.client_id as string;
+      const clientSecret = regRes.body.client_secret as string;
+      const codeVerifier = generateVerifier();
+      const codeChallenge = sha256Base64Url(codeVerifier);
+
+      // 3. Authorize (omitting redirect_uri defaults to the single registered URI)
+      const authRes = await request(app).get('/auth/v1/mcp/authorize').query({
+        response_type: 'code',
+        client_id: clientId,
         code_challenge: codeChallenge,
         code_challenge_method: 'S256'
       });
@@ -475,55 +550,363 @@ describe('CLI authentication routes (stateless PKCE)', () => {
       const googleRedirect = new URL(authRes.headers['location']);
       const signedState = googleRedirect.searchParams.get('state')!;
 
-      // Unlisted HTTPS callback URI is still rejected.
-      const unlistedRes = await request(app)
-        .get('/auth/v1/cli/authorize')
-        .query({
-          redirect_uri: 'https://evil.example.com/oauth/callback',
-          state: jweSizedState,
-          code_challenge: codeChallenge,
-          code_challenge_method: 'S256'
-        });
-      expect(unlistedRes.statusCode).toEqual(400);
-
-      // 2. Google callback redirects back to the hosted MCP callback URI.
+      // 4. Google callback on a brand new Express app instance (proves 100% stateless!)
       mockGoogleSignIn('user1');
-      const callbackRes = await request(app)
+      const replicaApp = await buildApp();
+      const cbRes = await request(replicaApp)
         .get('/auth/v1/cli/google/callback')
         .query({ code: 'google-code', state: signedState });
-      expect(callbackRes.statusCode).toEqual(302);
-      const hostedRedirect = new URL(callbackRes.headers['location']);
-      expect(hostedRedirect.origin + hostedRedirect.pathname).toEqual(
-        HOSTED_CALLBACK_URI
+      expect(cbRes.statusCode).toEqual(302);
+      const clientRedirect = new URL(cbRes.headers['location']);
+      expect(clientRedirect.origin + clientRedirect.pathname).toEqual(
+        'https://claude.ai/api/mcp/auth_callback'
       );
-      expect(hostedRedirect.searchParams.get('state')).toEqual(jweSizedState);
+      expect(clientRedirect.searchParams.get('state')).toBeNull();
+      const exchangeCode = clientRedirect.searchParams.get('code')!;
 
-      // 3. Token exchange succeeds for the allowlisted hosted callback URI.
-      const tokenRes = await request(app)
+      // MCP OAuth code cannot be redeemed on the local /auth/v1/cli/token endpoint
+      const wrongEndpointRes = await request(replicaApp)
         .post('/auth/v1/cli/token')
         .send({
           grant_type: 'authorization_code',
-          code: hostedRedirect.searchParams.get('code'),
+          code: exchangeCode,
           code_verifier: codeVerifier,
-          redirect_uri: HOSTED_CALLBACK_URI
+          redirect_uri: REDIRECT_URI
+        });
+      expect(wrongEndpointRes.statusCode).toEqual(400);
+
+      // Wrong client_secret rejected
+      const badSecretRes = await request(replicaApp)
+        .post('/auth/v1/mcp/token')
+        .type('form')
+        .send({
+          grant_type: 'authorization_code',
+          client_id: clientId,
+          client_secret: 'wrong-secret',
+          code: exchangeCode,
+          code_verifier: codeVerifier,
+          redirect_uri: 'https://claude.ai/api/mcp/auth_callback'
+        });
+      expect(badSecretRes.statusCode).toEqual(400);
+      expect(badSecretRes.body).toEqual({ error: 'invalid_client' });
+
+      // 5. Valid form-urlencoded token exchange on another replica succeeds
+      const tokenRes = await request(replicaApp)
+        .post('/auth/v1/mcp/token')
+        .type('form')
+        .send({
+          grant_type: 'authorization_code',
+          client_id: clientId,
+          client_secret: clientSecret,
+          code: exchangeCode,
+          code_verifier: codeVerifier,
+          redirect_uri: 'https://claude.ai/api/mcp/auth_callback'
         });
       expect(tokenRes.statusCode).toEqual(200);
       expect(tokenRes.body.token_type).toEqual('Bearer');
+
+      // Resulting JWT works on protected API routes
+      const protectedRes = await request(replicaApp)
+        .get('/api/v1/protected')
+        .set('Authorization', `Bearer ${tokenRes.body.access_token}`);
+      expect(protectedRes.statusCode).toEqual(200);
+      expect(protectedRes.body).toEqual({ subject: 'user1' });
+
+      // Replaying the same code fails
+      const replayRes = await request(replicaApp)
+        .post('/auth/v1/mcp/token')
+        .type('form')
+        .send({
+          grant_type: 'authorization_code',
+          client_id: clientId,
+          client_secret: clientSecret,
+          code: exchangeCode,
+          code_verifier: codeVerifier,
+          redirect_uri: 'https://claude.ai/api/mcp/auth_callback'
+        });
+      expect(replayRes.statusCode).toEqual(400);
+      expect(replayRes.body).toEqual({ error: 'invalid_grant' });
+    });
+
+    it('supports public loopback clients with RFC 8252 port relaxation and validates all error paths', async () => {
+      const app = await buildApp();
+
+      // Invalid registration metadata & disallowed redirect URI
+      expect(
+        (await request(app).post('/auth/v1/mcp/register').send({})).statusCode
+      ).toEqual(400);
+      expect(
+        (
+          await request(app)
+            .post('/auth/v1/mcp/register')
+            .send({ redirect_uris: ['http://evil.example.com/cb'] })
+        ).body
+      ).toEqual({ error: 'invalid_redirect_uri' });
+
+      // Register public client with 2 loopback URIs
+      const regRes = await request(app)
+        .post('/auth/v1/mcp/register')
+        .send({
+          redirect_uris: [
+            'http://127.0.0.1:40000/callback',
+            'http://localhost:40001/callback'
+          ]
+        });
+      expect(regRes.statusCode).toEqual(201);
+      const clientId = regRes.body.client_id as string;
+      expect(regRes.body.client_secret).toBeUndefined();
+
+      const verifier = generateVerifier();
+      const challenge = sha256Base64Url(verifier);
+
+      // Authorize error cases: invalid query, bad client_id, missing redirect_uri with >1 URIs, unregistered redirect_uri
+      expect(
+        (await request(app).get('/auth/v1/mcp/authorize').query({})).statusCode
+      ).toEqual(400);
+      expect(
+        (
+          await request(app).get('/auth/v1/mcp/authorize').query({
+            response_type: 'code',
+            client_id: 'not-a-valid-client',
+            code_challenge: challenge,
+            code_challenge_method: 'S256'
+          })
+        ).statusCode
+      ).toEqual(400);
+      expect(
+        (
+          await request(app).get('/auth/v1/mcp/authorize').query({
+            response_type: 'code',
+            client_id: clientId,
+            code_challenge: challenge,
+            code_challenge_method: 'S256'
+          })
+        ).statusCode
+      ).toEqual(400);
+      expect(
+        (
+          await request(app).get('/auth/v1/mcp/authorize').query({
+            response_type: 'code',
+            client_id: clientId,
+            redirect_uri: 'https://evil.example.com/cb',
+            code_challenge: challenge,
+            code_challenge_method: 'S256'
+          })
+        ).statusCode
+      ).toEqual(400);
+
+      // RFC 8252 port relaxation on loopback succeeds
+      const authRes = await request(app).get('/auth/v1/mcp/authorize').query({
+        response_type: 'code',
+        client_id: clientId,
+        redirect_uri: 'http://127.0.0.1:59999/callback',
+        state: 'mcp-state-123456',
+        code_challenge: challenge,
+        code_challenge_method: 'S256'
+      });
+      expect(authRes.statusCode).toEqual(302);
+
+      // Token error cases
+      expect(
+        (await request(app).post('/auth/v1/mcp/token').send({})).body
+      ).toEqual({ error: 'invalid_request' });
+      expect(
+        (
+          await request(app).post('/auth/v1/mcp/token').send({
+            grant_type: 'refresh_token',
+            client_id: clientId
+          })
+        ).body
+      ).toEqual({ error: 'unsupported_grant_type' });
+      expect(
+        (
+          await request(app).post('/auth/v1/mcp/token').send({
+            grant_type: 'authorization_code',
+            client_id: clientId
+          })
+        ).body
+      ).toEqual({ error: 'invalid_request' });
+      expect(
+        (
+          await request(app).post('/auth/v1/mcp/token').send({
+            grant_type: 'authorization_code',
+            client_id: 'bad-client',
+            code: 'abc',
+            code_verifier: verifier
+          })
+        ).body
+      ).toEqual({ error: 'invalid_client' });
+      expect(
+        (
+          await request(app).post('/auth/v1/mcp/token').send({
+            grant_type: 'authorization_code',
+            client_id: clientId,
+            code: 'not-a-jwt',
+            code_verifier: verifier
+          })
+        ).body
+      ).toEqual({ error: 'invalid_grant' });
+
+      // Code issued for another client, redirect mismatch, wrong verifier, disallowed subject, and JTI pruning
+      const codeForOther = await signCliExchangeCode(
+        {
+          subject: 'user1',
+          redirectUri: 'http://127.0.0.1:59999/callback',
+          codeChallenge: challenge,
+          clientIdHash: sha256Base64Url('different-client')
+        },
+        fakePrivateKey
+      );
+      expect(
+        (
+          await request(app).post('/auth/v1/mcp/token').send({
+            grant_type: 'authorization_code',
+            client_id: clientId,
+            code: codeForOther,
+            code_verifier: verifier
+          })
+        ).body
+      ).toEqual({ error: 'invalid_grant' });
+
+      // Code with clientIdHash also rejected by /auth/v1/cli/token
+      const codeForClient = await signCliExchangeCode(
+        {
+          subject: 'user1',
+          redirectUri: 'http://127.0.0.1:59999/callback',
+          codeChallenge: challenge,
+          clientIdHash: sha256Base64Url(clientId)
+        },
+        fakePrivateKey
+      );
+      expect(
+        (
+          await request(app).post('/auth/v1/cli/token').send({
+            grant_type: 'authorization_code',
+            code: codeForClient,
+            code_verifier: verifier,
+            redirect_uri: 'http://127.0.0.1:59999/callback'
+          })
+        ).body
+      ).toEqual({ error: 'invalid_grant' });
+
+      // Redirect URI mismatch & wrong verifier
+      expect(
+        (
+          await request(app).post('/auth/v1/mcp/token').send({
+            grant_type: 'authorization_code',
+            client_id: clientId,
+            code: codeForClient,
+            code_verifier: verifier,
+            redirect_uri: 'http://127.0.0.1:11111/callback'
+          })
+        ).body
+      ).toEqual({ error: 'invalid_grant' });
+      expect(
+        (
+          await request(app).post('/auth/v1/mcp/token').send({
+            grant_type: 'authorization_code',
+            client_id: clientId,
+            code: codeForClient,
+            code_verifier: generateVerifier()
+          })
+        ).body
+      ).toEqual({ error: 'invalid_grant' });
+
+      // Disallowed subject + tightened origin invalidating previously registered HTTPS client
+      const httpsReg = await request(app)
+        .post('/auth/v1/mcp/register')
+        .send({ redirect_uris: ['https://old-client.example.com/cb'] });
+      const httpsClientId = httpsReg.body.client_id as string;
+
+      cleanupTestEnvFn();
+      cleanupTestEnvFn = setupTestEnv({
+        ...fakeAuthEnv,
+        CLI_LOGIN_GOOGLE_CALLBACK_URI: CLI_CALLBACK_URI,
+        ACCESS_TOKEN_ALLOWED_SUBJECT: 'only-owner',
+        CLI_OAUTH_ALLOWED_REDIRECT_ORIGINS: 'https://claude.ai'
+      });
+      const restrictedApp = await buildApp();
+      expect(
+        (
+          await request(restrictedApp).post('/auth/v1/mcp/token').send({
+            grant_type: 'authorization_code',
+            client_id: clientId,
+            code: codeForClient,
+            code_verifier: verifier
+          })
+        ).body
+      ).toEqual({ error: 'invalid_grant' });
+      expect(
+        (
+          await request(restrictedApp).get('/auth/v1/mcp/authorize').query({
+            response_type: 'code',
+            client_id: httpsClientId,
+            code_challenge: challenge,
+            code_challenge_method: 'S256'
+          })
+        ).statusCode
+      ).toEqual(400);
+
+      // Disallowed redirect_uri in exchange code rejected by verifyCliExchangeCode
+      const badCode = await signCliExchangeCode(
+        {
+          subject: 'user1',
+          redirectUri: 'https://evil.example.com/cb',
+          codeChallenge: challenge
+        },
+        fakePrivateKey
+      );
+      await expect(
+        verifyCliExchangeCode(badCode, fakePublicKey)
+      ).rejects.toThrow('Disallowed redirect_uri');
+
+      // Consume one code, advance Date.now, and verify pruneConsumedJtis cleans it up
+      const success1 = await request(app).post('/auth/v1/mcp/token').send({
+        grant_type: 'authorization_code',
+        client_id: clientId,
+        code: codeForClient,
+        code_verifier: verifier
+      });
+      expect(success1.statusCode).toEqual(200);
+
+      const realNow = Date.now;
+      jest.spyOn(Date, 'now').mockImplementation(() => realNow() + 120_000);
+      try {
+        const code2 = await signCliExchangeCode(
+          {
+            subject: 'user1',
+            redirectUri: 'http://127.0.0.1:59999/callback',
+            codeChallenge: challenge,
+            clientIdHash: sha256Base64Url(clientId)
+          },
+          fakePrivateKey
+        );
+        const success2 = await request(app).post('/auth/v1/mcp/token').send({
+          grant_type: 'authorization_code',
+          client_id: clientId,
+          code: code2,
+          code_verifier: verifier
+        });
+        expect(success2.statusCode).toEqual(200);
+      } finally {
+        jest.restoreAllMocks();
+      }
     });
 
     it.each([
       'not-a-url',
-      'http://mcp.example.com/oauth/callback',
-      'https://mcp.example.com/oauth/callback?foo=bar',
-      'https://mcp.example.com/oauth/callback#frag'
+      'http://claude.ai',
+      'https://claude.ai/path',
+      'https://claude.ai?foo=bar',
+      'https://claude.ai#frag'
     ])(
-      'rejects invalid CLI_LOGIN_ALLOWED_REDIRECT_URIS entry %s',
-      async (badUri) => {
+      'rejects invalid CLI_OAUTH_ALLOWED_REDIRECT_ORIGINS entry %s',
+      async (badOrigin) => {
         cleanupTestEnvFn();
         cleanupTestEnvFn = setupTestEnv({
           ...fakeAuthEnv,
           CLI_LOGIN_GOOGLE_CALLBACK_URI: CLI_CALLBACK_URI,
-          CLI_LOGIN_ALLOWED_REDIRECT_URIS: badUri
+          CLI_OAUTH_ALLOWED_REDIRECT_ORIGINS: badOrigin
         });
 
         await expect(buildApp()).rejects.toThrow();

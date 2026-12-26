@@ -2,27 +2,31 @@ import { Request, Response, Router } from 'express';
 import { getAppConfig } from '../../app_config';
 import authorize from './authorize';
 import googleCallback from './google_callback';
+import mcpOAuth from './mcp_oauth';
 import token from './token';
 
 /**
- * Stateless PKCE + loopback Google Sign-In routes for the Photos Drive MCP
- * server / CLI. Disabled unless CLI_LOGIN_GOOGLE_CALLBACK_URI is configured.
+ * Stateless PKCE Google Sign-In routes for local CLI / stdio MCP and hosted
+ * MCP OAuth 2.1 clients. Disabled unless CLI_LOGIN_GOOGLE_CALLBACK_URI is set.
  */
 export default async function () {
   const router: Router = Router();
 
   if (!getAppConfig().cliLoginGoogleCallbackUri) {
-    router.use('/auth/v1/cli', (_req: Request, res: Response) => {
+    const disabled = (_req: Request, res: Response) => {
       res
         .status(501)
         .json({ error: 'CLI / MCP login is not enabled on this server' });
-    });
+    };
+    router.use('/auth/v1/cli', disabled);
+    router.use('/auth/v1/mcp', disabled);
     return router;
   }
 
   router.use(await authorize());
   router.use(await googleCallback());
   router.use(await token());
+  router.use(await mcpOAuth());
 
   return router;
 }
