@@ -15,7 +15,10 @@ from photos_drive.backup.processed_diffs import (
     DiffsProcessor,
     ProcessedDiff,
 )
-from photos_drive.cli.shared.config import build_config_from_options
+from photos_drive.cli.shared.config import (
+    build_config_from_options,
+    build_lock_store_from_config,
+)
 from photos_drive.cli.shared.inputs import (
     prompt_user_for_yes_no_answer,
 )
@@ -31,6 +34,10 @@ from photos_drive.shared.core.albums.repository.union import (
     create_union_albums_repository_from_db_clients,
 )
 from photos_drive.shared.core.databases.mongodb import MongoDBClientsRepository
+from photos_drive.shared.core.locks.cli_write_lock import (
+    CliWriteLockHandle,
+    acquire_cli_write_lock,
+)
 from photos_drive.shared.core.media_items.repository.union import (
     create_union_media_items_repository_from_db_clients,
 )
@@ -114,64 +121,70 @@ def sync(
     )
 
     config = build_config_from_options(config_file, config_mongodb)
-    mongodb_clients_repo = MongoDBClientsRepository.build_from_config(config)
-    albums_repo = create_union_albums_repository_from_db_clients(mongodb_clients_repo)
-    media_items_repo = create_union_media_items_repository_from_db_clients(
-        mongodb_clients_repo
-    )
-    diff_comparator = FolderSyncDiff(
-        config=config,
-        albums_repo=albums_repo,
-        media_items_repo=media_items_repo,
-    )
-    diff_results = diff_comparator.get_diffs(local_dir_path, remote_albums_path)
-    logger.debug(f'Diff results: {diff_results}')
+    lock_store = build_lock_store_from_config(config)
+    with acquire_cli_write_lock(lock_store, "sync") as write_lock:
+        mongodb_clients_repo = MongoDBClientsRepository.build_from_config(config)
+        albums_repo = create_union_albums_repository_from_db_clients(
+            mongodb_clients_repo
+        )
+        media_items_repo = create_union_media_items_repository_from_db_clients(
+            mongodb_clients_repo
+        )
+        diff_comparator = FolderSyncDiff(
+            config=config,
+            albums_repo=albums_repo,
+            media_items_repo=media_items_repo,
+        )
+        diff_results = diff_comparator.get_diffs(local_dir_path, remote_albums_path)
+        logger.debug(f'Diff results: {diff_results}')
 
-    backup_diffs = __convert_diff_results_to_backup_diffs(diff_results)
-    if len(backup_diffs) == 0:
-        print("No changes")
-        return
+        backup_diffs = __convert_diff_results_to_backup_diffs(diff_results)
+        if len(backup_diffs) == 0:
+            print("No changes")
+            return
 
-    pretty_print_diffs(backup_diffs)
-    if not prompt_user_for_yes_no_answer("Is this correct? (Y/N): "):
-        print("Operation cancelled.")
-        return
+        pretty_print_diffs(backup_diffs)
+        if not prompt_user_for_yes_no_answer("Is this correct? (Y/N): "):
+            print("Operation cancelled.")
+            return
 
-    # Process the diffs
-    diff_processor = DiffsProcessor(OpenCLIPImageEmbeddings(), BlipImageCaptions())
-    processed_diffs = diff_processor.process_raw_diffs(backup_diffs)
+        write_lock.ensure_still_held()
 
-    gphoto_clients_repo = GPhotosClientsRepository.build_from_config(config)
-    map_cells_repository = create_union_map_cells_repository_from_db_clients(
-        mongodb_clients_repo
-    )
-    vector_store = DistributedVectorStore(
-        [
-            vector_store_builder.config_to_vector_store(vector_store_config)
-            for vector_store_config in config.get_vector_store_configs()
-        ]
-    )
+        # Process the diffs
+        diff_processor = DiffsProcessor(OpenCLIPImageEmbeddings(), BlipImageCaptions())
+        processed_diffs = diff_processor.process_raw_diffs(backup_diffs)
 
-    backup_service = PhotosBackup(
-        config,
-        albums_repo,
-        media_items_repo,
-        map_cells_repository,
-        vector_store,
-        gphoto_clients_repo,
-        mongodb_clients_repo,
-        parallelize_uploads,
-    )
+        gphoto_clients_repo = GPhotosClientsRepository.build_from_config(config)
+        map_cells_repository = create_union_map_cells_repository_from_db_clients(
+            mongodb_clients_repo
+        )
+        vector_store = DistributedVectorStore(
+            [
+                vector_store_builder.config_to_vector_store(vector_store_config)
+                for vector_store_config in config.get_vector_store_configs()
+            ]
+        )
 
-    backup_results = __backup_diffs_to_system(
-        backup_service, processed_diffs, batch_size
-    )
-    print("Sync complete.")
-    print(f"Albums created: {backup_results.num_albums_created}")
-    print(f"Albums deleted: {backup_results.num_albums_deleted}")
-    print(f"Media items created: {backup_results.num_media_items_added}")
-    print(f"Media items deleted: {backup_results.num_media_items_deleted}")
-    print(f"Elapsed time: {backup_results.total_elapsed_time:.6f} seconds")
+        backup_service = PhotosBackup(
+            config,
+            albums_repo,
+            media_items_repo,
+            map_cells_repository,
+            vector_store,
+            gphoto_clients_repo,
+            mongodb_clients_repo,
+            parallelize_uploads,
+        )
+
+        backup_results = __backup_diffs_to_system(
+            backup_service, processed_diffs, batch_size, write_lock
+        )
+        print("Sync complete.")
+        print(f"Albums created: {backup_results.num_albums_created}")
+        print(f"Albums deleted: {backup_results.num_albums_deleted}")
+        print(f"Media items created: {backup_results.num_media_items_added}")
+        print(f"Media items deleted: {backup_results.num_media_items_deleted}")
+        print(f"Elapsed time: {backup_results.total_elapsed_time:.6f} seconds")
 
 
 def __convert_diff_results_to_backup_diffs(diff_results: DiffResults) -> list[Diff]:
@@ -194,6 +207,7 @@ def __backup_diffs_to_system(
     backup_service: PhotosBackup,
     processed_diffs: list[ProcessedDiff],
     batch_size: int,
+    write_lock: CliWriteLockHandle,
 ) -> BackupResults:
     overall_results = BackupResults(0, 0, 0, 0, 0)
     num_total_chunks = math.ceil(len(processed_diffs) / batch_size)
@@ -201,6 +215,7 @@ def __backup_diffs_to_system(
 
     for batch in __chunked(processed_diffs, batch_size):
         try:
+            write_lock.ensure_still_held()
             logger.info(f'Backing up chunk {num_chunks_completed} / {num_total_chunks}')
             batch_results = backup_service.backup(batch)
 
