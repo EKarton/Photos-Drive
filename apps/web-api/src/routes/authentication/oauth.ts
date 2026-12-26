@@ -5,27 +5,29 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { getAppConfig } from '../../app_config';
 import { rateLimitKey } from '../../utils/rateLimitKey';
-import { GOOGLE_LOGIN_PAGE_URL } from '../authentication/goto_google_login';
 import {
   CLI_OAUTH_CLIENT_ID,
-  CliExchangeCode,
+  DynamicOAuthClient,
   getWebUiRedirectUri,
   isAllowedOAuthRedirectUri,
   isSubjectAllowed,
-  issueMcpOAuthClient,
+  issueDynamicOAuthClient,
   isValidLoopbackRedirectUri,
-  McpOAuthClient,
+  OAuthExchangeCode,
   redirectUriMatches,
   safeEqual,
   sha256Base64Url,
-  signCliLoginState,
   signMcpAccessToken,
+  signOAuthLoginState,
   signWebUiAccessToken,
-  verifyCliExchangeCode,
-  verifyMcpClientSecret,
-  verifyMcpOAuthClient,
+  verifyDynamicOAuthClient,
+  verifyOAuthClientSecret,
+  verifyOAuthExchangeCode,
   WEB_UI_OAUTH_CLIENT_ID
 } from './tokens';
+
+export const GOOGLE_LOGIN_PAGE_URL =
+  'https://accounts.google.com/o/oauth2/v2/auth';
 
 const registerRequestSchema = z.object({
   client_name: z.string().max(256).optional(),
@@ -57,10 +59,6 @@ const oauthTokenRequestSchema = z.object({
   redirect_uri: z.string().min(1).optional()
 });
 
-const REGISTER_PATHS = ['/auth/v1/oauth/register', '/auth/v1/mcp/register'];
-const AUTHORIZE_PATHS = ['/auth/v1/oauth/authorize', '/auth/v1/mcp/authorize'];
-const TOKEN_PATHS = ['/auth/v1/oauth/token', '/auth/v1/mcp/token'];
-
 /**
  * Unified stateless OAuth 2.1 Authorization Server endpoints (RFC 8414
  * metadata, RFC 7591 stateless Dynamic Client Registration, PKCE authorize &
@@ -68,9 +66,6 @@ const TOKEN_PATHS = ['/auth/v1/oauth/token', '/auth/v1/mcp/token'];
  * - Web UI (`client_id = photos-drive-web-ui`, mints `Photos-Drive-WebUI` JWTs)
  * - Local stdio MCP / CLI (`client_id = photos-drive-cli`, loopback-only)
  * - Hosted MCP clients (dynamic EdDSA-signed `client_id`, mints `Photos-Drive-Mcp` JWTs)
- *
- * Uses the existing Ed25519 keypair and a single Google callback URI so no
- * database, Redis, or extra secrets are required.
  */
 export default async function () {
   const config = getAppConfig();
@@ -120,9 +115,9 @@ export default async function () {
     }
   );
 
-  router.options(REGISTER_PATHS, oauthCors);
+  router.options('/auth/v1/oauth/register', oauthCors);
   router.post(
-    REGISTER_PATHS,
+    '/auth/v1/oauth/register',
     oauthCors,
     rateLimit({
       windowMs: 60 * 60 * 1000,
@@ -148,7 +143,7 @@ export default async function () {
         }
       }
 
-      const issued = await issueMcpOAuthClient(
+      const issued = await issueDynamicOAuthClient(
         {
           redirectUris: parsed.data.redirect_uris,
           tokenEndpointAuthMethod: parsed.data.token_endpoint_auth_method
@@ -175,7 +170,7 @@ export default async function () {
   );
 
   router.get(
-    AUTHORIZE_PATHS,
+    '/auth/v1/oauth/authorize',
     rateLimit({
       windowMs: 15 * 60 * 1000,
       max: 50,
@@ -224,9 +219,9 @@ export default async function () {
         clientJti = CLI_OAUTH_CLIENT_ID;
         redirectUri = query.data.redirect_uri;
       } else {
-        let client: McpOAuthClient;
+        let client: DynamicOAuthClient;
         try {
-          client = await verifyMcpOAuthClient(
+          client = await verifyDynamicOAuthClient(
             query.data.client_id,
             config.accessTokenJwtPublicKey,
             config.cliOAuthAllowedRedirectOrigins
@@ -258,7 +253,7 @@ export default async function () {
         clientJti = client.jti;
       }
 
-      const signedState = await signCliLoginState(
+      const signedState = await signOAuthLoginState(
         {
           redirectUri,
           clientState: query.data.state,
@@ -285,9 +280,9 @@ export default async function () {
     })
   );
 
-  router.options(TOKEN_PATHS, oauthCors);
+  router.options('/auth/v1/oauth/token', oauthCors);
   router.post(
-    TOKEN_PATHS,
+    '/auth/v1/oauth/token',
     oauthCors,
     rateLimit({
       windowMs: 15 * 60 * 1000,
@@ -322,9 +317,9 @@ export default async function () {
       } else if (body.data.client_id === CLI_OAUTH_CLIENT_ID) {
         expectedClientJti = CLI_OAUTH_CLIENT_ID;
       } else {
-        let client: McpOAuthClient;
+        let client: DynamicOAuthClient;
         try {
-          client = await verifyMcpOAuthClient(
+          client = await verifyDynamicOAuthClient(
             body.data.client_id,
             config.accessTokenJwtPublicKey,
             config.cliOAuthAllowedRedirectOrigins
@@ -338,7 +333,7 @@ export default async function () {
             !body.data.client_secret ||
             !client.secretSalt ||
             !client.secretHash ||
-            !verifyMcpClientSecret(
+            !verifyOAuthClientSecret(
               body.data.client_secret,
               client.secretSalt,
               client.secretHash
@@ -350,13 +345,13 @@ export default async function () {
         expectedClientJti = client.jti;
       }
 
-      let exchangeCode: CliExchangeCode;
+      let exchangeCode: OAuthExchangeCode;
       try {
-        exchangeCode = await verifyCliExchangeCode(
+        exchangeCode = await verifyOAuthExchangeCode(
           body.data.code,
           config.accessTokenJwtPublicKey,
-          config.cliOAuthAllowedRedirectOrigins,
-          webUiRedirectUri
+          webUiRedirectUri,
+          config.cliOAuthAllowedRedirectOrigins
         );
       } catch {
         return res.status(400).json({ error: 'invalid_grant' });
@@ -368,10 +363,7 @@ export default async function () {
         return res.status(400).json({ error: 'invalid_grant' });
       }
 
-      if (
-        !exchangeCode.clientJti ||
-        !safeEqual(exchangeCode.clientJti, expectedClientJti)
-      ) {
+      if (!safeEqual(exchangeCode.clientJti, expectedClientJti)) {
         return res.status(400).json({ error: 'invalid_grant' });
       }
 

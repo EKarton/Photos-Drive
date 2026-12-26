@@ -13,6 +13,15 @@ import {
   WEB_UI_ACCESS_TOKEN_AUDIENCE
 } from '../../utils/accessTokenClaims';
 
+/** Audience for the signed login-state JWT round-tripped through Google. */
+export const OAUTH_LOGIN_STATE_AUDIENCE = 'Photos-Drive-CliLoginState';
+
+/** Audience for the short-lived signed exchange code returned to the client. */
+export const OAUTH_EXCHANGE_CODE_AUDIENCE = 'Photos-Drive-CliExchangeCode';
+
+/** Audience for stateless EdDSA-signed dynamic OAuth client_id tokens. */
+export const OAUTH_CLIENT_TOKEN_AUDIENCE = 'Photos-Drive-McpClient';
+
 /** Built-in static public OAuth 2.1 client ID for the Photos Drive Web UI. */
 export const WEB_UI_OAUTH_CLIENT_ID = 'photos-drive-web-ui';
 
@@ -22,28 +31,14 @@ export const CLI_OAUTH_CLIENT_ID = 'photos-drive-cli';
 /** Fixed callback path on the Web UI origin for OAuth 2.1 redirects. */
 export const WEB_UI_OAUTH_CALLBACK_PATH = '/auth/v1/oauth/callback';
 
-/** Returns the exact OAuth 2.1 callback URI allowed for the configured Web UI origin. */
-export function getWebUiRedirectUri(corsFrontendEndpoint: string): string {
-  return `${new URL(corsFrontendEndpoint).origin}${WEB_UI_OAUTH_CALLBACK_PATH}`;
-}
-
-/** Audience for the signed login-state JWT round-tripped through Google. */
-export const CLI_LOGIN_STATE_AUDIENCE = 'Photos-Drive-CliLoginState';
-
-/** Audience for the short-lived signed exchange code returned to the client. */
-export const CLI_EXCHANGE_CODE_AUDIENCE = 'Photos-Drive-CliExchangeCode';
-
-/** Audience for stateless EdDSA-signed MCP OAuth client_id tokens. */
-export const MCP_CLIENT_TOKEN_AUDIENCE = 'Photos-Drive-McpClient';
-
 /** How long a user has to complete Google Sign-In before the state expires. */
-export const CLI_LOGIN_STATE_TTL_SECONDS = 10 * 60;
+export const OAUTH_LOGIN_STATE_TTL_SECONDS = 10 * 60;
 
 /** How long the signed exchange code can be redeemed for an access token. */
-export const CLI_EXCHANGE_CODE_TTL_SECONDS = 60;
+export const OAUTH_EXCHANGE_CODE_TTL_SECONDS = 60;
 
-/** How long dynamically registered stateless MCP OAuth clients stay valid. */
-export const MCP_CLIENT_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
+/** How long dynamically registered stateless OAuth clients stay valid. */
+export const OAUTH_CLIENT_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost']);
 
@@ -53,6 +48,11 @@ const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost']);
  */
 const LOOPBACK_REDIRECT_URI_REGEX =
   /^http:\/\/127\.0\.0\.1:(\d{4,5})\/callback$/;
+
+/** Returns the exact OAuth 2.1 callback URI allowed for the configured Web UI origin. */
+export function getWebUiRedirectUri(corsFrontendEndpoint: string): string {
+  return `${new URL(corsFrontendEndpoint).origin}${WEB_UI_OAUTH_CALLBACK_PATH}`;
+}
 
 /** Validates that a URI is an allowed local CLI loopback callback URI. */
 export function isValidLoopbackRedirectUri(uri: string): boolean {
@@ -65,14 +65,7 @@ export function isValidLoopbackRedirectUri(uri: string): boolean {
   return port >= 1024 && port <= 65535;
 }
 
-/** Zod schema for a valid local CLI loopback redirect URI. */
-export const loopbackRedirectUriSchema = z
-  .string()
-  .refine(isValidLoopbackRedirectUri, {
-    message: 'Must be http://127.0.0.1:<1024-65535>/callback'
-  });
-
-/** Validates a redirect_uri registered by an MCP OAuth 2.1 client. */
+/** Validates a redirect_uri registered by a dynamic OAuth 2.1 client. */
 export function isAllowedOAuthRedirectUri(
   rawUri: string,
   allowedOrigins: readonly string[] = []
@@ -162,8 +155,8 @@ export function isSubjectAllowed(
   return allowedSubject === '*' || allowedSubject === subject;
 }
 
-/** Registered stateless MCP OAuth 2.1 client decoded from its signed client_id. */
-export interface McpOAuthClient {
+/** Registered stateless dynamic OAuth 2.1 client decoded from its signed client_id. */
+export interface DynamicOAuthClient {
   readonly jti: string;
   readonly clientId: string;
   readonly redirectUris: readonly string[];
@@ -174,7 +167,7 @@ export interface McpOAuthClient {
   readonly expiresAt: number;
 }
 
-const mcpClientPayloadSchema = z.object({
+const dynamicClientPayloadSchema = z.object({
   jti: z.string().min(1),
   r: z.array(z.string().min(1)).min(1),
   m: z.enum(['none', 'client_secret_post']),
@@ -184,8 +177,8 @@ const mcpClientPayloadSchema = z.object({
   exp: z.number()
 });
 
-/** Signs a stateless MCP OAuth client_id JWT (and generates client_secret if confidential). */
-export async function issueMcpOAuthClient(
+/** Signs a stateless OAuth client_id JWT (and generates client_secret if confidential). */
+export async function issueDynamicOAuthClient(
   params: {
     redirectUris: readonly string[];
     tokenEndpointAuthMethod: 'none' | 'client_secret_post';
@@ -199,7 +192,7 @@ export async function issueMcpOAuthClient(
 }> {
   const secretKey = await importPKCS8(privateKey, 'EdDSA');
   const issuedAt = Math.floor(Date.now() / 1000);
-  const expiresAt = issuedAt + MCP_CLIENT_TOKEN_TTL_SECONDS;
+  const expiresAt = issuedAt + OAUTH_CLIENT_TOKEN_TTL_SECONDS;
 
   let clientSecret: string | undefined;
   const claims: Record<string, unknown> = {
@@ -219,25 +212,25 @@ export async function issueMcpOAuthClient(
     .setJti(randomUUID())
     .setIssuedAt(issuedAt)
     .setIssuer(ACCESS_TOKEN_ISSUER)
-    .setAudience(MCP_CLIENT_TOKEN_AUDIENCE)
+    .setAudience(OAUTH_CLIENT_TOKEN_AUDIENCE)
     .setExpirationTime(expiresAt)
     .sign(secretKey);
 
   return { clientId, clientSecret, issuedAt, expiresAt };
 }
 
-/** Verifies a stateless MCP OAuth client_id JWT and re-checks allowed redirect origins. */
-export async function verifyMcpOAuthClient(
+/** Verifies a stateless OAuth client_id JWT and re-checks allowed redirect origins. */
+export async function verifyDynamicOAuthClient(
   clientId: string,
   publicKey: string,
   allowedOrigins: readonly string[] = []
-): Promise<McpOAuthClient> {
+): Promise<DynamicOAuthClient> {
   const key = await importSPKI(publicKey, 'EdDSA');
   const { payload } = await jwtVerify(clientId, key, {
     issuer: ACCESS_TOKEN_ISSUER,
-    audience: MCP_CLIENT_TOKEN_AUDIENCE
+    audience: OAUTH_CLIENT_TOKEN_AUDIENCE
   });
-  const parsed = mcpClientPayloadSchema.parse(payload);
+  const parsed = dynamicClientPayloadSchema.parse(payload);
 
   for (const uri of parsed.r) {
     if (!isAllowedOAuthRedirectUri(uri, allowedOrigins)) {
@@ -258,7 +251,7 @@ export async function verifyMcpOAuthClient(
 }
 
 /** Verifies a confidential client_secret against the scrypt hash in the signed client_id. */
-export function verifyMcpClientSecret(
+export function verifyOAuthClientSecret(
   clientSecret: string,
   salt: string,
   expectedHash: string
@@ -268,72 +261,70 @@ export function verifyMcpClientSecret(
 }
 
 /** Login request carried through the Google OAuth `state` parameter. */
-export interface CliLoginState {
+export interface OAuthLoginState {
   readonly redirectUri: string;
   readonly clientState?: string;
   readonly codeChallenge: string;
-  readonly clientJti?: string;
+  readonly clientJti: string;
 }
 
 /** Signs the login state JWT so it cannot be tampered with in the browser. */
-export async function signCliLoginState(
-  state: CliLoginState,
+export async function signOAuthLoginState(
+  state: OAuthLoginState,
   privateKey: string
 ): Promise<string> {
   const secretKey = await importPKCS8(privateKey, 'EdDSA');
   const claims: Record<string, unknown> = {
     rdr: state.redirectUri,
-    cch: state.codeChallenge
+    cch: state.codeChallenge,
+    cid: state.clientJti
   };
   if (state.clientState) {
     claims.cst = state.clientState;
-  }
-  if (state.clientJti) {
-    claims.cid = state.clientJti;
   }
 
   return await new SignJWT(claims)
     .setProtectedHeader({ alg: 'EdDSA' })
     .setIssuedAt()
     .setIssuer(ACCESS_TOKEN_ISSUER)
-    .setAudience(CLI_LOGIN_STATE_AUDIENCE)
-    .setExpirationTime(`${CLI_LOGIN_STATE_TTL_SECONDS}s`)
+    .setAudience(OAUTH_LOGIN_STATE_AUDIENCE)
+    .setExpirationTime(`${OAUTH_LOGIN_STATE_TTL_SECONDS}s`)
     .sign(secretKey);
 }
 
 function isRedirectUriAllowedForClient(
   redirectUri: string,
-  clientJti: string | undefined,
+  clientJti: string,
   allowedOrigins: readonly string[],
-  webUiRedirectUri?: string
+  webUiRedirectUri: string
 ): boolean {
   if (clientJti === WEB_UI_OAUTH_CLIENT_ID) {
-    return webUiRedirectUri !== undefined && redirectUri === webUiRedirectUri;
+    return redirectUri === webUiRedirectUri;
   }
-  if (!clientJti || clientJti === CLI_OAUTH_CLIENT_ID) {
+  if (clientJti === CLI_OAUTH_CLIENT_ID) {
     return isValidLoopbackRedirectUri(redirectUri);
   }
   return isAllowedOAuthRedirectUri(redirectUri, allowedOrigins);
 }
 
 /** Verifies and decodes a signed login state JWT. */
-export async function verifyCliLoginState(
+export async function verifyOAuthLoginState(
   token: string,
   publicKey: string,
-  allowedOrigins: readonly string[] = [],
-  webUiRedirectUri?: string
-): Promise<CliLoginState> {
+  webUiRedirectUri: string,
+  allowedOrigins: readonly string[] = []
+): Promise<OAuthLoginState> {
   const key = await importSPKI(publicKey, 'EdDSA');
   const { payload } = await jwtVerify(token, key, {
     issuer: ACCESS_TOKEN_ISSUER,
-    audience: CLI_LOGIN_STATE_AUDIENCE
+    audience: OAUTH_LOGIN_STATE_AUDIENCE
   });
   const parsed = z
     .object({
       rdr: z.string().min(1),
       cst: z.string().min(1).optional(),
       cch: z.string().min(1),
-      cid: z.string().min(1).optional()
+      cid: z.string().min(1)
     })
     .parse(payload);
 
@@ -356,24 +347,24 @@ export async function verifyCliLoginState(
   };
 }
 
-/** Short-lived exchange code bound to a PKCE challenge, redirect URI, and optional client. */
-export interface CliExchangeCode {
+/** Short-lived exchange code bound to a PKCE challenge, redirect URI, and client. */
+export interface OAuthExchangeCode {
   readonly jti: string;
   readonly subject: string;
   readonly redirectUri: string;
   readonly codeChallenge: string;
-  readonly clientJti?: string;
+  readonly clientJti: string;
   readonly picture?: string;
   readonly expiresAtMs: number;
 }
 
 /** Signs a 60-second PKCE-bound exchange code JWT. */
-export async function signCliExchangeCode(
+export async function signOAuthExchangeCode(
   code: {
     subject: string;
     redirectUri: string;
     codeChallenge: string;
-    clientJti?: string;
+    clientJti: string;
     picture?: string;
   },
   privateKey: string
@@ -381,11 +372,9 @@ export async function signCliExchangeCode(
   const secretKey = await importPKCS8(privateKey, 'EdDSA');
   const claims: Record<string, unknown> = {
     rdr: code.redirectUri,
-    cch: code.codeChallenge
+    cch: code.codeChallenge,
+    cid: code.clientJti
   };
-  if (code.clientJti) {
-    claims.cid = code.clientJti;
-  }
   if (code.picture) {
     claims.pic = code.picture;
   }
@@ -395,23 +384,23 @@ export async function signCliExchangeCode(
     .setJti(randomUUID())
     .setIssuedAt()
     .setIssuer(ACCESS_TOKEN_ISSUER)
-    .setAudience(CLI_EXCHANGE_CODE_AUDIENCE)
+    .setAudience(OAUTH_EXCHANGE_CODE_AUDIENCE)
     .setSubject(code.subject)
-    .setExpirationTime(`${CLI_EXCHANGE_CODE_TTL_SECONDS}s`)
+    .setExpirationTime(`${OAUTH_EXCHANGE_CODE_TTL_SECONDS}s`)
     .sign(secretKey);
 }
 
 /** Verifies and decodes a signed exchange code JWT. */
-export async function verifyCliExchangeCode(
+export async function verifyOAuthExchangeCode(
   token: string,
   publicKey: string,
-  allowedOrigins: readonly string[] = [],
-  webUiRedirectUri?: string
-): Promise<CliExchangeCode> {
+  webUiRedirectUri: string,
+  allowedOrigins: readonly string[] = []
+): Promise<OAuthExchangeCode> {
   const key = await importSPKI(publicKey, 'EdDSA');
   const { payload } = await jwtVerify(token, key, {
     issuer: ACCESS_TOKEN_ISSUER,
-    audience: CLI_EXCHANGE_CODE_AUDIENCE
+    audience: OAUTH_EXCHANGE_CODE_AUDIENCE
   });
   const parsed = z
     .object({
@@ -419,7 +408,7 @@ export async function verifyCliExchangeCode(
       sub: z.string().min(1),
       rdr: z.string().min(1),
       cch: z.string().min(1),
-      cid: z.string().min(1).optional(),
+      cid: z.string().min(1),
       pic: z.string().min(1).optional(),
       exp: z.number()
     })

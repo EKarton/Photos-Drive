@@ -17,7 +17,8 @@ export const fakeAuthEnv = {
   ACCESS_TOKEN_ALLOWED_SUBJECT: '*',
   GOOGLE_CLIENT_ID: 'fake-client-id',
   GOOGLE_CLIENT_SECRET: 'fake-client-secret',
-  GOOGLE_CALLBACK_URI: 'http://localhost:3000/auth/google/callback',
+  OAUTH_GOOGLE_CALLBACK_URI:
+    'https://api.example.com/auth/v1/oauth/google/callback',
   VAULT_FILE_PATH: '/tmp/vault.json',
   CORS_FRONTEND_ENDPOINT: 'http://localhost:4200'
 };
