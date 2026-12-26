@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { PhotosDriveClient } from './api/photosDriveClient.js';
-import { SystemBrowserOpener } from './auth/browser.js';
 import { SystemClock } from './auth/clock.js';
 import { LocalMcpAuthAdapter } from './auth/mcpAuthAdapter.js';
 import { SessionManager } from './auth/sessionManager.js';
@@ -45,8 +44,6 @@ async function main(): Promise<void> {
 
   const sessionManager = new SessionManager({
     apiUrl: config.apiUrl,
-    openBrowser: config.openBrowser,
-    browserOpener: new SystemBrowserOpener(),
     clock
   });
 

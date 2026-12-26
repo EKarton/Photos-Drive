@@ -182,12 +182,6 @@ Add a remote Streamable HTTP MCP server pointing to `https://<your-mcp-host>/mcp
 | `PHOTOS_DRIVE_CLIP_MODEL`      | No       | `Xenova/clip-vit-large-patch14` | HuggingFace CLIP text model (must match stored image embeddings).   |
 | `PHOTOS_DRIVE_CLIP_DTYPE`      | No       | `fp32`                          | ONNX dtype (`fp32`, `fp16`, `q8`, `int8`, `uint8`, `q4`).           |
 
-### Local (`stdio`) Mode Only
-
-| Variable                    | Required | Default | Description                                                           |
-| :-------------------------- | :------- | :------ | :-------------------------------------------------------------------- |
-| `PHOTOS_DRIVE_OPEN_BROWSER` | No       | `true`  | Set to `false` to print sign-in links without auto-opening a browser. |
-
 ### Hosted (`http`) Mode Only
 
 | Variable                           | Required | Default                  | Description                                                                           |

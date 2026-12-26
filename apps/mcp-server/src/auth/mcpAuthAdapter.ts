@@ -154,18 +154,12 @@ export class LocalMcpAuthAdapter implements McpAuthAdapter {
     result: SignInRequiredResult,
     prefix: string
   ): CallToolResult {
-    const lines = [prefix];
-    if (result.browserOpened) {
-      lines.push(
-        'A browser window was opened for Google Sign-In. If it did not appear, open this link:'
-      );
-    } else {
-      lines.push('Open this link in your browser to sign in with Google:');
-    }
-    lines.push(result.authorizeUrl);
-    lines.push(
+    const lines = [
+      prefix,
+      'Open this link in your browser to sign in with Google:',
+      result.authorizeUrl,
       'After completing sign-in in your browser, retry your request. Your session stays in memory only and expires automatically.'
-    );
+    ];
 
     const lastError = this.sessionManager.getLastLoginError();
     if (lastError) {
