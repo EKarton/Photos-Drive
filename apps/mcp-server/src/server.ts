@@ -5,13 +5,19 @@ import {
   ForbiddenError,
   PhotosDriveApiError,
   PhotosDriveClient,
-  UnauthorizedError
+  UnauthorizedError,
+  type MediaItem
 } from './api/photosDriveClient.js';
-import { SessionManager, SignInRequiredResult } from './auth/sessionManager.js';
+import type { McpAuthAdapter, ToolAuthExtra } from './auth/mcpAuthAdapter.js';
 import type { TextEmbedder } from './embeddings/textEmbedder.js';
 
 export const SERVER_NAME = 'photos-drive-mcp';
 export const SERVER_VERSION = '0.1.0';
+
+const THUMBNAIL_SIZE = 384;
+const DETAIL_IMAGE_SIZE = 800;
+const DEFAULT_SEARCH_LIMIT = 10;
+const MAX_SEARCH_LIMIT = 20;
 
 const SERVER_INSTRUCTIONS = [
   'Photos Drive MCP server lets you browse and search a user’s Photos Drive library.',
@@ -19,11 +25,12 @@ const SERVER_INSTRUCTIONS = [
   'If any tool reports that sign-in is required, show the user the sign-in URL and ask them to finish signing in in their browser, then retry the original request once they confirm.',
   'Use `search_photos_by_text` for semantic visual queries (e.g. "sunset at the beach", "ramen in Tokyo", "dog playing in snow").',
   'Use `search_photos` for structured filtering by album, date range, or GPS coordinates/radius, and `list_albums` to discover album IDs first.',
-  'Use `get_photo_image` when the user wants to view or visually inspect specific photos from search results.'
+  'All photo tools (`search_photos_by_text`, `search_photos`, and `get_photo_details`) automatically include resized photo images directly in their results — display these images inline to the user.',
+  'Use `get_photo_details` when the user wants full metadata and a larger (800x800) preview of a specific photo.'
 ].join(' ');
 
 export interface PhotosDriveMcpDependencies {
-  readonly sessionManager: SessionManager;
+  readonly authAdapter: McpAuthAdapter;
   readonly apiClient: PhotosDriveClient;
   readonly textEmbedder: TextEmbedder;
 }
@@ -42,74 +49,31 @@ const mediaItemIdSchema = z
 export function createPhotosDriveMcpServer(
   deps: PhotosDriveMcpDependencies
 ): McpServer {
-  const { sessionManager, apiClient, textEmbedder } = deps;
+  const { authAdapter, apiClient, textEmbedder } = deps;
 
   const server = new McpServer(
     { name: SERVER_NAME, version: SERVER_VERSION },
     { instructions: SERVER_INSTRUCTIONS }
   );
 
-  const formatSignInPrompt = (
-    result: SignInRequiredResult,
-    prefix: string
-  ): CallToolResult => {
-    const lines = [prefix];
-    if (result.browserOpened) {
-      lines.push(
-        'A browser window was opened for Google Sign-In. If it did not appear, open this link:'
-      );
-    } else {
-      lines.push('Open this link in your browser to sign in with Google:');
-    }
-    lines.push(result.authorizeUrl);
-    lines.push(
-      'After completing sign-in in your browser, retry your request. Your session stays in memory only and expires automatically.'
-    );
-
-    const lastError = sessionManager.getLastLoginError();
-    if (lastError) {
-      lines.push(`Previous sign-in attempt note: ${lastError}`);
-    }
-
-    return {
-      content: [{ type: 'text', text: lines.join('\n\n') }]
-    };
-  };
-
   const withAuth = async (
+    extra: ToolAuthExtra,
     action: (accessToken: string) => Promise<CallToolResult>
   ): Promise<CallToolResult> => {
-    const token = sessionManager.getAccessToken();
-    if (!token) {
-      const signIn = await sessionManager.beginSignIn();
-      if (signIn.status === 'sign_in_required') {
-        return formatSignInPrompt(
-          signIn,
-          'Sign-in to Photos Drive is required before running this request.'
-        );
-      }
-      return await action(sessionManager.getAccessToken()!);
+    const resolved = await authAdapter.resolveToken(extra);
+    if (!resolved.ok) {
+      return resolved.response;
     }
 
     try {
-      return await action(token);
+      return await action(resolved.accessToken);
     } catch (error) {
       if (error instanceof UnauthorizedError) {
-        sessionManager.clearSession();
-        const signIn = await sessionManager.beginSignIn();
-        if (signIn.status === 'sign_in_required') {
-          return formatSignInPrompt(
-            signIn,
-            'Your Photos Drive session has expired and you have been signed out.'
-          );
-        }
+        return await authAdapter.handleUnauthorized();
       }
 
       if (error instanceof ForbiddenError) {
-        sessionManager.clearSession();
-        return errorResult(
-          `${error.message}. Your session was cleared; sign in with an authorized Google account.`
-        );
+        return authAdapter.handleForbidden(error.message);
       }
 
       if (error instanceof PhotosDriveApiError) {
@@ -124,62 +88,66 @@ export function createPhotosDriveMcpServer(
     }
   };
 
-  server.registerTool(
-    'sign_in',
-    {
-      title: 'Sign in to Photos Drive',
-      description:
-        'Starts a secure browser Google Sign-In flow (PKCE) for Photos Drive and returns the sign-in URL immediately without blocking.',
-      annotations: {
-        readOnlyHint: true,
-        idempotentHint: true,
-        openWorldHint: true
-      }
-    },
-    async () => {
-      const result = await sessionManager.beginSignIn();
-      if (result.status === 'already_signed_in') {
-        return textResult(
-          `Already signed in to Photos Drive (session expires at ${result.expiresAt}, ~${Math.ceil(result.remainingSeconds / 60)} min remaining).`
-        );
-      }
-      return formatSignInPrompt(result, 'Google Sign-In started.');
+  const fetchImages = async (
+    token: string,
+    mediaItems: readonly MediaItem[],
+    size: number
+  ): Promise<{
+    imageBlocks: Array<{ type: 'image'; data: string; mimeType: string }>;
+    inlinedImages: Array<{
+      index: number;
+      mediaItemId: string;
+      fileName: string;
+      dateTaken?: string;
+    }>;
+  }> => {
+    if (mediaItems.length === 0) {
+      return { imageBlocks: [], inlinedImages: [] };
     }
-  );
 
-  server.registerTool(
-    'auth_status',
-    {
-      title: 'Check Photos Drive auth status',
-      description:
-        'Checks whether you are currently signed in to Photos Drive and how much time remains before automatic sign-out.',
-      annotations: {
-        readOnlyHint: true,
-        idempotentHint: true,
-        openWorldHint: false
-      }
-    },
-    async () => jsonResult(sessionManager.getStatus())
-  );
+    const settled = await Promise.allSettled(
+      mediaItems.map(async (item) => {
+        const image = await apiClient.getMediaItemImage(token, item.id, {
+          width: size,
+          height: size
+        });
+        return { item, image };
+      })
+    );
 
-  server.registerTool(
-    'sign_out',
-    {
-      title: 'Sign out of Photos Drive',
-      description:
-        'Immediately clears your in-memory Photos Drive session and cancels any pending sign-in.',
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false
+    const imageBlocks: Array<{
+      type: 'image';
+      data: string;
+      mimeType: string;
+    }> = [];
+    const inlinedImages: Array<{
+      index: number;
+      mediaItemId: string;
+      fileName: string;
+      dateTaken?: string;
+    }> = [];
+
+    for (const entry of settled) {
+      if (entry.status === 'fulfilled') {
+        const index = imageBlocks.length;
+        imageBlocks.push({
+          type: 'image',
+          data: entry.value.image.base64Data,
+          mimeType: entry.value.image.mimeType
+        });
+        inlinedImages.push({
+          index,
+          mediaItemId: entry.value.item.id,
+          fileName: entry.value.item.fileName,
+          dateTaken: entry.value.item.dateTaken
+        });
       }
-    },
-    async () => {
-      sessionManager.signOut();
-      return textResult('Signed out of Photos Drive.');
     }
-  );
+
+    return { imageBlocks, inlinedImages };
+  };
+
+  authAdapter.registerTools(server);
 
   server.registerTool(
     'list_albums',
@@ -213,8 +181,8 @@ export function createPhotosDriveMcpServer(
         openWorldHint: true
       }
     },
-    async (args) =>
-      withAuth(async (token) => {
+    async (args, extra) =>
+      withAuth(extra, async (token) => {
         const res = await apiClient.listAlbums(token, args);
         return jsonResult(res);
       })
@@ -237,8 +205,8 @@ export function createPhotosDriveMcpServer(
         openWorldHint: true
       }
     },
-    async ({ albumId }) =>
-      withAuth(async (token) => {
+    async ({ albumId }, extra) =>
+      withAuth(extra, async (token) => {
         const res = await apiClient.getAlbumDetails(token, albumId);
         return jsonResult(res);
       })
@@ -249,7 +217,7 @@ export function createPhotosDriveMcpServer(
     {
       title: 'Search photos by metadata',
       description:
-        'Searches Photos Drive by album (optionally recursive), date range, and/or GPS location radius. For natural-language visual descriptions (e.g. "ramen" or "beach sunset"), use search_photos_by_text instead.',
+        'Searches Photos Drive by album (optionally recursive), date range, and/or GPS location radius. Always returns matching metadata along with resized thumbnail images.',
       inputSchema: {
         albumId: albumIdSchema
           .optional()
@@ -305,9 +273,11 @@ export function createPhotosDriveMcpServer(
           .number()
           .int()
           .min(1)
-          .max(50)
-          .default(25)
-          .describe('Number of photos to return (1-50).'),
+          .max(MAX_SEARCH_LIMIT)
+          .default(DEFAULT_SEARCH_LIMIT)
+          .describe(
+            `Number of photos to return (1-${MAX_SEARCH_LIMIT}). Each returned photo includes a thumbnail image.`
+          ),
         pageToken: z
           .string()
           .optional()
@@ -319,7 +289,7 @@ export function createPhotosDriveMcpServer(
         openWorldHint: true
       }
     },
-    async (args) => {
+    async (args, extra) => {
       const geoCount = [args.latitude, args.longitude, args.rangeMeters].filter(
         (v) => v !== undefined
       ).length;
@@ -329,9 +299,31 @@ export function createPhotosDriveMcpServer(
         );
       }
 
-      return withAuth(async (token) => {
+      return withAuth(extra, async (token) => {
         const res = await apiClient.searchMediaItems(token, args);
-        return jsonResult(res);
+        const { imageBlocks, inlinedImages } = await fetchImages(
+          token,
+          res.mediaItems,
+          THUMBNAIL_SIZE
+        );
+
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(
+                {
+                  mediaItems: res.mediaItems,
+                  nextPageToken: res.nextPageToken,
+                  inlinedImages
+                },
+                null,
+                2
+              )
+            },
+            ...imageBlocks
+          ]
+        };
       });
     }
   );
@@ -341,7 +333,7 @@ export function createPhotosDriveMcpServer(
     {
       title: 'Search photos by natural-language description',
       description:
-        'Semantically searches Photos Drive using a local CLIP text encoder and vector search. Great for visual descriptions like "sunset over mountains", "sushi dinner", or "golden retriever".',
+        'Semantically searches Photos Drive using a local CLIP text encoder and vector search. Always returns matching metadata along with resized thumbnail images.',
       inputSchema: {
         query: z
           .string()
@@ -371,9 +363,11 @@ export function createPhotosDriveMcpServer(
           .number()
           .int()
           .min(1)
-          .max(50)
-          .default(15)
-          .describe('Maximum number of matching photos to return (1-50).')
+          .max(MAX_SEARCH_LIMIT)
+          .default(DEFAULT_SEARCH_LIMIT)
+          .describe(
+            `Maximum number of matching photos to return (1-${MAX_SEARCH_LIMIT}). Each returned photo includes a thumbnail image.`
+          )
       },
       annotations: {
         readOnlyHint: true,
@@ -381,14 +375,11 @@ export function createPhotosDriveMcpServer(
         openWorldHint: true
       }
     },
-    async ({
-      query,
-      earliestDateTaken,
-      latestDateTaken,
-      withinMediaItemIds,
-      topK
-    }) =>
-      withAuth(async (token) => {
+    async (
+      { query, earliestDateTaken, latestDateTaken, withinMediaItemIds, topK },
+      extra
+    ) =>
+      withAuth(extra, async (token) => {
         const queryEmbedding = await textEmbedder.embedText(query);
         const res = await apiClient.vectorSearchMediaItems(token, {
           queryEmbedding,
@@ -397,11 +388,30 @@ export function createPhotosDriveMcpServer(
           withinMediaItemIds,
           topK
         });
-        return jsonResult({
-          query,
-          count: res.mediaItems.length,
-          mediaItems: res.mediaItems
-        });
+        const { imageBlocks, inlinedImages } = await fetchImages(
+          token,
+          res.mediaItems,
+          THUMBNAIL_SIZE
+        );
+
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(
+                {
+                  query,
+                  count: res.mediaItems.length,
+                  inlinedImages,
+                  mediaItems: res.mediaItems
+                },
+                null,
+                2
+              )
+            },
+            ...imageBlocks
+          ]
+        };
       })
   );
 
@@ -410,7 +420,7 @@ export function createPhotosDriveMcpServer(
     {
       title: 'Get photo details',
       description:
-        'Fetches metadata for a single photo or video (fileName, dateTaken, dimensions, albumId, GPS location, mimeType).',
+        'Fetches metadata for a single photo or video (fileName, dateTaken, dimensions, albumId, GPS location, mimeType) along with a resized (800x800) preview image.',
       inputSchema: {
         mediaItemId: mediaItemIdSchema.describe(
           'Media item ID ("<clientId>:<objectId>").'
@@ -422,67 +432,28 @@ export function createPhotosDriveMcpServer(
         openWorldHint: true
       }
     },
-    async ({ mediaItemId }) =>
-      withAuth(async (token) => {
+    async ({ mediaItemId }, extra) =>
+      withAuth(extra, async (token) => {
         const res = await apiClient.getMediaItemDetails(token, mediaItemId);
-        return jsonResult(res);
-      })
-  );
+        const { imageBlocks } = await fetchImages(
+          token,
+          [res],
+          DETAIL_IMAGE_SIZE
+        );
 
-  server.registerTool(
-    'get_photo_image',
-    {
-      title: 'Fetch photo image',
-      description:
-        'Downloads a resized copy of a photo so you can inspect it visually. Keep width/height modest (default 800x800) to avoid oversized payloads.',
-      inputSchema: {
-        mediaItemId: mediaItemIdSchema.describe(
-          'Media item ID ("<clientId>:<objectId>").'
-        ),
-        width: z
-          .number()
-          .int()
-          .min(64)
-          .max(2048)
-          .default(800)
-          .describe('Requested max width in pixels (64-2048).'),
-        height: z
-          .number()
-          .int()
-          .min(64)
-          .max(2048)
-          .default(800)
-          .describe('Requested max height in pixels (64-2048).')
-      },
-      annotations: {
-        readOnlyHint: true,
-        idempotentHint: true,
-        openWorldHint: true
-      }
-    },
-    async ({ mediaItemId, width, height }) =>
-      withAuth(async (token) => {
-        const image = await apiClient.getMediaItemImage(token, mediaItemId, {
-          width,
-          height
-        });
         return {
           content: [
             {
-              type: 'image',
-              data: image.base64Data,
-              mimeType: image.mimeType
-            }
+              type: 'text',
+              text: JSON.stringify(res, null, 2)
+            },
+            ...imageBlocks
           ]
         };
       })
   );
 
   return server;
-}
-
-function textResult(text: string): CallToolResult {
-  return { content: [{ type: 'text', text }] };
 }
 
 function jsonResult(data: unknown): CallToolResult {

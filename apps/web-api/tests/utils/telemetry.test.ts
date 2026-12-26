@@ -30,7 +30,8 @@ describe('telemetry', () => {
       ...fakeAuthEnv,
       OTEL_SERVICE_NAME: 'custom-photos-api',
       OTEL_EXPORTER_OTLP_ENDPOINT: 'http://localhost:4318',
-      OTEL_EXPORTER_OTLP_HEADERS: 'api-key=test'
+      OTEL_EXPORTER_OTLP_HEADERS: 'api-key=test',
+      OTEL_EXPORTER_OTLP_TIMEOUT: '100'
     });
 
     const config = getAppConfig();

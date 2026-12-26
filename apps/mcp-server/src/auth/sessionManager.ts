@@ -1,4 +1,3 @@
-import type { BrowserOpener } from './browser.js';
 import type { Clock } from './clock.js';
 import {
   LoopbackLoginStarter,
@@ -31,7 +30,6 @@ export interface AlreadySignedInResult {
 export interface SignInRequiredResult {
   readonly status: 'sign_in_required';
   readonly authorizeUrl: string;
-  readonly browserOpened: boolean;
   readonly reusedPendingLogin: boolean;
 }
 
@@ -39,9 +37,7 @@ export type BeginSignInResult = AlreadySignedInResult | SignInRequiredResult;
 
 export interface SessionManagerOptions {
   readonly apiUrl: string;
-  readonly openBrowser: boolean;
   readonly startLoginFn?: LoopbackLoginStarter;
-  readonly browserOpener: BrowserOpener;
   readonly clock: Clock;
 }
 
@@ -51,9 +47,7 @@ export interface SessionManagerOptions {
  */
 export class SessionManager {
   private readonly apiUrl: string;
-  private readonly shouldOpenBrowser: boolean;
   private readonly startLoginFn: LoopbackLoginStarter;
-  private readonly browserOpener: BrowserOpener;
   private readonly clock: Clock;
 
   private session: ActiveSession | null = null;
@@ -62,9 +56,7 @@ export class SessionManager {
 
   constructor(options: SessionManagerOptions) {
     this.apiUrl = options.apiUrl;
-    this.shouldOpenBrowser = options.openBrowser;
     this.startLoginFn = options.startLoginFn ?? startLoopbackLogin;
-    this.browserOpener = options.browserOpener;
     this.clock = options.clock;
   }
 
@@ -130,7 +122,6 @@ export class SessionManager {
       return {
         status: 'sign_in_required',
         authorizeUrl: this.pendingLogin.authorizeUrl,
-        browserOpened: false,
         reusedPendingLogin: true
       };
     }
@@ -158,14 +149,9 @@ export class SessionManager {
       }
     );
 
-    const browserOpened = this.shouldOpenBrowser
-      ? await this.browserOpener.open(pending.authorizeUrl)
-      : false;
-
     return {
       status: 'sign_in_required',
       authorizeUrl: pending.authorizeUrl,
-      browserOpened,
       reusedPendingLogin: false
     };
   }

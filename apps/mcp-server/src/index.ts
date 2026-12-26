@@ -1,23 +1,17 @@
 #!/usr/bin/env node
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { PhotosDriveClient } from './api/photosDriveClient.js';
-import { SystemBrowserOpener } from './auth/browser.js';
 import { SystemClock } from './auth/clock.js';
+import { LocalMcpAuthAdapter } from './auth/mcpAuthAdapter.js';
 import { SessionManager } from './auth/sessionManager.js';
 import { ConfigError, loadConfig } from './config.js';
 import { ClipTextEmbedder } from './embeddings/clipTextEmbedder.js';
+import { createHostedMcpApp } from './httpApp.js';
 import { createPhotosDriveMcpServer } from './server.js';
 
 async function main(): Promise<void> {
   const config = loadConfig();
-
-  const sessionManager = new SessionManager({
-    apiUrl: config.apiUrl,
-    openBrowser: config.openBrowser,
-    browserOpener: new SystemBrowserOpener(),
-    clock: new SystemClock()
-  });
-
+  const clock = new SystemClock();
   const apiClient = new PhotosDriveClient(config.apiUrl);
   const textEmbedder = new ClipTextEmbedder({
     modelName: config.clipModel,
@@ -25,8 +19,36 @@ async function main(): Promise<void> {
     cacheDir: config.modelCacheDir
   });
 
+  if (config.transport === 'http') {
+    const app = createHostedMcpApp({
+      config,
+      apiClient,
+      textEmbedder,
+      clock
+    });
+
+    const httpServer = app.listen(config.port, config.httpHost, () => {
+      console.error('Photos Drive MCP HTTP server listening on /mcp.');
+    });
+
+    const shutdown = () => {
+      httpServer.close(() => {
+        process.exit(0);
+      });
+    };
+
+    process.once('SIGINT', shutdown);
+    process.once('SIGTERM', shutdown);
+    return;
+  }
+
+  const sessionManager = new SessionManager({
+    apiUrl: config.apiUrl,
+    clock
+  });
+
   const server = createPhotosDriveMcpServer({
-    sessionManager,
+    authAdapter: new LocalMcpAuthAdapter(sessionManager),
     apiClient,
     textEmbedder
   });

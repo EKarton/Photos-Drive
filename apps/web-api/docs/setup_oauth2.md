@@ -34,7 +34,7 @@ This document outlines how to create your own OAuth2 client and obtain your clie
 
    ![Consent to ToS and create screen](./images/setup_oauth2/image-11.png)
 
-4. Create a Web App OAuth2 client. Set `http://localhost:4200` as the authorized JavaScript origins, and `http://localhost:4200/auth/v1/google/callback` as the authorized redirect uri:
+4. Create a Web App OAuth2 client. Set `http://localhost:3000/auth/v1/oauth/google/callback` (your Web API's unified OAuth callback URI) as the authorized redirect URI:
 
    ![Click on Create OAuth client](./images/setup_oauth2/image-12.png)
 
