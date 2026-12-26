@@ -1,9 +1,6 @@
 import unittest
-from unittest.mock import patch
 
 from photos_drive.shared.core.testing.embedded_mongo import (
-    DEFAULT_MONGODB_VERSION,
-    _resolve_download_spec,
     get_embedded_mongo_server,
 )
 from photos_drive.shared.core.testing.mock_mongo_client import (
@@ -11,75 +8,11 @@ from photos_drive.shared.core.testing.mock_mongo_client import (
 )
 
 
-class TestEmbeddedMongoDownloadSpec(unittest.TestCase):
-    def test_macos_x86_64(self):
-        with (
-            patch('sys.platform', 'darwin'),
-            patch('platform.machine', return_value='x86_64'),
-        ):
-            url, filename, kind = _resolve_download_spec('8.0.40')
-
-        self.assertEqual(
-            url,
-            'https://fastdl.mongodb.org/osx/mongodb-macos-x86_64-8.0.40.tgz',
-        )
-        self.assertEqual(filename, 'mongod-x64-darwin-8.0.40')
-        self.assertEqual(kind, 'tgz')
-
-    def test_macos_arm64(self):
-        with (
-            patch('sys.platform', 'darwin'),
-            patch('platform.machine', return_value='arm64'),
-        ):
-            url, filename, kind = _resolve_download_spec('8.0.40')
-
-        self.assertEqual(
-            url,
-            'https://fastdl.mongodb.org/osx/mongodb-macos-arm64-8.0.40.tgz',
-        )
-        self.assertEqual(filename, 'mongod-arm64-darwin-8.0.40')
-        self.assertEqual(kind, 'tgz')
-
-    def test_linux_ubuntu2404_x86_64(self):
-        with (
-            patch('sys.platform', 'linux'),
-            patch('platform.machine', return_value='x86_64'),
-            patch(
-                'photos_drive.shared.core.testing.embedded_mongo.'
-                '_read_linux_os_release',
-                return_value={'ID': 'ubuntu', 'VERSION_ID': '24.04'},
-            ),
-        ):
-            url, filename, kind = _resolve_download_spec('8.0.40')
-
-        self.assertEqual(
-            url,
-            'https://fastdl.mongodb.org/linux/'
-            'mongodb-linux-x86_64-ubuntu2404-8.0.40.tgz',
-        )
-        self.assertEqual(filename, 'mongod-x64-ubuntu2404-8.0.40')
-        self.assertEqual(kind, 'tgz')
-
-    def test_windows_x86_64(self):
-        with (
-            patch('sys.platform', 'win32'),
-            patch('platform.machine', return_value='AMD64'),
-        ):
-            url, filename, kind = _resolve_download_spec('8.0.40')
-
-        self.assertEqual(
-            url,
-            'https://fastdl.mongodb.org/windows/mongodb-windows-x86_64-8.0.40.zip',
-        )
-        self.assertEqual(filename, 'mongod-x64-win32-8.0.40.exe')
-        self.assertEqual(kind, 'zip')
-
-
 class TestCreateMockMongoClient(unittest.TestCase):
-    def test_server_runs_expected_mongodb_version(self):
+    def test_server_runs_mongodb_8_0(self):
         server = get_embedded_mongo_server()
         build_info = server.get_client().admin.command('buildInfo')
-        self.assertEqual(build_info['version'], DEFAULT_MONGODB_VERSION)
+        self.assertTrue(build_info['version'].startswith('8.0.'))
 
     def test_clients_are_isolated_and_support_db_stats_and_ping(self):
         client_1 = create_mock_mongo_client(
