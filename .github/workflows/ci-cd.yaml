@@ -28,10 +28,11 @@ jobs:
       cli_client: ${{ steps.filter.outputs.cli_client }}
       web_api: ${{ steps.filter.outputs.web_api }}
       web_ui: ${{ steps.filter.outputs.web_ui }}
+      mcp_server: ${{ steps.filter.outputs.mcp_server }}
       workflow: ${{ steps.filter.outputs.workflow }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -53,6 +54,10 @@ jobs:
               - 'apps/web-ui/**'
               - '!apps/web-ui/**/*.md'
               - '!apps/web-ui/docs/**'
+            mcp_server:
+              - 'apps/mcp-server/**'
+              - '!apps/mcp-server/**/*.md'
+              - '!apps/mcp-server/docs/**'
             workflow:
               - '.github/workflows/ci-cd.yaml'
 
@@ -69,7 +74,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -101,7 +106,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -132,7 +137,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -218,7 +223,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -292,7 +297,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
@@ -322,7 +327,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
@@ -359,7 +364,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -383,7 +388,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -399,7 +404,7 @@ jobs:
 
       - name: Extract Docker metadata
         id: docker-metadata
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ekarton/photos-drive-webapi
           tags: |
@@ -473,12 +478,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
           cache-dependency-path: apps/web-ui/package-lock.json
 
@@ -498,12 +503,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
           cache-dependency-path: apps/web-ui/package-lock.json
 
@@ -523,12 +528,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
           cache-dependency-path: apps/web-ui/package-lock.json
 
@@ -553,12 +558,12 @@ jobs:
       options: --ipc=host
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
           cache-dependency-path: apps/web-ui/package-lock.json
 
@@ -571,7 +576,7 @@ jobs:
 
       - name: Upload Playwright visual diff report on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: web-ui-visual-diff-report
           path: |
@@ -606,6 +611,99 @@ jobs:
         run: curl -f -X POST "${{ secrets.NETLIFY_DEPLOY_PROD_APP_HOOK_URL }}"
 
   # =========================================================================
+  # MCP Server (apps/mcp-server)
+  # =========================================================================
+  mcp-server-lint:
+    name: MCP Server - Lint
+    needs: [changes]
+    if: >-
+      needs.changes.outputs.mcp_server == 'true' ||
+      (github.event_name == 'pull_request' && needs.changes.outputs.workflow == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "9.6.0"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/mcp-server/pnpm-lock.yaml
+
+      - name: Install dependencies and lint
+        working-directory: ./apps/mcp-server
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm lint
+
+  mcp-server-test:
+    name: MCP Server - Test
+    needs: [changes]
+    if: >-
+      needs.changes.outputs.mcp_server == 'true' ||
+      (github.event_name == 'pull_request' && needs.changes.outputs.workflow == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "9.6.0"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/mcp-server/pnpm-lock.yaml
+
+      - name: Install dependencies and run tests
+        working-directory: ./apps/mcp-server
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm test
+
+  mcp-server-build:
+    name: MCP Server - Build
+    needs: [changes]
+    if: >-
+      needs.changes.outputs.mcp_server == 'true' ||
+      (github.event_name == 'pull_request' && needs.changes.outputs.workflow == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "9.6.0"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/mcp-server/pnpm-lock.yaml
+
+      - name: Install dependencies and build
+        working-directory: ./apps/mcp-server
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+  # =========================================================================
   # Branch Protection Gate (require ONLY "CI Gate" in GitHub Branch Protection)
   # =========================================================================
   ci-gate:
@@ -622,6 +720,9 @@ jobs:
       - web-ui-test
       - web-ui-build
       - web-ui-visual-tests
+      - mcp-server-lint
+      - mcp-server-test
+      - mcp-server-build
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

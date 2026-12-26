@@ -92,8 +92,7 @@
               }
             ],
             "styles": ["src/styles.css"],
-            "scripts": [],
-            "builderMode": "browser"
+            "scripts": []
           }
         },
         "lint": {

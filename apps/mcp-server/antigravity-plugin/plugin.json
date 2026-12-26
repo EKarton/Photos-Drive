@@ -1,0 +1,11 @@
+{
+  "name": "photos-drive",
+  "displayName": "Photos Drive",
+  "version": "0.1.0",
+  "description": "Search and browse your Photos Drive library by natural-language description, album, date, or GPS location using secure Google Sign-In.",
+  "suggestedPrompts": [
+    "Find photos of ramen or street food from my Japan trip",
+    "Show me my top-level Photos Drive albums",
+    "Search for photos taken near Tokyo in May 2025"
+  ]
+}

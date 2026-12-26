@@ -68,3 +68,22 @@ updates:
         update-types:
           - "minor"
           - "patch"
+
+  - package-ecosystem: "npm"
+    directory: "/apps/mcp-server"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(mcp-server)"
+    groups:
+      mcp-server-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    ignore:
+      # v4 pulls onnxruntime-node >= 1.30, which drops Intel Mac (darwin/x64) native bindings.
+      - dependency-name: "@huggingface/transformers"
+        update-types: ["version-update:semver-major"]

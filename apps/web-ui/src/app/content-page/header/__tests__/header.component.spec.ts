@@ -61,7 +61,7 @@ describe('HeaderComponent', () => {
     fixture.detectChanges();
 
     router = TestBed.inject(Router);
-    router.navigateByUrl('/albums/1234');
+    await router.navigateByUrl('/albums/1234');
 
     store = TestBed.inject(MockStore);
     spyOn(store, 'dispatch');
@@ -105,8 +105,8 @@ describe('HeaderComponent', () => {
     );
   });
 
-  it('should highlight the Albums tab when the user is on the /albums/:albumId route', () => {
-    router.navigateByUrl('/albums/1234');
+  it('should highlight the Albums tab when the user is on the /albums/:albumId route', async () => {
+    await router.navigateByUrl('/albums/1234');
     fixture.detectChanges();
 
     expect(

@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { DynamicStructuredTool } from 'langchain/tools';
+import { DynamicStructuredTool } from '@langchain/core/tools';
 import { z } from 'zod';
 
 export const CurrentTimeInputSchema = z.object({});

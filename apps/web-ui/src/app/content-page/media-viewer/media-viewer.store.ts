@@ -41,11 +41,9 @@ export class MediaViewerStore extends ComponentStore<MediaViewerState> {
     (state) => state.gMediaItemResult,
   );
 
-  private readonly clearStates = this.updater(
-    (): MediaViewerState => ({
-      ...INITIAL_STATE,
-    }),
-  );
+  private readonly clearStates = this.updater((): MediaViewerState => ({
+    ...INITIAL_STATE,
+  }));
 
   private readonly setMediaItemResult = this.updater(
     (
