@@ -100,6 +100,44 @@ describe('GPhotosClient', () => {
       expect(gphotosClient.getCredentials().token).toBe(newAccessToken);
     });
 
+    it('should capture rotated refresh_token and expires_in on refresh', async () => {
+      nock('https://oauth2.googleapis.com').post('/token').reply(200, {
+        access_token: 'new_at',
+        refresh_token: 'rotated_rt',
+        expires_in: 3600
+      });
+
+      const gphotosClient = new GPhotosClient('Test Account', credentials);
+      await gphotosClient.refreshCredentials();
+
+      expect(gphotosClient.getCredentials().token).toBe('new_at');
+      expect(gphotosClient.getCredentials().refreshToken).toBe('rotated_rt');
+      expect(gphotosClient.getCredentials().expiresAt).toBeInstanceOf(Date);
+    });
+
+    it('should coalesce concurrent local refreshes and skip stale failedVersion', async () => {
+      let calls = 0;
+      nock('https://oauth2.googleapis.com')
+        .post('/token')
+        .delay(25)
+        .reply(200, () => {
+          calls += 1;
+          return { access_token: 'singleflight_at' };
+        });
+
+      const gphotosClient = new GPhotosClient('Test Account', credentials);
+      await Promise.all([
+        gphotosClient.refreshCredentials(0),
+        gphotosClient.refreshCredentials(0)
+      ]);
+      expect(calls).toBe(1);
+      expect(gphotosClient.getCredentials().token).toBe('singleflight_at');
+
+      // Calling again with stale failedVersion=0 skips OAuth call.
+      await gphotosClient.refreshCredentials(0);
+      expect(calls).toBe(1);
+    });
+
     it('should throw an error if refreshing the access token fails', async () => {
       // Mocking a failed request to Google's OAuth2 token endpoint
       nock('https://oauth2.googleapis.com')
@@ -226,6 +264,31 @@ describe('GPhotosClient', () => {
       const result = await client.getMediaItem(unsafeId);
 
       expect(result).toEqual(sampleMediaItem);
+    });
+
+    it('should proactively refresh before getMediaItem when expiresAt is within margin', async () => {
+      nock('https://oauth2.googleapis.com')
+        .post('/token')
+        .reply(200, { access_token: 'proactive_at', expires_in: 3600 });
+
+      nock('https://photoslibrary.googleapis.com')
+        .get(mediaItemUrl)
+        .matchHeader('Authorization', 'Bearer proactive_at')
+        .reply(200, sampleMediaItem);
+
+      const client = new GPhotosClient(
+        'Test Account',
+        {
+          ...credentials,
+          expiresAt: new Date(Date.now() + 60_000)
+        },
+        { proactiveRefreshMarginMs: 300_000 }
+      );
+
+      const result = await client.getMediaItem(mediaItemId);
+
+      expect(result).toEqual(sampleMediaItem);
+      expect(client.getCredentials().token).toBe('proactive_at');
     });
 
     it('should throw an error if a non-401 error occurs', async () => {

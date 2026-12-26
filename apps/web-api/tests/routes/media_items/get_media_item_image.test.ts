@@ -10,6 +10,10 @@ import {
   GPhotosClientsRepository,
   NoGPhotosClientFoundError
 } from '../../../src/services/core/storage/gphotos/GPhotosClientsRepository';
+import {
+  ReauthRequiredError,
+  TokenRefreshTimeoutError
+} from '../../../src/services/core/storage/gphotos/TokenRefreshCoordinator';
 import { fakeAuthEnv, generateTestToken } from '../utils/auth';
 import { setupTestEnv } from '../utils/env';
 
@@ -221,5 +225,79 @@ describe('GET /api/v1/media-items/:id/image', () => {
 
     expect(res.statusCode).toEqual(500);
     expect(res.body).toEqual({});
+  });
+
+  it('should return 503 on ReauthRequiredError and TokenRefreshTimeoutError', async () => {
+    const repo = mock<MediaItemsStore>();
+    repo.getMediaItemById.mockResolvedValue(mockMediaItem);
+    const gPhotosClientsRepository = mock<GPhotosClientsRepository>();
+    const client = mock<GPhotosClient>();
+    client.getMediaItem
+      .mockRejectedValueOnce(new ReauthRequiredError('gPhotosClient1'))
+      .mockRejectedValueOnce(new TokenRefreshTimeoutError('gPhotosClient1'));
+    gPhotosClientsRepository.getGPhotosClientById.mockReturnValue(client);
+
+    const app = express();
+    app.use(await getMediaItemImageRouter(repo, gPhotosClientsRepository));
+
+    const res1 = await request(app)
+      .get('/api/v1/media-items/mediaItemClientId1:mediaItem1/image')
+      .set('Authorization', `Bearer ${token}`);
+    expect(res1.statusCode).toEqual(503);
+
+    const res2 = await request(app)
+      .get('/api/v1/media-items/mediaItemClientId1:mediaItem1/image')
+      .set('Authorization', `Bearer ${token}`);
+    expect(res2.statusCode).toEqual(503);
+  });
+
+  it('should map upstream Google 401/403 AxiosError to 502 instead of 401/403', async () => {
+    const repo = mock<MediaItemsStore>();
+    repo.getMediaItemById.mockResolvedValue(mockMediaItem);
+    const gPhotosClientsRepository = mock<GPhotosClientsRepository>();
+    const client = mock<GPhotosClient>();
+    const err401 = new AxiosError(
+      'Unauthorized',
+      undefined,
+      undefined,
+      undefined,
+      {
+        status: 401,
+        statusText: 'Unauthorized',
+        headers: {},
+        config: {} as never,
+        data: { error: 'unauthenticated' }
+      }
+    );
+    const err403 = new AxiosError(
+      'Forbidden',
+      undefined,
+      undefined,
+      undefined,
+      {
+        status: 403,
+        statusText: 'Forbidden',
+        headers: {},
+        config: {} as never,
+        data: { error: 'forbidden' }
+      }
+    );
+    client.getMediaItem
+      .mockRejectedValueOnce(err401)
+      .mockRejectedValueOnce(err403);
+    gPhotosClientsRepository.getGPhotosClientById.mockReturnValue(client);
+
+    const app = express();
+    app.use(await getMediaItemImageRouter(repo, gPhotosClientsRepository));
+
+    const res1 = await request(app)
+      .get('/api/v1/media-items/mediaItemClientId1:mediaItem1/image')
+      .set('Authorization', `Bearer ${token}`);
+    expect(res1.statusCode).toEqual(502);
+
+    const res2 = await request(app)
+      .get('/api/v1/media-items/mediaItemClientId1:mediaItem1/image')
+      .set('Authorization', `Bearer ${token}`);
+    expect(res2.statusCode).toEqual(502);
   });
 });
