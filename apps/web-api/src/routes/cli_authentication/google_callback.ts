@@ -11,9 +11,11 @@ import {
 } from '../authentication/exchange_google_token';
 import {
   CliLoginState,
+  getWebUiRedirectUri,
   isSubjectAllowed,
   signCliExchangeCode,
-  verifyCliLoginState
+  verifyCliLoginState,
+  WEB_UI_OAUTH_CLIENT_ID
 } from './tokens';
 
 const callbackQuerySchema = z.object({
@@ -30,9 +32,10 @@ const callbackQuerySchema = z.object({
 export default async function () {
   const config = getAppConfig();
   const router: Router = Router();
+  const webUiRedirectUri = getWebUiRedirectUri(config.corsFrontendEndpoint);
 
   router.get(
-    '/auth/v1/cli/google/callback',
+    ['/auth/v1/oauth/google/callback', '/auth/v1/cli/google/callback'],
     rateLimit({
       windowMs: 15 * 60 * 1000,
       max: 50,
@@ -53,7 +56,8 @@ export default async function () {
         loginState = await verifyCliLoginState(
           query.data.state,
           config.accessTokenJwtPublicKey,
-          config.cliOAuthAllowedRedirectOrigins
+          config.cliOAuthAllowedRedirectOrigins,
+          webUiRedirectUri
         );
       } catch (error) {
         logger.debug(`Invalid CLI login state: ${error}`);
@@ -61,7 +65,7 @@ export default async function () {
           .status(400)
           .type('text/plain')
           .send(
-            'This sign-in link is invalid or has expired. Please retry from your AI agent.'
+            'This sign-in link is invalid or has expired. Please retry signing in.'
           );
       }
 
@@ -82,12 +86,13 @@ export default async function () {
       }
 
       let subject: string;
+      let picture: string | undefined;
       try {
         const tokenResponse = await axios.post(GOOGLE_TOKEN_URL, {
           code,
           client_id: config.googleLoginClientId,
           client_secret: config.googleLoginClientSecret,
-          redirect_uri: config.cliLoginGoogleCallbackUri,
+          redirect_uri: config.oauthGoogleCallbackUri,
           grant_type: 'authorization_code'
         });
         const userInfo = await axios.get(GOOGLE_USER_INFO_URL, {
@@ -96,8 +101,14 @@ export default async function () {
           }
         });
         subject = z.string().min(1).parse(userInfo.data.id);
+        if (
+          typeof userInfo.data.picture === 'string' &&
+          userInfo.data.picture.length > 0
+        ) {
+          picture = userInfo.data.picture;
+        }
       } catch (err) {
-        logger.error(`Error authenticating CLI login with Google: ${err}`);
+        logger.error(`Error authenticating OAuth login with Google: ${err}`);
         return redirectToClient({ error: 'server_error' });
       }
 
@@ -111,7 +122,11 @@ export default async function () {
           subject,
           redirectUri: loginState.redirectUri,
           codeChallenge: loginState.codeChallenge,
-          clientJti: loginState.clientJti
+          clientJti: loginState.clientJti,
+          picture:
+            loginState.clientJti === WEB_UI_OAUTH_CLIENT_ID
+              ? picture
+              : undefined
         },
         config.accessTokenJwtPrivateKey
       );

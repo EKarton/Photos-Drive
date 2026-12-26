@@ -67,9 +67,10 @@ This guide illustrates the steps needed to get your Photos Drive web api up and 
    # OTEL_EXPORTER_OTLP_HEADERS="api-key=YOUR_NEW_RELIC_LICENSE_KEY"
    # OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE="delta"
 
-   # Optional: enable stateless PKCE Google Sign-In for the MCP server / CLI.
-   # Also register this exact URI in your Google OAuth2 client in GCP Console.
-   # CLI_LOGIN_GOOGLE_CALLBACK_URI="http://localhost:3000/auth/v1/cli/google/callback"
+   # Unified OAuth 2.1 Authorization Server (Web UI, local stdio MCP, and hosted MCP).
+   # Register this exact URI in your Google OAuth2 client in GCP Console.
+   # (Legacy CLI_LOGIN_GOOGLE_CALLBACK_URI is also accepted as a fallback.)
+   # OAUTH_GOOGLE_CALLBACK_URI="http://localhost:3000/auth/v1/oauth/google/callback"
    # CLI_ACCESS_TOKEN_TTL_SECONDS="3600"
    ```
 

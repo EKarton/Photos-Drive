@@ -7,19 +7,24 @@ import { getAppConfig } from '../../app_config';
 import { rateLimitKey } from '../../utils/rateLimitKey';
 import { GOOGLE_LOGIN_PAGE_URL } from '../authentication/goto_google_login';
 import {
+  CLI_OAUTH_CLIENT_ID,
   CliExchangeCode,
+  getWebUiRedirectUri,
   isAllowedOAuthRedirectUri,
   isSubjectAllowed,
   issueMcpOAuthClient,
+  isValidLoopbackRedirectUri,
   McpOAuthClient,
   redirectUriMatches,
   safeEqual,
   sha256Base64Url,
   signCliLoginState,
   signMcpAccessToken,
+  signWebUiAccessToken,
   verifyCliExchangeCode,
   verifyMcpClientSecret,
-  verifyMcpOAuthClient
+  verifyMcpOAuthClient,
+  WEB_UI_OAUTH_CLIENT_ID
 } from './tokens';
 
 const registerRequestSchema = z.object({
@@ -30,16 +35,17 @@ const registerRequestSchema = z.object({
     .default('none')
 });
 
-const mcpAuthorizeQuerySchema = z.object({
+const oauthAuthorizeQuerySchema = z.object({
   response_type: z.literal('code'),
   client_id: z.string().min(1).max(4096),
   redirect_uri: z.string().min(1).optional(),
   state: z.string().min(1).max(512).optional(),
   code_challenge: z.string().regex(/^[\w-]{43,128}$/),
-  code_challenge_method: z.literal('S256')
+  code_challenge_method: z.literal('S256'),
+  prompt: z.enum(['select_account']).optional()
 });
 
-const mcpTokenRequestSchema = z.object({
+const oauthTokenRequestSchema = z.object({
   grant_type: z.string().min(1),
   client_id: z.string().min(1).max(4096),
   client_secret: z.string().min(1).max(1024).optional(),
@@ -51,18 +57,31 @@ const mcpTokenRequestSchema = z.object({
   redirect_uri: z.string().min(1).optional()
 });
 
+const REGISTER_PATHS = ['/auth/v1/oauth/register', '/auth/v1/mcp/register'];
+const AUTHORIZE_PATHS = ['/auth/v1/oauth/authorize', '/auth/v1/mcp/authorize'];
+const TOKEN_PATHS = ['/auth/v1/oauth/token', '/auth/v1/mcp/token'];
+
 /**
- * Stateless MCP OAuth 2.1 Authorization Server endpoints (RFC 8414 metadata,
- * RFC 7591 stateless Dynamic Client Registration, PKCE authorize & token).
+ * Unified stateless OAuth 2.1 Authorization Server endpoints (RFC 8414
+ * metadata, RFC 7591 stateless Dynamic Client Registration, PKCE authorize &
+ * token) serving:
+ * - Web UI (`client_id = photos-drive-web-ui`, mints `Photos-Drive-WebUI` JWTs)
+ * - Local stdio MCP / CLI (`client_id = photos-drive-cli`, loopback-only)
+ * - Hosted MCP clients (dynamic EdDSA-signed `client_id`, mints `Photos-Drive-Mcp` JWTs)
  *
- * Uses the existing Ed25519 keypair and Google callback URI so no database,
- * Redis, or extra secrets are required.
+ * Uses the existing Ed25519 keypair and a single Google callback URI so no
+ * database, Redis, or extra secrets are required.
  */
 export default async function () {
   const config = getAppConfig();
   const router: Router = Router();
-  const issuerOrigin = new URL(config.cliLoginGoogleCallbackUri).origin;
-  const allowedOrigins = new Set(config.cliOAuthAllowedRedirectOrigins);
+  const issuerOrigin = new URL(config.oauthGoogleCallbackUri).origin;
+  const webUiOrigin = new URL(config.corsFrontendEndpoint).origin;
+  const webUiRedirectUri = getWebUiRedirectUri(config.corsFrontendEndpoint);
+  const allowedCorsOrigins = new Set([
+    webUiOrigin,
+    ...config.cliOAuthAllowedRedirectOrigins
+  ]);
   const consumedJtis = new Map<string, number>();
 
   const oauthCors = cors({
@@ -71,7 +90,7 @@ export default async function () {
         callback(null, true);
         return;
       }
-      callback(null, allowedOrigins.has(origin));
+      callback(null, allowedCorsOrigins.has(origin));
     },
     optionsSuccessStatus: 200
   });
@@ -90,9 +109,9 @@ export default async function () {
     (_req: Request, res: Response) => {
       res.status(200).json({
         issuer: issuerOrigin,
-        authorization_endpoint: `${issuerOrigin}/auth/v1/mcp/authorize`,
-        token_endpoint: `${issuerOrigin}/auth/v1/mcp/token`,
-        registration_endpoint: `${issuerOrigin}/auth/v1/mcp/register`,
+        authorization_endpoint: `${issuerOrigin}/auth/v1/oauth/authorize`,
+        token_endpoint: `${issuerOrigin}/auth/v1/oauth/token`,
+        registration_endpoint: `${issuerOrigin}/auth/v1/oauth/register`,
         response_types_supported: ['code'],
         grant_types_supported: ['authorization_code'],
         token_endpoint_auth_methods_supported: ['none', 'client_secret_post'],
@@ -101,9 +120,9 @@ export default async function () {
     }
   );
 
-  router.options('/auth/v1/mcp/register', oauthCors);
+  router.options(REGISTER_PATHS, oauthCors);
   router.post(
-    '/auth/v1/mcp/register',
+    REGISTER_PATHS,
     oauthCors,
     rateLimit({
       windowMs: 60 * 60 * 1000,
@@ -156,7 +175,7 @@ export default async function () {
   );
 
   router.get(
-    '/auth/v1/mcp/authorize',
+    AUTHORIZE_PATHS,
     rateLimit({
       windowMs: 15 * 60 * 1000,
       max: 50,
@@ -167,7 +186,7 @@ export default async function () {
     wrap(async (req: Request, res: Response) => {
       res.setHeader('Cache-Control', 'no-store');
 
-      const query = mcpAuthorizeQuerySchema.safeParse(req.query);
+      const query = oauthAuthorizeQuerySchema.safeParse(req.query);
       if (!query.success) {
         return res
           .status(400)
@@ -175,37 +194,68 @@ export default async function () {
           .send('Invalid OAuth authorization request.');
       }
 
-      let client: McpOAuthClient;
-      try {
-        client = await verifyMcpOAuthClient(
-          query.data.client_id,
-          config.accessTokenJwtPublicKey,
-          config.cliOAuthAllowedRedirectOrigins
-        );
-      } catch {
-        return res.status(400).type('text/plain').send('Invalid client_id.');
-      }
-
+      let clientJti: string;
       let redirectUri: string;
-      if (query.data.redirect_uri) {
+      let selectAccount = true;
+
+      if (query.data.client_id === WEB_UI_OAUTH_CLIENT_ID) {
         if (
-          !client.redirectUris.some((registered) =>
-            redirectUriMatches(query.data.redirect_uri!, registered)
-          )
+          query.data.redirect_uri &&
+          query.data.redirect_uri !== webUiRedirectUri
         ) {
           return res
             .status(400)
             .type('text/plain')
             .send('Unregistered redirect_uri.');
         }
+        clientJti = WEB_UI_OAUTH_CLIENT_ID;
+        redirectUri = webUiRedirectUri;
+        selectAccount = query.data.prompt === 'select_account';
+      } else if (query.data.client_id === CLI_OAUTH_CLIENT_ID) {
+        if (
+          !query.data.redirect_uri ||
+          !isValidLoopbackRedirectUri(query.data.redirect_uri)
+        ) {
+          return res
+            .status(400)
+            .type('text/plain')
+            .send('Unregistered redirect_uri.');
+        }
+        clientJti = CLI_OAUTH_CLIENT_ID;
         redirectUri = query.data.redirect_uri;
-      } else if (client.redirectUris.length === 1) {
-        redirectUri = client.redirectUris[0];
       } else {
-        return res
-          .status(400)
-          .type('text/plain')
-          .send('redirect_uri is required for clients with multiple URIs.');
+        let client: McpOAuthClient;
+        try {
+          client = await verifyMcpOAuthClient(
+            query.data.client_id,
+            config.accessTokenJwtPublicKey,
+            config.cliOAuthAllowedRedirectOrigins
+          );
+        } catch {
+          return res.status(400).type('text/plain').send('Invalid client_id.');
+        }
+
+        if (query.data.redirect_uri) {
+          if (
+            !client.redirectUris.some((registered) =>
+              redirectUriMatches(query.data.redirect_uri!, registered)
+            )
+          ) {
+            return res
+              .status(400)
+              .type('text/plain')
+              .send('Unregistered redirect_uri.');
+          }
+          redirectUri = query.data.redirect_uri;
+        } else if (client.redirectUris.length === 1) {
+          redirectUri = client.redirectUris[0];
+        } else {
+          return res
+            .status(400)
+            .type('text/plain')
+            .send('redirect_uri is required for clients with multiple URIs.');
+        }
+        clientJti = client.jti;
       }
 
       const signedState = await signCliLoginState(
@@ -213,28 +263,31 @@ export default async function () {
           redirectUri,
           clientState: query.data.state,
           codeChallenge: query.data.code_challenge,
-          clientJti: client.jti
+          clientJti
         },
         config.accessTokenJwtPrivateKey
       );
 
       const url = new URL(GOOGLE_LOGIN_PAGE_URL);
-      url.search = new URLSearchParams({
+      const googleParams = new URLSearchParams({
         client_id: config.googleLoginClientId,
-        redirect_uri: config.cliLoginGoogleCallbackUri,
+        redirect_uri: config.oauthGoogleCallbackUri,
         response_type: 'code',
         scope: 'profile',
-        prompt: 'select_account',
         state: signedState
-      }).toString();
+      });
+      if (selectAccount) {
+        googleParams.set('prompt', 'select_account');
+      }
+      url.search = googleParams.toString();
 
       return res.redirect(url.toString());
     })
   );
 
-  router.options('/auth/v1/mcp/token', oauthCors);
+  router.options(TOKEN_PATHS, oauthCors);
   router.post(
-    '/auth/v1/mcp/token',
+    TOKEN_PATHS,
     oauthCors,
     rateLimit({
       windowMs: 15 * 60 * 1000,
@@ -248,7 +301,7 @@ export default async function () {
     wrap(async (req: Request, res: Response) => {
       res.setHeader('Cache-Control', 'no-store');
 
-      const body = mcpTokenRequestSchema.safeParse(req.body);
+      const body = oauthTokenRequestSchema.safeParse(req.body);
       if (!body.success) {
         return res.status(400).json({ error: 'invalid_request' });
       }
@@ -261,30 +314,40 @@ export default async function () {
         return res.status(400).json({ error: 'invalid_request' });
       }
 
-      let client: McpOAuthClient;
-      try {
-        client = await verifyMcpOAuthClient(
-          body.data.client_id,
-          config.accessTokenJwtPublicKey,
-          config.cliOAuthAllowedRedirectOrigins
-        );
-      } catch {
-        return res.status(400).json({ error: 'invalid_client' });
-      }
+      let expectedClientJti: string;
+      const isWebUiClient = body.data.client_id === WEB_UI_OAUTH_CLIENT_ID;
 
-      if (client.tokenEndpointAuthMethod === 'client_secret_post') {
-        if (
-          !body.data.client_secret ||
-          !client.secretSalt ||
-          !client.secretHash ||
-          !verifyMcpClientSecret(
-            body.data.client_secret,
-            client.secretSalt,
-            client.secretHash
-          )
-        ) {
+      if (isWebUiClient) {
+        expectedClientJti = WEB_UI_OAUTH_CLIENT_ID;
+      } else if (body.data.client_id === CLI_OAUTH_CLIENT_ID) {
+        expectedClientJti = CLI_OAUTH_CLIENT_ID;
+      } else {
+        let client: McpOAuthClient;
+        try {
+          client = await verifyMcpOAuthClient(
+            body.data.client_id,
+            config.accessTokenJwtPublicKey,
+            config.cliOAuthAllowedRedirectOrigins
+          );
+        } catch {
           return res.status(400).json({ error: 'invalid_client' });
         }
+
+        if (client.tokenEndpointAuthMethod === 'client_secret_post') {
+          if (
+            !body.data.client_secret ||
+            !client.secretSalt ||
+            !client.secretHash ||
+            !verifyMcpClientSecret(
+              body.data.client_secret,
+              client.secretSalt,
+              client.secretHash
+            )
+          ) {
+            return res.status(400).json({ error: 'invalid_client' });
+          }
+        }
+        expectedClientJti = client.jti;
       }
 
       let exchangeCode: CliExchangeCode;
@@ -292,7 +355,8 @@ export default async function () {
         exchangeCode = await verifyCliExchangeCode(
           body.data.code,
           config.accessTokenJwtPublicKey,
-          config.cliOAuthAllowedRedirectOrigins
+          config.cliOAuthAllowedRedirectOrigins,
+          webUiRedirectUri
         );
       } catch {
         return res.status(400).json({ error: 'invalid_grant' });
@@ -306,7 +370,7 @@ export default async function () {
 
       if (
         !exchangeCode.clientJti ||
-        !safeEqual(exchangeCode.clientJti, client.jti)
+        !safeEqual(exchangeCode.clientJti, expectedClientJti)
       ) {
         return res.status(400).json({ error: 'invalid_grant' });
       }
@@ -338,16 +402,26 @@ export default async function () {
 
       consumedJtis.set(exchangeCode.jti, exchangeCode.expiresAtMs);
 
-      const accessToken = await signMcpAccessToken(
-        exchangeCode.subject,
-        config.accessTokenJwtPrivateKey,
-        config.cliAccessTokenTtlSeconds
-      );
+      const ttlSeconds = isWebUiClient
+        ? config.webUiAccessTokenTtlSeconds
+        : config.cliAccessTokenTtlSeconds;
+      const accessToken = isWebUiClient
+        ? await signWebUiAccessToken(
+            exchangeCode.subject,
+            config.accessTokenJwtPrivateKey,
+            ttlSeconds,
+            exchangeCode.picture
+          )
+        : await signMcpAccessToken(
+            exchangeCode.subject,
+            config.accessTokenJwtPrivateKey,
+            ttlSeconds
+          );
 
       return res.status(200).json({
         access_token: accessToken,
         token_type: 'Bearer',
-        expires_in: config.cliAccessTokenTtlSeconds
+        expires_in: ttlSeconds
       });
     })
   );

@@ -47,11 +47,19 @@ export type AppConfig = {
   otelExporterEndpoint: string;
 
   /**
-   * The Google OAuth2 callback URI used by the CLI / MCP login flow (should
-   * point to /auth/v1/cli/google/callback on this server and be registered in
-   * GCP). CLI / MCP login is disabled when empty.
+   * The Google OAuth2 callback URI used by the unified OAuth 2.1 Authorization
+   * Server (should point to /auth/v1/oauth/google/callback or
+   * /auth/v1/cli/google/callback on this server and be registered in GCP).
+   * Falls back to CLI_LOGIN_GOOGLE_CALLBACK_URI when OAUTH_GOOGLE_CALLBACK_URI
+   * is unset. Unified OAuth / CLI / MCP login is disabled when empty.
    */
+  oauthGoogleCallbackUri: string;
+
+  /** Alias for oauthGoogleCallbackUri kept for backwards compatibility. */
   cliLoginGoogleCallbackUri: string;
+
+  /** How long Web UI access tokens live for, in seconds. */
+  webUiAccessTokenTtlSeconds: number;
 
   /** How long CLI / MCP access tokens live for, in seconds. */
   cliAccessTokenTtlSeconds: number;
@@ -108,6 +116,12 @@ const appConfigSchema = z
     MAPBOX_API_TOKEN: z.string().default(''),
     OTEL_SERVICE_NAME: z.string().default('photos-drive-web-api'),
     OTEL_EXPORTER_OTLP_ENDPOINT: z.string().default(''),
+    JWT_EXPIRY_IN_MILLISECONDS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(3600000),
+    OAUTH_GOOGLE_CALLBACK_URI: z.string().default(''),
     CLI_LOGIN_GOOGLE_CALLBACK_URI: z.string().default(''),
     CLI_ACCESS_TOKEN_TTL_SECONDS: z.coerce
       .number()
@@ -143,7 +157,14 @@ export function getAppConfig(): AppConfig {
     mapboxApiToken: env.MAPBOX_API_TOKEN,
     otelServiceName: env.OTEL_SERVICE_NAME,
     otelExporterEndpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT,
-    cliLoginGoogleCallbackUri: env.CLI_LOGIN_GOOGLE_CALLBACK_URI,
+    oauthGoogleCallbackUri:
+      env.OAUTH_GOOGLE_CALLBACK_URI || env.CLI_LOGIN_GOOGLE_CALLBACK_URI,
+    cliLoginGoogleCallbackUri:
+      env.OAUTH_GOOGLE_CALLBACK_URI || env.CLI_LOGIN_GOOGLE_CALLBACK_URI,
+    webUiAccessTokenTtlSeconds: Math.max(
+      1,
+      Math.floor(env.JWT_EXPIRY_IN_MILLISECONDS / 1000)
+    ),
     cliAccessTokenTtlSeconds: env.CLI_ACCESS_TOKEN_TTL_SECONDS,
     cliOAuthAllowedRedirectOrigins: env.CLI_OAUTH_ALLOWED_REDIRECT_ORIGINS
   };
