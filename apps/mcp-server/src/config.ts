@@ -56,9 +56,9 @@ const apiUrlSchema = z
 function buildEnvSchema(homeDir: string) {
   return z.object({
     PHOTOS_DRIVE_API_URL: apiUrlSchema,
-    XDG_CACHE_HOME: z.string().default(path.join(homeDir, '.cache')),
-    PHOTOS_DRIVE_MODEL_CACHE_DIR: z.string().optional(),
-    PHOTOS_DRIVE_CLIP_MODEL: z.string().default(DEFAULT_CLIP_MODEL),
+    XDG_CACHE_HOME: z.string().min(1).default(path.join(homeDir, '.cache')),
+    PHOTOS_DRIVE_MODEL_CACHE_DIR: z.string().min(1).optional(),
+    PHOTOS_DRIVE_CLIP_MODEL: z.string().min(1).default(DEFAULT_CLIP_MODEL),
     PHOTOS_DRIVE_CLIP_DTYPE: z
       .enum(['fp32', 'fp16', 'q8', 'int8', 'uint8', 'q4'])
       .default('fp32'),
@@ -82,12 +82,7 @@ export function loadConfig(
   env: NodeJS.ProcessEnv = process.env,
   homeDir: string = os.homedir()
 ): Config {
-  // Treat empty-string env vars as unset so Zod defaults and optionals apply.
-  const nonEmptyEnv = Object.fromEntries(
-    Object.entries(env).filter(([, value]) => value !== '')
-  );
-
-  const parsed = buildEnvSchema(homeDir).safeParse(nonEmptyEnv);
+  const parsed = buildEnvSchema(homeDir).safeParse(env);
   if (!parsed.success) {
     throw new ConfigError(z.prettifyError(parsed.error));
   }

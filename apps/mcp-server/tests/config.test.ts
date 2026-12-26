@@ -23,31 +23,23 @@ describe('loadConfig', () => {
     });
   });
 
-  it('treats empty-string optional env vars as unset and falls back to defaults', () => {
-    const config = loadConfig(
-      {
-        PHOTOS_DRIVE_API_URL: 'https://api.example.com',
-        XDG_CACHE_HOME: '',
-        PHOTOS_DRIVE_MODEL_CACHE_DIR: '',
-        PHOTOS_DRIVE_CLIP_MODEL: '',
-        PHOTOS_DRIVE_CLIP_DTYPE: '',
-        PHOTOS_DRIVE_OPEN_BROWSER: ''
-      },
-      '/Users/tester'
-    );
+  it('throws ConfigError when optional env vars are empty strings', () => {
+    const optionalKeys = [
+      'XDG_CACHE_HOME',
+      'PHOTOS_DRIVE_MODEL_CACHE_DIR',
+      'PHOTOS_DRIVE_CLIP_MODEL',
+      'PHOTOS_DRIVE_CLIP_DTYPE',
+      'PHOTOS_DRIVE_OPEN_BROWSER'
+    ];
 
-    expect(config).toEqual({
-      apiUrl: 'https://api.example.com',
-      modelCacheDir: path.join(
-        '/Users/tester',
-        '.cache',
-        'photos-drive',
-        'models'
-      ),
-      clipModel: DEFAULT_CLIP_MODEL,
-      clipDtype: 'fp32',
-      openBrowser: true
-    });
+    for (const key of optionalKeys) {
+      expect(() =>
+        loadConfig(
+          { PHOTOS_DRIVE_API_URL: 'https://api.example.com', [key]: '' },
+          '/Users/tester'
+        )
+      ).toThrow(ConfigError);
+    }
   });
 
   it('respects XDG_CACHE_HOME and custom overrides', () => {
