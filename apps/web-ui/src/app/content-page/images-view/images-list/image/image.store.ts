@@ -52,11 +52,9 @@ export class ImageStore extends ComponentStore<ImageState> {
       ),
   );
 
-  private readonly clearStates = this.updater(
-    (): ImageState => ({
-      ...INITIAL_STATE,
-    }),
-  );
+  private readonly clearStates = this.updater((): ImageState => ({
+    ...INITIAL_STATE,
+  }));
 
   private readonly setGPhotosMediaItem = this.updater(
     (

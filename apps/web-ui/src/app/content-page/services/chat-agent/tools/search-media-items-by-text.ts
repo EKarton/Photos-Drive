@@ -1,6 +1,6 @@
 import { inject, Injectable } from '@angular/core';
+import { DynamicStructuredTool } from '@langchain/core/tools';
 import { Store } from '@ngrx/store';
-import { DynamicStructuredTool } from 'langchain/tools';
 import { combineLatest, firstValueFrom, switchMap, throwError } from 'rxjs';
 import { z } from 'zod';
 
