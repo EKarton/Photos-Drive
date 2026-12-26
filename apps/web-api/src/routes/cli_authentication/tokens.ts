@@ -9,8 +9,23 @@ import { importPKCS8, importSPKI, jwtVerify, SignJWT } from 'jose';
 import { z } from 'zod';
 import {
   ACCESS_TOKEN_ISSUER,
-  MCP_ACCESS_TOKEN_AUDIENCE
+  MCP_ACCESS_TOKEN_AUDIENCE,
+  WEB_UI_ACCESS_TOKEN_AUDIENCE
 } from '../../utils/accessTokenClaims';
+
+/** Built-in static public OAuth 2.1 client ID for the Photos Drive Web UI. */
+export const WEB_UI_OAUTH_CLIENT_ID = 'photos-drive-web-ui';
+
+/** Built-in static public OAuth 2.1 client ID for local stdio MCP / CLI clients. */
+export const CLI_OAUTH_CLIENT_ID = 'photos-drive-cli';
+
+/** Fixed callback path on the Web UI origin for OAuth 2.1 redirects. */
+export const WEB_UI_OAUTH_CALLBACK_PATH = '/auth/v1/oauth/callback';
+
+/** Returns the exact OAuth 2.1 callback URI allowed for the configured Web UI origin. */
+export function getWebUiRedirectUri(corsFrontendEndpoint: string): string {
+  return `${new URL(corsFrontendEndpoint).origin}${WEB_UI_OAUTH_CALLBACK_PATH}`;
+}
 
 /** Audience for the signed login-state JWT round-tripped through Google. */
 export const CLI_LOGIN_STATE_AUDIENCE = 'Photos-Drive-CliLoginState';
@@ -286,11 +301,27 @@ export async function signCliLoginState(
     .sign(secretKey);
 }
 
+function isRedirectUriAllowedForClient(
+  redirectUri: string,
+  clientJti: string | undefined,
+  allowedOrigins: readonly string[],
+  webUiRedirectUri?: string
+): boolean {
+  if (clientJti === WEB_UI_OAUTH_CLIENT_ID) {
+    return webUiRedirectUri !== undefined && redirectUri === webUiRedirectUri;
+  }
+  if (!clientJti || clientJti === CLI_OAUTH_CLIENT_ID) {
+    return isValidLoopbackRedirectUri(redirectUri);
+  }
+  return isAllowedOAuthRedirectUri(redirectUri, allowedOrigins);
+}
+
 /** Verifies and decodes a signed login state JWT. */
 export async function verifyCliLoginState(
   token: string,
   publicKey: string,
-  allowedOrigins: readonly string[] = []
+  allowedOrigins: readonly string[] = [],
+  webUiRedirectUri?: string
 ): Promise<CliLoginState> {
   const key = await importSPKI(publicKey, 'EdDSA');
   const { payload } = await jwtVerify(token, key, {
@@ -306,11 +337,14 @@ export async function verifyCliLoginState(
     })
     .parse(payload);
 
-  const isRedirectAllowed = parsed.cid
-    ? isAllowedOAuthRedirectUri(parsed.rdr, allowedOrigins)
-    : isValidLoopbackRedirectUri(parsed.rdr);
-
-  if (!isRedirectAllowed) {
+  if (
+    !isRedirectUriAllowedForClient(
+      parsed.rdr,
+      parsed.cid,
+      allowedOrigins,
+      webUiRedirectUri
+    )
+  ) {
     throw new Error('Disallowed redirect_uri in login state');
   }
 
@@ -329,6 +363,7 @@ export interface CliExchangeCode {
   readonly redirectUri: string;
   readonly codeChallenge: string;
   readonly clientJti?: string;
+  readonly picture?: string;
   readonly expiresAtMs: number;
 }
 
@@ -339,6 +374,7 @@ export async function signCliExchangeCode(
     redirectUri: string;
     codeChallenge: string;
     clientJti?: string;
+    picture?: string;
   },
   privateKey: string
 ): Promise<string> {
@@ -349,6 +385,9 @@ export async function signCliExchangeCode(
   };
   if (code.clientJti) {
     claims.cid = code.clientJti;
+  }
+  if (code.picture) {
+    claims.pic = code.picture;
   }
 
   return await new SignJWT(claims)
@@ -366,7 +405,8 @@ export async function signCliExchangeCode(
 export async function verifyCliExchangeCode(
   token: string,
   publicKey: string,
-  allowedOrigins: readonly string[] = []
+  allowedOrigins: readonly string[] = [],
+  webUiRedirectUri?: string
 ): Promise<CliExchangeCode> {
   const key = await importSPKI(publicKey, 'EdDSA');
   const { payload } = await jwtVerify(token, key, {
@@ -380,15 +420,19 @@ export async function verifyCliExchangeCode(
       rdr: z.string().min(1),
       cch: z.string().min(1),
       cid: z.string().min(1).optional(),
+      pic: z.string().min(1).optional(),
       exp: z.number()
     })
     .parse(payload);
 
-  const isRedirectAllowed = parsed.cid
-    ? isAllowedOAuthRedirectUri(parsed.rdr, allowedOrigins)
-    : isValidLoopbackRedirectUri(parsed.rdr);
-
-  if (!isRedirectAllowed) {
+  if (
+    !isRedirectUriAllowedForClient(
+      parsed.rdr,
+      parsed.cid,
+      allowedOrigins,
+      webUiRedirectUri
+    )
+  ) {
     throw new Error('Disallowed redirect_uri in exchange code');
   }
 
@@ -398,6 +442,7 @@ export async function verifyCliExchangeCode(
     redirectUri: parsed.rdr,
     codeChallenge: parsed.cch,
     clientJti: parsed.cid,
+    picture: parsed.pic,
     expiresAtMs: parsed.exp * 1000
   };
 }
@@ -415,6 +460,29 @@ export async function signMcpAccessToken(
     .setIssuedAt()
     .setIssuer(ACCESS_TOKEN_ISSUER)
     .setAudience(MCP_ACCESS_TOKEN_AUDIENCE)
+    .setSubject(subject)
+    .setExpirationTime(`${ttlSeconds}s`)
+    .sign(secretKey);
+}
+
+/** Signs a Web UI access JWT (optionally carrying the user's profile picture URL). */
+export async function signWebUiAccessToken(
+  subject: string,
+  privateKey: string,
+  ttlSeconds: number,
+  picture?: string
+): Promise<string> {
+  const secretKey = await importPKCS8(privateKey, 'EdDSA');
+  const claims: Record<string, unknown> = {};
+  if (picture) {
+    claims.picture = picture;
+  }
+
+  return await new SignJWT(claims)
+    .setProtectedHeader({ alg: 'EdDSA' })
+    .setIssuedAt()
+    .setIssuer(ACCESS_TOKEN_ISSUER)
+    .setAudience(WEB_UI_ACCESS_TOKEN_AUDIENCE)
     .setSubject(subject)
     .setExpirationTime(`${ttlSeconds}s`)
     .sign(secretKey);
