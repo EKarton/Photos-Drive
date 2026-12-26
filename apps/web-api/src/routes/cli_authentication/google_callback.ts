@@ -52,7 +52,8 @@ export default async function () {
         }
         loginState = await verifyCliLoginState(
           query.data.state,
-          config.accessTokenJwtPublicKey
+          config.accessTokenJwtPublicKey,
+          config.cliOAuthAllowedRedirectOrigins
         );
       } catch (error) {
         logger.debug(`Invalid CLI login state: ${error}`);
@@ -66,7 +67,9 @@ export default async function () {
 
       const redirectToClient = (params: Record<string, string>) => {
         const url = new URL(loginState.redirectUri);
-        url.searchParams.set('state', loginState.clientState);
+        if (loginState.clientState) {
+          url.searchParams.set('state', loginState.clientState);
+        }
         for (const [key, value] of Object.entries(params)) {
           url.searchParams.set(key, value);
         }
@@ -107,7 +110,8 @@ export default async function () {
         {
           subject,
           redirectUri: loginState.redirectUri,
-          codeChallenge: loginState.codeChallenge
+          codeChallenge: loginState.codeChallenge,
+          clientJti: loginState.clientJti
         },
         config.accessTokenJwtPrivateKey
       );

@@ -66,6 +66,10 @@ export default async function () {
         return res.status(400).json({ error: 'invalid_grant' });
       }
 
+      if (exchangeCode.clientJti) {
+        return res.status(400).json({ error: 'invalid_grant' });
+      }
+
       const nowMs = Date.now();
       pruneConsumedJtis(nowMs);
       if (consumedJtis.has(exchangeCode.jti)) {

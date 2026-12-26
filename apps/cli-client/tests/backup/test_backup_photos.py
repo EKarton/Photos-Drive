@@ -1,6 +1,5 @@
 from datetime import datetime, timezone
 
-from bson import Binary
 from bson.objectid import ObjectId
 from unittest_parametrize import ParametrizedTestCase, parametrize
 
@@ -252,10 +251,10 @@ class TestPhotosBackup(ParametrizedTestCase):
         self.assertEqual(bird_item['gphotos_media_item_id'], bird_gitem.id)
 
         # Test assert: check that the file hash is added to the media items
-        self.assertEqual(dog_item['file_hash'], Binary(MOCK_FILE_HASH))
-        self.assertEqual(cat_item['file_hash'], Binary(MOCK_FILE_HASH))
-        self.assertEqual(fish_item['file_hash'], Binary(MOCK_FILE_HASH))
-        self.assertEqual(bird_item['file_hash'], Binary(MOCK_FILE_HASH))
+        self.assertEqual(dog_item['file_hash'], MOCK_FILE_HASH)
+        self.assertEqual(cat_item['file_hash'], MOCK_FILE_HASH)
+        self.assertEqual(fish_item['file_hash'], MOCK_FILE_HASH)
+        self.assertEqual(bird_item['file_hash'], MOCK_FILE_HASH)
 
         # Test assert: check that the album IDs in the media items are correct
         self.assertEqual(
@@ -440,7 +439,7 @@ class TestPhotosBackup(ParametrizedTestCase):
         cat_mitem = next(filter(lambda x: x['file_name'] == 'cat.png', mitems_1))
         self.assertEqual(cat_mitem['gphotos_client_id'], str(gphotos_client_2_id))
         self.assertEqual(cat_mitem['gphotos_media_item_id'], cat_gitem.id)
-        self.assertEqual(cat_mitem['file_hash'], Binary(MOCK_FILE_HASH))
+        self.assertEqual(cat_mitem['file_hash'], MOCK_FILE_HASH)
         self.assertEqual(cat_mitem['album_id'], album_id_to_string(album_2010.id))
 
         # Test assert: Check the old media item
