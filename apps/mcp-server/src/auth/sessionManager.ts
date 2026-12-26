@@ -1,7 +1,7 @@
-import { BrowserOpener, SystemBrowserOpener } from './browser.js';
-import { Clock, SystemClock } from './clock.js';
+import type { BrowserOpener } from './browser.js';
+import type { Clock } from './clock.js';
 import {
-  LoopbackLoginOptions,
+  LoopbackLoginStarter,
   PendingLogin,
   startLoopbackLogin
 } from './loopbackLogin.js';
@@ -40,11 +40,9 @@ export type BeginSignInResult = AlreadySignedInResult | SignInRequiredResult;
 export interface SessionManagerOptions {
   readonly apiUrl: string;
   readonly openBrowser: boolean;
-  readonly startLoginFn?: (
-    options: LoopbackLoginOptions
-  ) => Promise<PendingLogin>;
-  readonly browserOpener?: BrowserOpener;
-  readonly clock?: Clock;
+  readonly startLoginFn?: LoopbackLoginStarter;
+  readonly browserOpener: BrowserOpener;
+  readonly clock: Clock;
 }
 
 /**
@@ -54,9 +52,7 @@ export interface SessionManagerOptions {
 export class SessionManager {
   private readonly apiUrl: string;
   private readonly shouldOpenBrowser: boolean;
-  private readonly startLoginFn: (
-    options: LoopbackLoginOptions
-  ) => Promise<PendingLogin>;
+  private readonly startLoginFn: LoopbackLoginStarter;
   private readonly browserOpener: BrowserOpener;
   private readonly clock: Clock;
 
@@ -68,8 +64,8 @@ export class SessionManager {
     this.apiUrl = options.apiUrl;
     this.shouldOpenBrowser = options.openBrowser;
     this.startLoginFn = options.startLoginFn ?? startLoopbackLogin;
-    this.browserOpener = options.browserOpener ?? new SystemBrowserOpener();
-    this.clock = options.clock ?? new SystemClock();
+    this.browserOpener = options.browserOpener;
+    this.clock = options.clock;
   }
 
   /** Returns a valid access token from memory, or null if signed out/expired. */

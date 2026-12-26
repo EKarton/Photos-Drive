@@ -1,6 +1,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { z } from 'zod';
+import { sendCallbackPage } from './callbackPage.js';
 import {
   computeCodeChallenge,
   generateCodeVerifier,
@@ -34,6 +35,11 @@ export interface LoopbackLoginOptions {
   readonly timeoutMs?: number;
   readonly fetchFn?: typeof fetch;
 }
+
+/** Function that initiates a PKCE loopback login flow. */
+export type LoopbackLoginStarter = (
+  options: LoopbackLoginOptions
+) => Promise<PendingLogin>;
 
 /** How long the loopback listener stays open waiting for sign-in. */
 export const DEFAULT_LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
@@ -73,7 +79,7 @@ export async function startLoopbackLogin(
 
     const returnedState = url.searchParams.get('state') ?? '';
     if (!safeEqual(returnedState, state)) {
-      sendPage(
+      sendCallbackPage(
         res,
         400,
         'Sign-in failed',
@@ -91,7 +97,7 @@ export async function startLoopbackLogin(
         error === 'access_denied'
           ? 'Access was denied. Make sure you sign in with an account allowed to access this Photos Drive.'
           : `Sign-in failed (${error ?? 'missing code'}).`;
-      sendPage(res, 400, 'Sign-in failed', message);
+      sendCallbackPage(res, 400, 'Sign-in failed', message);
       finish(new Error(message));
       return;
     }
@@ -113,7 +119,7 @@ export async function startLoopbackLogin(
       }
 
       const tokens = tokenResponseSchema.parse(await tokenRes.json());
-      sendPage(
+      sendCallbackPage(
         res,
         200,
         'Signed in to Photos Drive',
@@ -122,7 +128,7 @@ export async function startLoopbackLogin(
       finish(undefined, tokens);
     } catch (err) {
       const message = `Sign-in failed: ${(err as Error).message}`;
-      sendPage(res, 500, 'Sign-in failed', message);
+      sendCallbackPage(res, 500, 'Sign-in failed', message);
       finish(new Error(message));
     }
   });
@@ -170,36 +176,4 @@ export async function startLoopbackLogin(
       }
     }
   };
-}
-
-function sendPage(
-  res: http.ServerResponse,
-  status: number,
-  title: string,
-  message: string
-) {
-  const escapeHtml = (value: string) =>
-    value.replace(
-      /[&<>"']/g,
-      (char) =>
-        ({
-          '&': '&amp;',
-          '<': '&lt;',
-          '>': '&gt;',
-          '"': '&quot;',
-          "'": '&#39;'
-        })[char]!
-    );
-
-  res
-    .writeHead(status, {
-      'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'no-store',
-      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'"
-    })
-    .end(
-      `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>` +
-        `<style>body{font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}main{max-width:32rem;text-align:center;padding:1.5rem}</style>` +
-        `</head><body><main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p></main></body></html>`
-    );
 }

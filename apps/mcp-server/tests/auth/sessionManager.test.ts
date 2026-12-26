@@ -92,7 +92,9 @@ describe('SessionManager', () => {
     const manager = new SessionManager({
       apiUrl: 'https://api.example.com',
       openBrowser: false,
-      startLoginFn: vi.fn().mockResolvedValue(deferred.pending)
+      startLoginFn: vi.fn().mockResolvedValue(deferred.pending),
+      browserOpener: { open: vi.fn().mockReturnValue(false) },
+      clock: { now: () => 1_700_000_000_000 }
     });
 
     const result = await manager.beginSignIn();
@@ -113,7 +115,9 @@ describe('SessionManager', () => {
     const manager = new SessionManager({
       apiUrl: 'https://api.example.com',
       openBrowser: false,
-      startLoginFn: vi.fn().mockResolvedValue(deferred.pending)
+      startLoginFn: vi.fn().mockResolvedValue(deferred.pending),
+      browserOpener: { open: vi.fn().mockReturnValue(false) },
+      clock: { now: () => 1_700_000_000_000 }
     });
 
     await manager.beginSignIn();
