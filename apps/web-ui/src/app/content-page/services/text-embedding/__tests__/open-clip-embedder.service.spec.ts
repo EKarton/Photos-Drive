@@ -1,4 +1,4 @@
-import { fakeAsync, TestBed, tick } from '@angular/core/testing';
+import { TestBed } from '@angular/core/testing';
 
 import { NAVIGATOR, WINDOW } from '../../../../app.tokens';
 import {
@@ -26,7 +26,6 @@ describe('OpenClipEmbedderService', () => {
 
   function createService(
     userAgent = 'Mozilla/5.0',
-    idleDisposeMs = 5000,
     gracefulDisposeTimeoutMs = 1000,
     maxConsecutiveCrashes = 2,
   ): OpenClipEmbedderService {
@@ -39,7 +38,6 @@ describe('OpenClipEmbedderService', () => {
           provide: CLIP_EMBEDDER_CONFIG,
           useValue: {
             createWorker: createWorkerSpy,
-            idleDisposeMs,
             gracefulDisposeTimeoutMs,
             maxConsecutiveCrashes,
           },
@@ -65,20 +63,39 @@ describe('OpenClipEmbedderService', () => {
     });
   });
 
-  it('should not spawn a worker until getTextEmbedding is subscribed', () => {
-    const service = createService();
+  it('should preload once in a worker when eligible and skip on mobile or when circuit is open', () => {
+    const service = createService('Mozilla/5.0', 1000, 1);
 
-    const embedding$ = service.getTextEmbedding('not subscribed yet');
-    expect(embedding$).toBeTruthy();
+    service.preload();
+    service.preload();
+    expect(createWorkerSpy).toHaveBeenCalledTimes(1);
+    expect(createdWorkers[0].postedMessages).toEqual([{ type: 'preload' }]);
+
+    // Crash trips circuit breaker -> subsequent preload is a no-op
+    createdWorkers[0].emitError('OOM during preload');
+    service.preload();
+    expect(createWorkerSpy).toHaveBeenCalledTimes(1);
+
+    // Mobile device skips preload
+    TestBed.resetTestingModule();
+    createWorkerSpy.calls.reset();
+    const mobileService = createService('Android');
+    mobileService.preload();
     expect(createWorkerSpy).not.toHaveBeenCalled();
   });
 
-  it('should return normalized embeddings and reuse the worker across queries', () => {
+  it('should reuse the preloaded worker when getTextEmbedding is called', () => {
     const service = createService();
     const results: (Float32Array | null)[] = [];
 
+    service.preload();
     service.getTextEmbedding('first query').subscribe((v) => results.push(v));
     const worker = createdWorkers[0];
+    expect(worker.postedMessages).toEqual([
+      { type: 'preload' },
+      { type: 'embed', id: 1, text: 'first query' },
+    ]);
+
     worker.emitMessage({
       type: 'embedResult',
       id: 1,
@@ -110,10 +127,11 @@ describe('OpenClipEmbedderService', () => {
     });
   });
 
-  it('should terminate worker immediately on pagehide and respawn on subsequent queries', () => {
+  it('should terminate worker immediately on pagehide even while preloading or embedding', () => {
     const service = createService();
     const errors: Error[] = [];
 
+    service.preload();
     service.getTextEmbedding('in-flight').subscribe({
       error: (err: Error) => errors.push(err),
     });
@@ -133,7 +151,7 @@ describe('OpenClipEmbedderService', () => {
 
   it('should remove pagehide listener and terminate worker on ngOnDestroy', () => {
     const service = createService();
-    service.getTextEmbedding('test').subscribe({ error: () => undefined });
+    service.preload();
     const worker = createdWorkers[0];
 
     service.ngOnDestroy();
@@ -143,49 +161,36 @@ describe('OpenClipEmbedderService', () => {
     expect(worker.terminate).toHaveBeenCalledTimes(1);
   });
 
-  it('should gracefully dispose and terminate after idle timeout', fakeAsync(() => {
-    const service = createService('Mozilla/5.0', 5000, 1000);
-
-    service.getTextEmbedding('sunset').subscribe();
-    const worker = createdWorkers[0];
-    worker.emitMessage({
-      type: 'embedResult',
-      id: 1,
-      embedding: new Float32Array([0.1]),
-    });
-
-    tick(4999);
-    expect(worker.postedMessages.length).toBe(1);
-
-    tick(1);
-    expect(worker.postedMessages[1]).toEqual({ type: 'dispose' });
-
-    worker.emitMessage({ type: 'disposed' });
-    expect(worker.terminate).toHaveBeenCalledTimes(1);
-  }));
-
-  it('should safely handle dispose() when inactive and force-terminate a disposing worker on a new query', () => {
+  it('should safely handle dispose() and clean up disposing client on confirmation or new query', () => {
     const service = createService();
     service.dispose();
 
-    service.getTextEmbedding('first').subscribe({ error: () => undefined });
+    // Case 1: graceful dispose confirmed by worker
+    service.preload();
     const firstWorker = createdWorkers[0];
     service.dispose();
-    expect(firstWorker.terminate).not.toHaveBeenCalled();
+    expect(firstWorker.postedMessages[1]).toEqual({ type: 'dispose' });
+    firstWorker.emitMessage({ type: 'disposed' });
+    expect(firstWorker.terminate).toHaveBeenCalledTimes(1);
+
+    // Case 2: new query arrives while previous worker is still disposing
+    service.getTextEmbedding('first').subscribe({ error: () => undefined });
+    const secondWorker = createdWorkers[1];
+    service.dispose();
+    expect(secondWorker.terminate).not.toHaveBeenCalled();
 
     const sub = service
       .getTextEmbedding('second')
       .subscribe({ error: () => undefined });
-    expect(firstWorker.terminate).toHaveBeenCalledTimes(1);
-    expect(createWorkerSpy).toHaveBeenCalledTimes(2);
+    expect(secondWorker.terminate).toHaveBeenCalledTimes(1);
+    expect(createWorkerSpy).toHaveBeenCalledTimes(3);
     sub.unsubscribe();
   });
 
-  it('should clear active client reference and trip circuit breaker after repeated worker crashes', () => {
-    const service = createService('Mozilla/5.0', 5000, 1000, 2);
+  it('should trip circuit breaker after repeated worker crashes', () => {
+    const service = createService('Mozilla/5.0', 1000, 2);
     const errors: Error[] = [];
 
-    // First crash -> allowed to respawn
     service.getTextEmbedding('crash 1').subscribe({
       error: (err: Error) => errors.push(err),
     });
@@ -193,7 +198,6 @@ describe('OpenClipEmbedderService', () => {
     expect(createdWorkers[0].terminate).toHaveBeenCalledTimes(1);
     expect(errors[0].message).toBe('WebGPU OOM');
 
-    // Second consecutive crash -> trips circuit breaker
     service.getTextEmbedding('crash 2').subscribe({
       error: (err: Error) => errors.push(err),
     });
@@ -201,7 +205,6 @@ describe('OpenClipEmbedderService', () => {
     expect(createdWorkers[1].terminate).toHaveBeenCalledTimes(1);
     expect(errors[1].message).toBe('WebGPU OOM again');
 
-    // Subsequent call fails fast without spawning another worker
     service.getTextEmbedding('blocked by circuit breaker').subscribe({
       error: (err: Error) => errors.push(err),
     });
@@ -211,13 +214,11 @@ describe('OpenClipEmbedderService', () => {
   });
 
   it('should reset the crash counter after a successful embedding', () => {
-    const service = createService('Mozilla/5.0', 5000, 1000, 2);
+    const service = createService('Mozilla/5.0', 1000, 2);
 
-    // 1st crash
     service.getTextEmbedding('crash 1').subscribe({ error: () => undefined });
     createdWorkers[0].emitError('transient crash');
 
-    // Recovery succeeds -> resets crash counter to 0
     service.getTextEmbedding('recovery').subscribe();
     createdWorkers[1].emitMessage({
       type: 'embedResult',
@@ -225,7 +226,6 @@ describe('OpenClipEmbedderService', () => {
       embedding: new Float32Array([0.1, 0.2]),
     });
 
-    // Another single crash should still allow a respawn
     service.getTextEmbedding('crash 2').subscribe({ error: () => undefined });
     createdWorkers[1].emitError('isolated crash');
 
