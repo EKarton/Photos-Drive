@@ -1,5 +1,6 @@
 import { randomBytes } from 'crypto';
 import express from 'express';
+import rateLimit from 'express-rate-limit';
 import { importPKCS8, importSPKI, jwtVerify, SignJWT } from 'jose';
 import nock from 'nock';
 import request from 'supertest';
@@ -42,9 +43,14 @@ describe('Unified OAuth 2.1 Authorization Server routes', () => {
   const buildApp = async () => {
     const app = express();
     app.use(await authRouter());
-    app.get('/api/v1/protected', await verifyAuthentication(), (req, res) => {
-      res.status(200).json({ subject: req.decodedAccessToken.id });
-    });
+    app.get(
+      '/api/v1/protected',
+      rateLimit({ windowMs: 15 * 60 * 1000, max: 100 }),
+      await verifyAuthentication(),
+      (req, res) => {
+        res.status(200).json({ subject: req.decodedAccessToken.id });
+      }
+    );
     return app;
   };
 
