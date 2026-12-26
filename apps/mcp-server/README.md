@@ -32,7 +32,7 @@ Follows the official **MCP OAuth 2.1 / RFC 9728** Resource Server + Authorizatio
 AI Agent (Antigravity / Claude Code / Codex)
   ├─ 1. OAuth 2.1 (DCR + PKCE S256) ──────────▶ Photos Drive Web API (stateless AS)
   │     /.well-known/oauth-authorization-server   • Google Sign-In + allow-list check
-  │     /auth/v1/mcp/{register,authorize,token}   • Mints short-lived EdDSA MCP JWT
+  │     /auth/v1/oauth/{register,authorize,token} • Mints short-lived EdDSA MCP JWT
   │
   └─ 2. Streamable HTTP + Bearer JWT ─────────▶ photos-drive-mcp (stateless RS)
         /.well-known/oauth-protected-resource/mcp • Holds ZERO secrets and ZERO state
@@ -51,14 +51,14 @@ AI Agent (Antigravity / Claude Code / Codex)
 
 ## Option A: Run Locally (`stdio`)
 
-### 1. Enable CLI / MCP Login on `apps/web-api`
+### 1. Enable Unified OAuth 2.1 Login on `apps/web-api`
 
 1. In your **Google Cloud Console** OAuth 2.0 Web Client, add one authorized redirect URI:
-   - Production: `https://<your-web-api-host>/auth/v1/cli/google/callback`
-   - Local dev: `http://localhost:3000/auth/v1/cli/google/callback`
+   - Production: `https://<your-web-api-host>/auth/v1/oauth/google/callback`
+   - Local dev: `http://localhost:3000/auth/v1/oauth/google/callback`
 2. Set the matching environment variable on `apps/web-api`:
    ```env
-   CLI_LOGIN_GOOGLE_CALLBACK_URI="https://<your-web-api-host>/auth/v1/cli/google/callback"
+   OAUTH_GOOGLE_CALLBACK_URI="https://<your-web-api-host>/auth/v1/oauth/google/callback"
    # Optional (default: 3600 seconds = 1 hour)
    CLI_ACCESS_TOKEN_TTL_SECONDS="3600"
    ```
@@ -103,12 +103,12 @@ tool_timeout_sec = 60
 
 ## Option B: Host Remotely (Streamable HTTP + OAuth 2.1)
 
-### 1. Enable MCP OAuth on `apps/web-api`
+### 1. Enable Unified OAuth 2.1 on `apps/web-api`
 
-Setting `CLI_LOGIN_GOOGLE_CALLBACK_URI` on `apps/web-api` automatically enables the stateless MCP OAuth 2.1 Authorization Server endpoints (`/.well-known/oauth-authorization-server` and `/auth/v1/mcp/{register,authorize,token}`) using the same Google Cloud Console callback URI:
+Setting `OAUTH_GOOGLE_CALLBACK_URI` (or legacy `CLI_LOGIN_GOOGLE_CALLBACK_URI`) on `apps/web-api` automatically enables the stateless OAuth 2.1 Authorization Server endpoints (`/.well-known/oauth-authorization-server` and `/auth/v1/oauth/{register,authorize,token}`) using the same Google Cloud Console callback URI:
 
 ```env
-CLI_LOGIN_GOOGLE_CALLBACK_URI="https://<your-web-api-host>/auth/v1/cli/google/callback"
+OAUTH_GOOGLE_CALLBACK_URI="https://<your-web-api-host>/auth/v1/oauth/google/callback"
 # Optional: restrict non-loopback HTTPS client redirect URIs to specific origins
 # CLI_OAUTH_ALLOWED_REDIRECT_ORIGINS="https://claude.ai,https://chatgpt.com"
 ```
