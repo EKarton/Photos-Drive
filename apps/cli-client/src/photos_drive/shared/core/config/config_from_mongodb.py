@@ -1,5 +1,6 @@
+from datetime import datetime, timezone
 import logging
-from typing import Any, Dict, Mapping, cast
+from typing import Any, Dict, Mapping, Optional, cast
 
 from bson.objectid import ObjectId
 from google.oauth2.credentials import Credentials
@@ -12,8 +13,11 @@ from photos_drive.shared.core.config.config import (
     AddMongoDbConfigRequest,
     AddMongoDbVectorStoreConfigRequest,
     AddVectorStoreConfigRequest,
+    CommitRefreshedCredentialsRequest,
     Config,
+    GPhotosAuthStatus,
     GPhotosConfig,
+    MarkGPhotosReauthRequiredRequest,
     MongoDbConfig,
     MongoDbVectorStoreConfig,
     UpdateGPhotosConfigRequest,
@@ -26,6 +30,23 @@ from photos_drive.shared.core.config.config import (
 logger = logging.getLogger(__name__)
 
 MONGODB_VECTOR_STORE_TYPE = 'mongodb-vector-store-type'
+
+
+def _to_naive_utc(dt: Optional[datetime]) -> Optional[datetime]:
+    """google-auth Credentials.expiry requires timezone-naive UTC datetimes."""
+    if dt is None:
+        return None
+    if dt.tzinfo is not None:
+        return dt.astimezone(timezone.utc).replace(tzinfo=None)
+    return dt
+
+
+def _to_aware_utc(dt: Optional[datetime]) -> Optional[datetime]:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
 
 
 class ConfigFromMongoDb(Config):
@@ -106,35 +127,39 @@ class ConfigFromMongoDb(Config):
     @override
     def get_gphotos_configs(self) -> list[GPhotosConfig]:
         collection = self.__mongodb_client["photos_drive"]["gphotos_configs"]
-        configs = []
-        for document in collection.find({}):
-            id = document["_id"]
-            name = document["name"]
-            read_write_credentials = Credentials(
-                token=document["read_write_credentials"]["token"],
-                refresh_token=document["read_write_credentials"]["refresh_token"],
-                token_uri=document["read_write_credentials"]["token_uri"],
-                client_id=document["read_write_credentials"]["client_id"],
-                client_secret=document["read_write_credentials"]["client_secret"],
-            )
+        return [
+            self.__parse_gphotos_config(document) for document in collection.find({})
+        ]
 
-            configs.append(GPhotosConfig(id, name, read_write_credentials))
-
-        return configs
+    @override
+    def get_gphotos_config_by_id(self, id: ObjectId) -> GPhotosConfig:
+        collection = self.__mongodb_client["photos_drive"]["gphotos_configs"]
+        document = collection.find_one({"_id": id})
+        if document is None:
+            raise ValueError(f"Cannot find GPhotos config {id}")
+        return self.__parse_gphotos_config(document)
 
     @override
     def add_gphotos_config(self, request: AddGPhotosConfigRequest) -> GPhotosConfig:
         collection = self.__mongodb_client["photos_drive"]["gphotos_configs"]
+        creds_doc: Dict[str, Any] = {
+            "token": request.read_write_credentials.token,
+            "refresh_token": request.read_write_credentials.refresh_token,
+            "token_uri": request.read_write_credentials.token_uri,
+            "client_id": request.read_write_credentials.client_id,
+            "client_secret": request.read_write_credentials.client_secret,
+        }
+        expiry = _to_aware_utc(request.read_write_credentials.expiry)
+        if expiry is not None:
+            creds_doc["expires_at"] = expiry
+
         result = collection.insert_one(
             {
                 "name": request.name,
-                "read_write_credentials": {
-                    "token": request.read_write_credentials.token,
-                    "refresh_token": request.read_write_credentials.refresh_token,
-                    "token_uri": request.read_write_credentials.token_uri,
-                    "client_id": request.read_write_credentials.client_id,
-                    "client_secret": request.read_write_credentials.client_secret,
-                },
+                "read_write_credentials": creds_doc,
+                "token_version": 0,
+                "last_fencing_token": 0,
+                "auth_status": "ACTIVE",
             }
         )
 
@@ -142,32 +167,145 @@ class ConfigFromMongoDb(Config):
             id=cast(ObjectId, result.inserted_id),
             name=request.name,
             read_write_credentials=request.read_write_credentials,
+            token_version=0,
+            last_fencing_token=0,
+            auth_status="ACTIVE",
         )
 
     @override
     def update_gphotos_config(self, request: UpdateGPhotosConfigRequest):
-        filter_query: Mapping = {"_id": request.id}
-        set_query: Mapping = {"$set": {}}
+        filter_query: Dict[str, Any] = {"_id": request.id}
+        set_fields: Dict[str, Any] = {}
+        update_doc: Dict[str, Any] = {"$set": set_fields}
 
         if request.new_name:
-            set_query["$set"]['name'] = request.new_name
+            set_fields['name'] = request.new_name
 
         if request.new_read_write_credentials:
-            set_query["$set"]['read_write_credentials'] = {
+            creds_doc: Dict[str, Any] = {
                 "token": request.new_read_write_credentials.token,
                 "refresh_token": request.new_read_write_credentials.refresh_token,
                 "token_uri": request.new_read_write_credentials.token_uri,
                 "client_id": request.new_read_write_credentials.client_id,
                 "client_secret": request.new_read_write_credentials.client_secret,
             }
+            expiry = _to_aware_utc(request.new_read_write_credentials.expiry)
+            if expiry is not None:
+                creds_doc["expires_at"] = expiry
+
+            set_fields['read_write_credentials'] = creds_doc
+            set_fields['auth_status'] = "ACTIVE"
+            update_doc["$inc"] = {"token_version": 1}
 
         collection = self.__mongodb_client["photos_drive"]["gphotos_configs"]
         result = collection.update_one(
-            filter=filter_query, update=set_query, upsert=False
+            filter=filter_query, update=update_doc, upsert=False
         )
 
         if result.matched_count != 1:
             raise ValueError(f"Cannot find GPhotos config {request.id}")
+
+    @override
+    def commit_refreshed_credentials(
+        self, request: CommitRefreshedCredentialsRequest
+    ) -> bool:
+        version_filter = self.__build_version_filter(request.expected_token_version)
+        fencing_filter: Dict[str, Any] = {
+            "$or": [
+                {"last_fencing_token": {"$lt": request.fencing_token}},
+                {"last_fencing_token": {"$exists": False}},
+            ]
+        }
+
+        set_fields: Dict[str, Any] = {
+            "read_write_credentials.token": request.new_credentials.token,
+            "read_write_credentials.refresh_token": (
+                request.new_credentials.refresh_token
+            ),
+            "read_write_credentials.token_uri": request.new_credentials.token_uri,
+            "read_write_credentials.client_id": request.new_credentials.client_id,
+            "read_write_credentials.client_secret": (
+                request.new_credentials.client_secret
+            ),
+            "last_fencing_token": request.fencing_token,
+            "auth_status": "ACTIVE",
+        }
+        update_doc: Dict[str, Any] = {
+            "$set": set_fields,
+            "$inc": {"token_version": 1},
+        }
+        expiry = _to_aware_utc(request.new_credentials.expiry)
+        if expiry is not None:
+            set_fields["read_write_credentials.expires_at"] = expiry
+        else:
+            update_doc["$unset"] = {"read_write_credentials.expires_at": ""}
+
+        collection = self.__mongodb_client["photos_drive"]["gphotos_configs"]
+        result = collection.update_one(
+            filter={
+                "_id": request.id,
+                "$and": [version_filter, fencing_filter],
+            },
+            update=update_doc,
+            upsert=False,
+        )
+        return result.modified_count == 1
+
+    @override
+    def mark_gphotos_reauth_required(
+        self, request: MarkGPhotosReauthRequiredRequest
+    ) -> None:
+        version_filter = self.__build_version_filter(request.expected_token_version)
+        collection = self.__mongodb_client["photos_drive"]["gphotos_configs"]
+        collection.update_one(
+            filter={"_id": request.id, **version_filter},
+            update={"$set": {"auth_status": "REAUTH_REQUIRED"}},
+            upsert=False,
+        )
+
+    def __build_version_filter(self, expected_token_version: int) -> Dict[str, Any]:
+        if expected_token_version == 0:
+            return {
+                "$or": [
+                    {"token_version": 0},
+                    {"token_version": {"$exists": False}},
+                ]
+            }
+        return {"token_version": expected_token_version}
+
+    def __parse_gphotos_config(self, document: Mapping[str, Any]) -> GPhotosConfig:
+        raw_creds = document["read_write_credentials"]
+        raw_expires_at = raw_creds.get("expires_at")
+        naive_expiry = (
+            _to_naive_utc(raw_expires_at)
+            if isinstance(raw_expires_at, datetime)
+            else None
+        )
+
+        read_write_credentials = Credentials(
+            token=raw_creds["token"],
+            refresh_token=raw_creds["refresh_token"],
+            token_uri=raw_creds["token_uri"],
+            client_id=raw_creds["client_id"],
+            client_secret=raw_creds["client_secret"],
+            expiry=naive_expiry,
+        )
+
+        raw_status = document.get("auth_status")
+        auth_status: GPhotosAuthStatus = (
+            "REAUTH_REQUIRED" if raw_status == "REAUTH_REQUIRED" else "ACTIVE"
+        )
+        raw_version = document.get("token_version", 0)
+        raw_fencing = document.get("last_fencing_token", 0)
+
+        return GPhotosConfig(
+            id=document["_id"],
+            name=document["name"],
+            read_write_credentials=read_write_credentials,
+            token_version=int(raw_version) if isinstance(raw_version, int) else 0,
+            last_fencing_token=int(raw_fencing) if isinstance(raw_fencing, int) else 0,
+            auth_status=auth_status,
+        )
 
     @override
     def get_root_album_id(self) -> AlbumId:

@@ -1,11 +1,13 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Optional
+from typing import Literal, Optional
 
 from bson.objectid import ObjectId
 from google.oauth2.credentials import Credentials
 
 from photos_drive.shared.core.albums.album_id import AlbumId
+
+GPhotosAuthStatus = Literal["ACTIVE", "REAUTH_REQUIRED"]
 
 
 @dataclass(frozen=True)
@@ -81,6 +83,9 @@ class GPhotosConfig:
     id: ObjectId
     name: str
     read_write_credentials: Credentials
+    token_version: int = 0
+    last_fencing_token: int = 0
+    auth_status: GPhotosAuthStatus = "ACTIVE"
 
 
 @dataclass(frozen=True)
@@ -113,6 +118,30 @@ class UpdateGPhotosConfigRequest:
     id: ObjectId
     new_name: Optional[str] = None
     new_read_write_credentials: Optional[Credentials] = None
+
+
+@dataclass(frozen=True)
+class CommitRefreshedCredentialsRequest:
+    '''
+    A request to atomically commit refreshed Google Photos credentials guarded by
+    expected_token_version and fencing_token.
+    '''
+
+    id: ObjectId
+    expected_token_version: int
+    fencing_token: int
+    new_credentials: Credentials
+
+
+@dataclass(frozen=True)
+class MarkGPhotosReauthRequiredRequest:
+    '''
+    A request to mark a Google Photos config as REAUTH_REQUIRED if token_version
+    still matches expected_token_version.
+    '''
+
+    id: ObjectId
+    expected_token_version: int
 
 
 @dataclass(frozen=True)
@@ -236,6 +265,12 @@ class Config(ABC):
         '''
 
     @abstractmethod
+    def get_gphotos_config_by_id(self, id: ObjectId) -> GPhotosConfig:
+        '''
+        Returns a single Google Photos config by ID.
+        '''
+
+    @abstractmethod
     def add_gphotos_config(self, request: AddGPhotosConfigRequest) -> GPhotosConfig:
         '''
         Adds a new Google Photos config to the config.
@@ -255,6 +290,23 @@ class Config(ABC):
         Args:
             request (UpdateGPhotosConfigRequest): A request to update an existing
                 GPhotos config.
+        '''
+
+    @abstractmethod
+    def commit_refreshed_credentials(
+        self, request: CommitRefreshedCredentialsRequest
+    ) -> bool:
+        '''
+        Atomically commits refreshed credentials if token_version matches and
+        fencing_token is strictly greater than last_fencing_token.
+        '''
+
+    @abstractmethod
+    def mark_gphotos_reauth_required(
+        self, request: MarkGPhotosReauthRequiredRequest
+    ) -> None:
+        '''
+        Marks a Google Photos config as REAUTH_REQUIRED if token_version matches.
         '''
 
     @abstractmethod

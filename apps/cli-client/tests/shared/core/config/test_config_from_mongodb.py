@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from typing import Dict, Mapping, cast
 import unittest
 
@@ -8,6 +9,8 @@ from photos_drive.shared.core.albums.album_id import AlbumId
 from photos_drive.shared.core.config.config import (
     AddGPhotosConfigRequest,
     AddMongoDbConfigRequest,
+    CommitRefreshedCredentialsRequest,
+    MarkGPhotosReauthRequiredRequest,
     MongoDbConfig,
     UpdateGPhotosConfigRequest,
     UpdateMongoDbConfigRequest,
@@ -259,6 +262,121 @@ class TestConfigFromMongoDb(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "Cannot find GPhotos config .*"):
             self.config.update_gphotos_config(update_request)
+
+    def test_get_gphotos_config_by_id_and_commit_fencing_and_naive_utc_expiry(self):
+        doc = self.mock_client["photos_drive"]["gphotos_configs"].insert_one(
+            {
+                "name": "legacy@gmail.com",
+                "read_write_credentials": {
+                    "token": "old_token",
+                    "refresh_token": "rt1",
+                    "token_uri": "https://oauth2.googleapis.com/token",
+                    "client_id": "cid",
+                    "client_secret": "csec",
+                },
+            }
+        )
+
+        # Legacy doc loads with safe defaults.
+        cfg = self.config.get_gphotos_config_by_id(doc.inserted_id)
+        self.assertEqual(cfg.token_version, 0)
+        self.assertEqual(cfg.last_fencing_token, 0)
+        self.assertEqual(cfg.auth_status, "ACTIVE")
+        self.assertIsNone(cfg.read_write_credentials.expiry)
+
+        with self.assertRaisesRegex(ValueError, "Cannot find GPhotos config .*"):
+            self.config.get_gphotos_config_by_id(ObjectId())
+
+        # Commit with aware UTC expiry -> read back as naive UTC so creds.expired works.
+        future_expiry = datetime(2099, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+        committed = self.config.commit_refreshed_credentials(
+            CommitRefreshedCredentialsRequest(
+                id=doc.inserted_id,
+                expected_token_version=0,
+                fencing_token=2,
+                new_credentials=Credentials(
+                    token="at2",
+                    refresh_token="rt2",
+                    token_uri="https://oauth2.googleapis.com/token",
+                    client_id="cid",
+                    client_secret="csec",
+                    expiry=future_expiry,
+                ),
+            )
+        )
+        self.assertTrue(committed)
+
+        after = self.config.get_gphotos_config_by_id(doc.inserted_id)
+        self.assertEqual(after.token_version, 1)
+        self.assertEqual(after.last_fencing_token, 2)
+        self.assertEqual(after.read_write_credentials.token, "at2")
+        self.assertEqual(after.read_write_credentials.refresh_token, "rt2")
+        assert after.read_write_credentials.expiry is not None
+        self.assertIsNone(after.read_write_credentials.expiry.tzinfo)
+        self.assertFalse(after.read_write_credentials.expired)
+
+        # Stale version or stale fencing token rejected.
+        self.assertFalse(
+            self.config.commit_refreshed_credentials(
+                CommitRefreshedCredentialsRequest(
+                    id=doc.inserted_id,
+                    expected_token_version=0,
+                    fencing_token=9,
+                    new_credentials=after.read_write_credentials,
+                )
+            )
+        )
+        self.assertFalse(
+            self.config.commit_refreshed_credentials(
+                CommitRefreshedCredentialsRequest(
+                    id=doc.inserted_id,
+                    expected_token_version=1,
+                    fencing_token=2,
+                    new_credentials=after.read_write_credentials,
+                )
+            )
+        )
+
+        # mark_gphotos_reauth_required only applies on matching version.
+        self.config.mark_gphotos_reauth_required(
+            MarkGPhotosReauthRequiredRequest(
+                id=doc.inserted_id, expected_token_version=0
+            )
+        )
+        self.assertEqual(
+            self.config.get_gphotos_config_by_id(doc.inserted_id).auth_status,
+            "ACTIVE",
+        )
+        self.config.mark_gphotos_reauth_required(
+            MarkGPhotosReauthRequiredRequest(
+                id=doc.inserted_id, expected_token_version=1
+            )
+        )
+        self.assertEqual(
+            self.config.get_gphotos_config_by_id(doc.inserted_id).auth_status,
+            "REAUTH_REQUIRED",
+        )
+
+        # Committing with expiry=None unsets stale expires_at in MongoDB.
+        committed_no_exp = self.config.commit_refreshed_credentials(
+            CommitRefreshedCredentialsRequest(
+                id=doc.inserted_id,
+                expected_token_version=1,
+                fencing_token=3,
+                new_credentials=Credentials(
+                    token="at3",
+                    refresh_token="rt3",
+                    token_uri="https://oauth2.googleapis.com/token",
+                    client_id="cid",
+                    client_secret="csec",
+                    expiry=None,
+                ),
+            )
+        )
+        self.assertTrue(committed_no_exp)
+        after2 = self.config.get_gphotos_config_by_id(doc.inserted_id)
+        self.assertIsNone(after2.read_write_credentials.expiry)
+        self.assertEqual(after2.auth_status, "ACTIVE")
 
     def test_get_root_album_id(self):
         self.mock_client["photos_drive"]["root_album"].insert_one(
