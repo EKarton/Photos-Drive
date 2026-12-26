@@ -3,6 +3,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { PhotosDriveClient } from './api/photosDriveClient.js';
 import { SystemBrowserOpener } from './auth/browser.js';
 import { SystemClock } from './auth/clock.js';
+import { LocalMcpAuthAdapter } from './auth/mcpAuthAdapter.js';
 import { SessionManager } from './auth/sessionManager.js';
 import { ConfigError, loadConfig } from './config.js';
 import { ClipTextEmbedder } from './embeddings/clipTextEmbedder.js';
@@ -50,7 +51,7 @@ async function main(): Promise<void> {
   });
 
   const server = createPhotosDriveMcpServer({
-    auth: { mode: 'local', sessionManager },
+    authAdapter: new LocalMcpAuthAdapter(sessionManager),
     apiClient,
     textEmbedder
   });

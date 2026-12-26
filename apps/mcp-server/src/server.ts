@@ -1,4 +1,3 @@
-import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
@@ -8,8 +7,7 @@ import {
   PhotosDriveClient,
   UnauthorizedError
 } from './api/photosDriveClient.js';
-import type { Clock } from './auth/clock.js';
-import { SessionManager, SignInRequiredResult } from './auth/sessionManager.js';
+import type { McpAuthAdapter, ToolAuthExtra } from './auth/mcpAuthAdapter.js';
 import type { TextEmbedder } from './embeddings/textEmbedder.js';
 
 export const SERVER_NAME = 'photos-drive-mcp';
@@ -24,27 +22,10 @@ const SERVER_INSTRUCTIONS = [
   'Use `get_photo_image` when the user wants to view or visually inspect specific photos from search results.'
 ].join(' ');
 
-export interface LocalMcpAuth {
-  readonly mode: 'local';
-  readonly sessionManager: SessionManager;
-}
-
-export interface HostedMcpAuth {
-  readonly mode: 'hosted';
-  readonly apiUrl: string;
-  readonly clock: Clock;
-}
-
-export type PhotosDriveMcpAuth = LocalMcpAuth | HostedMcpAuth;
-
 export interface PhotosDriveMcpDependencies {
-  readonly auth: PhotosDriveMcpAuth;
+  readonly authAdapter: McpAuthAdapter;
   readonly apiClient: PhotosDriveClient;
   readonly textEmbedder: TextEmbedder;
-}
-
-interface ToolHandlerExtra {
-  readonly authInfo?: AuthInfo;
 }
 
 const albumIdSchema = z
@@ -61,96 +42,31 @@ const mediaItemIdSchema = z
 export function createPhotosDriveMcpServer(
   deps: PhotosDriveMcpDependencies
 ): McpServer {
-  const { auth, apiClient, textEmbedder } = deps;
+  const { authAdapter, apiClient, textEmbedder } = deps;
 
   const server = new McpServer(
     { name: SERVER_NAME, version: SERVER_VERSION },
     { instructions: SERVER_INSTRUCTIONS }
   );
 
-  const formatSignInPrompt = (
-    sessionManager: SessionManager,
-    result: SignInRequiredResult,
-    prefix: string
-  ): CallToolResult => {
-    const lines = [prefix];
-    if (result.browserOpened) {
-      lines.push(
-        'A browser window was opened for Google Sign-In. If it did not appear, open this link:'
-      );
-    } else {
-      lines.push('Open this link in your browser to sign in with Google:');
-    }
-    lines.push(result.authorizeUrl);
-    lines.push(
-      'After completing sign-in in your browser, retry your request. Your session stays in memory only and expires automatically.'
-    );
-
-    const lastError = sessionManager.getLastLoginError();
-    if (lastError) {
-      lines.push(`Previous sign-in attempt note: ${lastError}`);
-    }
-
-    return {
-      content: [{ type: 'text', text: lines.join('\n\n') }]
-    };
-  };
-
   const withAuth = async (
-    extra: ToolHandlerExtra,
+    extra: ToolAuthExtra,
     action: (accessToken: string) => Promise<CallToolResult>
   ): Promise<CallToolResult> => {
-    let token: string | null;
-
-    if (auth.mode === 'local') {
-      token = auth.sessionManager.getAccessToken();
-      if (!token) {
-        const signIn = await auth.sessionManager.beginSignIn();
-        if (signIn.status === 'sign_in_required') {
-          return formatSignInPrompt(
-            auth.sessionManager,
-            signIn,
-            'Sign-in to Photos Drive is required before running this request.'
-          );
-        }
-        token = auth.sessionManager.getAccessToken()!;
-      }
-    } else {
-      token = extra.authInfo?.token ?? null;
-      if (!token) {
-        return errorResult(
-          'Authentication required. Please sign in to Photos Drive via OAuth.'
-        );
-      }
+    const resolved = await authAdapter.resolveToken(extra);
+    if (!resolved.ok) {
+      return resolved.response;
     }
 
     try {
-      return await action(token);
+      return await action(resolved.accessToken);
     } catch (error) {
       if (error instanceof UnauthorizedError) {
-        if (auth.mode === 'local') {
-          auth.sessionManager.clearSession();
-          const signIn = await auth.sessionManager.beginSignIn();
-          if (signIn.status === 'sign_in_required') {
-            return formatSignInPrompt(
-              auth.sessionManager,
-              signIn,
-              'Your Photos Drive session has expired and you have been signed out.'
-            );
-          }
-        }
-        return errorResult(
-          'Your Photos Drive session has expired. Please sign in again.'
-        );
+        return await authAdapter.handleUnauthorized();
       }
 
       if (error instanceof ForbiddenError) {
-        if (auth.mode === 'local') {
-          auth.sessionManager.clearSession();
-        }
-        return errorResult(
-          `${error.message}. Your session was cleared; sign in with an authorized Google account.`
-        );
+        return authAdapter.handleForbidden(error.message);
       }
 
       if (error instanceof PhotosDriveApiError) {
@@ -165,104 +81,7 @@ export function createPhotosDriveMcpServer(
     }
   };
 
-  if (auth.mode === 'local') {
-    const { sessionManager } = auth;
-
-    server.registerTool(
-      'sign_in',
-      {
-        title: 'Sign in to Photos Drive',
-        description:
-          'Starts a secure browser Google Sign-In flow (PKCE) for Photos Drive and returns the sign-in URL immediately without blocking.',
-        annotations: {
-          readOnlyHint: true,
-          idempotentHint: true,
-          openWorldHint: true
-        }
-      },
-      async () => {
-        const result = await sessionManager.beginSignIn();
-        if (result.status === 'already_signed_in') {
-          return textResult(
-            `Already signed in to Photos Drive (session expires at ${result.expiresAt}, ~${Math.ceil(result.remainingSeconds / 60)} min remaining).`
-          );
-        }
-        return formatSignInPrompt(
-          sessionManager,
-          result,
-          'Google Sign-In started.'
-        );
-      }
-    );
-
-    server.registerTool(
-      'auth_status',
-      {
-        title: 'Check Photos Drive auth status',
-        description:
-          'Checks whether you are currently signed in to Photos Drive and how much time remains before automatic sign-out.',
-        annotations: {
-          readOnlyHint: true,
-          idempotentHint: true,
-          openWorldHint: false
-        }
-      },
-      async () => jsonResult(sessionManager.getStatus())
-    );
-
-    server.registerTool(
-      'sign_out',
-      {
-        title: 'Sign out of Photos Drive',
-        description:
-          'Immediately clears your in-memory Photos Drive session and cancels any pending sign-in.',
-        annotations: {
-          readOnlyHint: false,
-          destructiveHint: false,
-          idempotentHint: true,
-          openWorldHint: false
-        }
-      },
-      async () => {
-        sessionManager.signOut();
-        return textResult('Signed out of Photos Drive.');
-      }
-    );
-  } else {
-    server.registerTool(
-      'auth_status',
-      {
-        title: 'Check Photos Drive auth status',
-        description:
-          'Checks whether you are currently signed in to Photos Drive and how much time remains before automatic sign-out.',
-        annotations: {
-          readOnlyHint: true,
-          idempotentHint: true,
-          openWorldHint: false
-        }
-      },
-      async (extra) => {
-        const authInfo = extra.authInfo;
-        if (!authInfo?.token) {
-          return jsonResult({ signedIn: false, apiUrl: auth.apiUrl });
-        }
-
-        const expiresAtMs = authInfo.expiresAt
-          ? authInfo.expiresAt * 1000
-          : undefined;
-        return jsonResult({
-          signedIn: true,
-          apiUrl: auth.apiUrl,
-          expiresAt: expiresAtMs
-            ? new Date(expiresAtMs).toISOString()
-            : undefined,
-          remainingSeconds: expiresAtMs
-            ? Math.max(0, Math.floor((expiresAtMs - auth.clock.now()) / 1000))
-            : undefined
-        });
-      }
-    );
-  }
+  authAdapter.registerTools(server);
 
   server.registerTool(
     'list_albums',
@@ -559,10 +378,6 @@ export function createPhotosDriveMcpServer(
   );
 
   return server;
-}
-
-function textResult(text: string): CallToolResult {
-  return { content: [{ type: 'text', text }] };
 }
 
 function jsonResult(data: unknown): CallToolResult {

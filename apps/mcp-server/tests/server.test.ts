@@ -12,6 +12,10 @@ import type {
   CliTokenResponse,
   PendingLogin
 } from '../src/auth/loopbackLogin.js';
+import {
+  HostedMcpAuthAdapter,
+  LocalMcpAuthAdapter
+} from '../src/auth/mcpAuthAdapter.js';
 import { SessionManager } from '../src/auth/sessionManager.js';
 import type { TextEmbedder } from '../src/embeddings/textEmbedder.js';
 import { createPhotosDriveMcpServer } from '../src/server.js';
@@ -66,7 +70,7 @@ describe('Photos Drive MCP Server', () => {
     };
 
     const server = createPhotosDriveMcpServer({
-      auth: { mode: 'local', sessionManager },
+      authAdapter: new LocalMcpAuthAdapter(sessionManager),
       apiClient,
       textEmbedder
     });
@@ -324,12 +328,12 @@ describe('Photos Drive MCP Server', () => {
       embedText: vi.fn().mockResolvedValue([0.5, 0.5, 0.5])
     };
 
+    const authAdapter = new HostedMcpAuthAdapter(
+      'https://api.example.com',
+      new SystemClock()
+    );
     const server = createPhotosDriveMcpServer({
-      auth: {
-        mode: 'hosted',
-        apiUrl: 'https://api.example.com',
-        clock: new SystemClock()
-      },
+      authAdapter,
       apiClient,
       textEmbedder
     });
@@ -360,6 +364,18 @@ describe('Photos Drive MCP Server', () => {
     expect(
       (listRes.content as Array<{ type: string; text: string }>)[0]!.text
     ).toContain('Authentication required');
+
+    const unauthRes = await authAdapter.handleUnauthorized();
+    expect(unauthRes.isError).toBe(true);
+    expect(
+      (unauthRes.content as Array<{ type: string; text: string }>)[0]!.text
+    ).toContain('session has expired');
+
+    const forbiddenRes = authAdapter.handleForbidden('Access denied');
+    expect(forbiddenRes.isError).toBe(true);
+    expect(
+      (forbiddenRes.content as Array<{ type: string; text: string }>)[0]!.text
+    ).toContain('Access denied');
 
     await client.close();
     await server.close();

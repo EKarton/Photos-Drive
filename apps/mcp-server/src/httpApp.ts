@@ -11,6 +11,7 @@ import { rateLimit } from 'express-rate-limit';
 import type { PhotosDriveClient } from './api/photosDriveClient.js';
 import type { Clock } from './auth/clock.js';
 import { HostedOAuthProvider } from './auth/hostedOAuthProvider.js';
+import { HostedMcpAuthAdapter } from './auth/mcpAuthAdapter.js';
 import type { HttpConfig } from './config.js';
 import type { TextEmbedder } from './embeddings/textEmbedder.js';
 import { createPhotosDriveMcpServer } from './server.js';
@@ -109,7 +110,7 @@ export function createHostedMcpApp(deps: HostedMcpAppDependencies): Express {
 
   app.post('/mcp', mcpCors, bearerAuth, async (req: Request, res: Response) => {
     const server = createPhotosDriveMcpServer({
-      auth: { mode: 'hosted', apiUrl: config.apiUrl, clock },
+      authAdapter: new HostedMcpAuthAdapter(config.apiUrl, clock),
       apiClient,
       textEmbedder
     });
