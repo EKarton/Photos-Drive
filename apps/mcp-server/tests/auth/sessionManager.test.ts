@@ -25,13 +25,10 @@ describe('SessionManager', () => {
     let currentMs = 1_700_000_000_000;
     const deferred = createDeferredLogin();
     const startLoginFn = vi.fn().mockResolvedValue(deferred.pending);
-    const open = vi.fn().mockResolvedValue(true);
 
     const manager = new SessionManager({
       apiUrl: 'https://api.example.com',
-      openBrowser: true,
       startLoginFn,
-      browserOpener: { open },
       clock: { now: () => currentMs }
     });
 
@@ -42,22 +39,19 @@ describe('SessionManager', () => {
       pendingLoginUrl: undefined
     });
 
-    // First beginSignIn starts loopback listener and opens browser.
+    // First beginSignIn starts loopback listener and returns authorize URL.
     const first = await manager.beginSignIn();
     expect(first).toEqual({
       status: 'sign_in_required',
       authorizeUrl: deferred.pending.authorizeUrl,
-      browserOpened: true,
       reusedPendingLogin: false
     });
-    expect(open).toHaveBeenCalledWith(deferred.pending.authorizeUrl);
 
     // Second beginSignIn reuses the active listener without spawning a second one.
     const second = await manager.beginSignIn();
     expect(second).toEqual({
       status: 'sign_in_required',
       authorizeUrl: deferred.pending.authorizeUrl,
-      browserOpened: false,
       reusedPendingLogin: true
     });
     expect(startLoginFn).toHaveBeenCalledTimes(1);
@@ -91,17 +85,16 @@ describe('SessionManager', () => {
     const deferred = createDeferredLogin();
     const manager = new SessionManager({
       apiUrl: 'https://api.example.com',
-      openBrowser: false,
       startLoginFn: vi.fn().mockResolvedValue(deferred.pending),
-      browserOpener: { open: vi.fn().mockResolvedValue(false) },
       clock: { now: () => 1_700_000_000_000 }
     });
 
     const result = await manager.beginSignIn();
-    expect(result.status).toBe('sign_in_required');
-    if (result.status === 'sign_in_required') {
-      expect(result.browserOpened).toBe(false);
-    }
+    expect(result).toEqual({
+      status: 'sign_in_required',
+      authorizeUrl: deferred.pending.authorizeUrl,
+      reusedPendingLogin: false
+    });
 
     deferred.reject(new Error('Access denied'));
     await Promise.resolve();
@@ -114,9 +107,7 @@ describe('SessionManager', () => {
     const deferred = createDeferredLogin();
     const manager = new SessionManager({
       apiUrl: 'https://api.example.com',
-      openBrowser: false,
       startLoginFn: vi.fn().mockResolvedValue(deferred.pending),
-      browserOpener: { open: vi.fn().mockResolvedValue(false) },
       clock: { now: () => 1_700_000_000_000 }
     });
 

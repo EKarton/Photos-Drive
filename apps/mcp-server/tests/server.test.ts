@@ -40,9 +40,7 @@ describe('Photos Drive MCP Server', () => {
 
     const sessionManager = new SessionManager({
       apiUrl: 'https://api.example.com',
-      openBrowser: false,
       startLoginFn,
-      browserOpener: { open: vi.fn().mockResolvedValue(false) },
       clock: new SystemClock()
     });
 
@@ -101,7 +99,6 @@ describe('Photos Drive MCP Server', () => {
       'auth_status',
       'get_album_details',
       'get_photo_details',
-      'get_photo_image',
       'list_albums',
       'search_photos',
       'search_photos_by_text',
@@ -154,9 +151,25 @@ describe('Photos Drive MCP Server', () => {
           height: 900,
           dateTaken: '2025-05-10T12:00:00.000Z',
           mimeType: 'image/jpeg'
+        },
+        {
+          id: 'c1:m2',
+          fileName: 'broken.jpg',
+          gPhotosMediaItemId: 'gp1:2',
+          albumId: 'c1:a1',
+          width: 800,
+          height: 600,
+          dateTaken: '2025-05-11T12:00:00.000Z',
+          mimeType: 'image/jpeg'
         }
       ]
     });
+    vi.mocked(apiClient.getMediaItemImage)
+      .mockResolvedValueOnce({
+        base64Data: 'UkFNRU4=',
+        mimeType: 'image/jpeg'
+      })
+      .mockRejectedValueOnce(new Error('Image fetch failed'));
 
     const searchRes = await client.callTool({
       name: 'search_photos_by_text',
@@ -170,14 +183,42 @@ describe('Photos Drive MCP Server', () => {
       withinMediaItemIds: undefined,
       topK: 5
     });
-    const payload = JSON.parse(
-      (searchRes.content as Array<{ text: string }>)[0]!.text
-    );
-    expect(payload.count).toBe(1);
+    const content = searchRes.content as Array<
+      | { type: 'text'; text: string }
+      | { type: 'image'; data: string; mimeType: string }
+    >;
+    const payload = JSON.parse((content[0] as { text: string }).text);
+    expect(payload.count).toBe(2);
     expect(payload.mediaItems[0].fileName).toBe('ramen.jpg');
+    expect(payload.inlinedImages).toEqual([
+      {
+        index: 0,
+        mediaItemId: 'c1:m1',
+        fileName: 'ramen.jpg',
+        dateTaken: '2025-05-10T12:00:00.000Z'
+      }
+    ]);
+    expect(content).toHaveLength(2);
+    expect(content[1]).toEqual({
+      type: 'image',
+      data: 'UkFNRU4=',
+      mimeType: 'image/jpeg'
+    });
+
+    // Empty search returns no image blocks without calling getMediaItemImage.
+    vi.mocked(apiClient.vectorSearchMediaItems).mockResolvedValueOnce({
+      mediaItems: []
+    });
+    vi.mocked(apiClient.getMediaItemImage).mockClear();
+    const emptyRes = await client.callTool({
+      name: 'search_photos_by_text',
+      arguments: { query: 'nothing matches', topK: 5 }
+    });
+    expect(apiClient.getMediaItemImage).not.toHaveBeenCalled();
+    expect(emptyRes.content).toHaveLength(1);
   });
 
-  it('supports sign_in, sign_out, albums, metadata search, details, and image fetching', async () => {
+  it('supports sign_in, sign_out, albums, metadata search, and photo details with inline images', async () => {
     const { client, apiClient } = await setup({ signedIn: true });
 
     const signInAgain = await client.callTool({
@@ -221,8 +262,26 @@ describe('Photos Drive MCP Server', () => {
     });
     expect(badGeo.isError).toBe(true);
 
-    vi.mocked(apiClient.searchMediaItems).mockResolvedValue({ mediaItems: [] });
-    await client.callTool({
+    vi.mocked(apiClient.searchMediaItems).mockResolvedValue({
+      mediaItems: [
+        {
+          id: 'c1:m9',
+          fileName: 'tokyo.jpg',
+          gPhotosMediaItemId: 'gp:9',
+          albumId: 'c1:a1',
+          width: 1000,
+          height: 800,
+          dateTaken: '2025-05-10T00:00:00.000Z',
+          mimeType: 'image/jpeg'
+        }
+      ],
+      nextPageToken: 'next-tok'
+    });
+    vi.mocked(apiClient.getMediaItemImage).mockResolvedValueOnce({
+      base64Data: 'VE9LWU8=',
+      mimeType: 'image/jpeg'
+    });
+    const metaSearchRes = await client.callTool({
       name: 'search_photos',
       arguments: {
         albumId: 'c1:a1',
@@ -233,6 +292,18 @@ describe('Photos Drive MCP Server', () => {
       }
     });
     expect(apiClient.searchMediaItems).toHaveBeenCalledTimes(1);
+    expect(metaSearchRes.content).toHaveLength(2);
+    const metaPayload = JSON.parse(
+      (metaSearchRes.content as Array<{ text: string }>)[0]!.text
+    );
+    expect(metaPayload.inlinedImages).toEqual([
+      {
+        index: 0,
+        mediaItemId: 'c1:m9',
+        fileName: 'tokyo.jpg',
+        dateTaken: '2025-05-10T00:00:00.000Z'
+      }
+    ]);
 
     vi.mocked(apiClient.getMediaItemDetails).mockResolvedValue({
       id: 'c1:m1',
@@ -244,22 +315,29 @@ describe('Photos Drive MCP Server', () => {
       dateTaken: '2025-05-10T00:00:00.000Z',
       mimeType: 'image/jpeg'
     });
-    await client.callTool({
-      name: 'get_photo_details',
-      arguments: { mediaItemId: 'c1:m1' }
-    });
-
-    vi.mocked(apiClient.getMediaItemImage).mockResolvedValue({
+    vi.mocked(apiClient.getMediaItemImage).mockResolvedValueOnce({
       base64Data: 'AQID',
       mimeType: 'image/jpeg'
     });
-    const imgRes = await client.callTool({
-      name: 'get_photo_image',
-      arguments: { mediaItemId: 'c1:m1', width: 400, height: 400 }
+    const detailsRes = await client.callTool({
+      name: 'get_photo_details',
+      arguments: { mediaItemId: 'c1:m1' }
     });
-    expect(imgRes.content).toEqual([
-      { type: 'image', data: 'AQID', mimeType: 'image/jpeg' }
-    ]);
+    expect(apiClient.getMediaItemImage).toHaveBeenCalledWith(
+      'valid-jwt',
+      'c1:m1',
+      { width: 800, height: 800 }
+    );
+    const detailsContent = detailsRes.content as Array<
+      | { type: 'text'; text: string }
+      | { type: 'image'; data: string; mimeType: string }
+    >;
+    expect(detailsContent).toHaveLength(2);
+    expect(detailsContent[1]).toEqual({
+      type: 'image',
+      data: 'AQID',
+      mimeType: 'image/jpeg'
+    });
 
     const signOutRes = await client.callTool({
       name: 'sign_out',
