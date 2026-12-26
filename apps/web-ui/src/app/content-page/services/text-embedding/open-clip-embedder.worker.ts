@@ -1,31 +1,10 @@
-import {
-  createDefaultWorkerDeps,
-  OpenClipEmbedderWorkerHandler,
-} from './open-clip-embedder.worker-handler';
-import {
-  ClipEmbedderWorkerRequest,
-  ClipEmbedderWorkerResponse,
-} from './open-clip-embedder.worker-protocol';
+import { ClipModelRunner, dispatchEmbedderRequest } from './clip-model-runner';
+import { EmbedderWorkerRequest } from './open-clip-embedder.protocol';
 
-interface ClipWorkerGlobalScope {
-  postMessage: (
-    message: ClipEmbedderWorkerResponse,
-    transfer?: Transferable[],
-  ) => void;
-  addEventListener: (
-    type: 'message',
-    listener: (event: MessageEvent<ClipEmbedderWorkerRequest>) => void,
-  ) => void;
-}
+const runner = new ClipModelRunner();
 
-const workerScope = self as unknown as ClipWorkerGlobalScope;
-
-const handler = new OpenClipEmbedderWorkerHandler(
-  createDefaultWorkerDeps((message, transfer) => {
-    workerScope.postMessage(message, transfer);
-  }),
-);
-
-workerScope.addEventListener('message', ({ data }) => {
-  void handler.handleMessage(data);
+addEventListener('message', ({ data }: MessageEvent<EmbedderWorkerRequest>) => {
+  void dispatchEmbedderRequest(runner, data, (message, transfer) => {
+    postMessage(message, transfer ?? []);
+  });
 });
