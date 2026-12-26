@@ -40,9 +40,7 @@ describe('Photos Drive MCP Server', () => {
 
     const sessionManager = new SessionManager({
       apiUrl: 'https://api.example.com',
-      openBrowser: false,
       startLoginFn,
-      browserOpener: { open: vi.fn().mockResolvedValue(false) },
       clock: new SystemClock()
     });
 
