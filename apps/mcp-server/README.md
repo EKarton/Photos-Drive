@@ -45,7 +45,7 @@ AI Agent (Antigravity / Claude Code / Codex)
 - **Zero secrets & zero state in hosted `apps/mcp-server`:** MongoDB credentials, Google OAuth secrets, and the Ed25519 JWT signing private key remain exclusively inside `apps/web-api`. Hosted `apps/mcp-server` only needs the non-secret Ed25519 **public** key (`PHOTOS_DRIVE_JWT_PUBLIC_KEY`).
 - **100% stateless across replicas:** Both `apps/web-api` (signed EdDSA `client_id` + login state + 60s PKCE exchange codes) and hosted `apps/mcp-server` (stateless `StreamableHTTPServerTransport` + per-request Bearer JWT verification) require no Redis, database, or sticky sessions.
 - **Single-use, short-lived sessions (no refresh tokens):** Access JWTs expire automatically (default 1 hour) and are scoped to `aud: Photos-Drive-Mcp` (isolated from `Photos-Drive-WebUI`).
-- **Safe image redirects:** `get_photo_image` handles redirects manually so your Photos Drive Bearer JWT is never forwarded to third-party image hosts.
+- **Safe image redirects:** Image downloads handle redirects manually so your Photos Drive Bearer JWT is never forwarded to third-party image hosts.
 
 ---
 
@@ -156,17 +156,16 @@ Add a remote Streamable HTTP MCP server pointing to `https://<your-mcp-host>/mcp
 
 ## Available Tools
 
-| Tool                    | Local (`stdio`) | Hosted (`http`) | Description                                                               |
-| :---------------------- | :-------------: | :-------------: | :------------------------------------------------------------------------ |
-| `sign_in`               |       Yes       |      No\*       | Starts non-blocking browser Google Sign-In and returns the authorize URL. |
-| `auth_status`           |       Yes       |       Yes       | Shows whether you are signed in and time remaining until auto sign-out.   |
-| `sign_out`              |       Yes       |      No\*       | Immediately clears the in-memory session and cancels any pending login.   |
-| `list_albums`           |       Yes       |       Yes       | Lists albums (pass `parentAlbumId: "root"` for top-level albums).         |
-| `get_album_details`     |       Yes       |       Yes       | Fetches album details and item/sub-album counts.                          |
-| `search_photos`         |       Yes       |       Yes       | Structured search by album (recursive), date range, and GPS radius.       |
-| `search_photos_by_text` |       Yes       |       Yes       | Semantic AI search using `Xenova/clip-vit-large-patch14` text embeddings. |
-| `get_photo_details`     |       Yes       |       Yes       | Fetches metadata for a single photo/video.                                |
-| `get_photo_image`       |       Yes       |       Yes       | Downloads a resized photo image (`image` content block) for inspection.   |
+| Tool                    | Local (`stdio`) | Hosted (`http`) | Description                                                                                |
+| :---------------------- | :-------------: | :-------------: | :----------------------------------------------------------------------------------------- |
+| `sign_in`               |       Yes       |      No\*       | Starts non-blocking browser Google Sign-In and returns the authorize URL.                  |
+| `auth_status`           |       Yes       |       Yes       | Shows whether you are signed in and time remaining until auto sign-out.                    |
+| `sign_out`              |       Yes       |      No\*       | Immediately clears the in-memory session and cancels any pending login.                    |
+| `list_albums`           |       Yes       |       Yes       | Lists albums (pass `parentAlbumId: "root"` for top-level albums).                          |
+| `get_album_details`     |       Yes       |       Yes       | Fetches album details and item/sub-album counts.                                           |
+| `search_photos`         |       Yes       |       Yes       | Structured search by album (recursive), date range, and GPS radius (includes thumbnails).  |
+| `search_photos_by_text` |       Yes       |       Yes       | Semantic AI search using `Xenova/clip-vit-large-patch14` embeddings (includes thumbnails). |
+| `get_photo_details`     |       Yes       |       Yes       | Fetches metadata and an 800×800 preview image for a single photo/video.                    |
 
 \* In hosted HTTP mode, sign-in and session management are handled natively by the MCP client via OAuth 2.1 against `apps/web-api`.
 
