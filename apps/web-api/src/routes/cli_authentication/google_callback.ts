@@ -52,7 +52,8 @@ export default async function () {
         }
         loginState = await verifyCliLoginState(
           query.data.state,
-          config.accessTokenJwtPublicKey
+          config.accessTokenJwtPublicKey,
+          config.cliLoginAllowedRedirectUris
         );
       } catch (error) {
         logger.debug(`Invalid CLI login state: ${error}`);

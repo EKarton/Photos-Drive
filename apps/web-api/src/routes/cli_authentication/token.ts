@@ -6,20 +6,13 @@ import { getAppConfig } from '../../app_config';
 import { rateLimitKey } from '../../utils/rateLimitKey';
 import {
   CliExchangeCode,
+  createCliRedirectUriSchema,
   isSubjectAllowed,
-  loopbackRedirectUriSchema,
   safeEqual,
   sha256Base64Url,
   signMcpAccessToken,
   verifyCliExchangeCode
 } from './tokens';
-
-const tokenRequestSchema = z.object({
-  grant_type: z.literal('authorization_code'),
-  code: z.string().min(1).max(2048),
-  code_verifier: z.string().regex(/^[\w.~-]{43,128}$/),
-  redirect_uri: loopbackRedirectUriSchema
-});
 
 /**
  * Exchanges a 60-second signed exchange code + PKCE verifier for a short-lived
@@ -28,6 +21,12 @@ const tokenRequestSchema = z.object({
 export default async function () {
   const config = getAppConfig();
   const router: Router = Router();
+  const tokenRequestSchema = z.object({
+    grant_type: z.literal('authorization_code'),
+    code: z.string().min(1).max(2048),
+    code_verifier: z.string().regex(/^[\w.~-]{43,128}$/),
+    redirect_uri: createCliRedirectUriSchema(config.cliLoginAllowedRedirectUris)
+  });
   const consumedJtis = new Map<string, number>();
 
   const pruneConsumedJtis = (nowMs: number) => {
@@ -60,7 +59,8 @@ export default async function () {
       try {
         exchangeCode = await verifyCliExchangeCode(
           body.data.code,
-          config.accessTokenJwtPublicKey
+          config.accessTokenJwtPublicKey,
+          config.cliLoginAllowedRedirectUris
         );
       } catch {
         return res.status(400).json({ error: 'invalid_grant' });

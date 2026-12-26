@@ -446,4 +446,87 @@ describe('CLI authentication routes (stateless PKCE)', () => {
       }
     });
   });
+
+  describe('hosted MCP callback allowlist (CLI_LOGIN_ALLOWED_REDIRECT_URIS)', () => {
+    const HOSTED_CALLBACK_URI =
+      'https://mcp.photos-drive.example.com/oauth/callback';
+
+    it('completes the full PKCE flow for an allowlisted hosted HTTPS callback URI', async () => {
+      cleanupTestEnvFn();
+      cleanupTestEnvFn = setupTestEnv({
+        ...fakeAuthEnv,
+        CLI_LOGIN_GOOGLE_CALLBACK_URI: CLI_CALLBACK_URI,
+        CLI_LOGIN_ALLOWED_REDIRECT_URIS: ` ${HOSTED_CALLBACK_URI} , https://staging-mcp.example.com/oauth/callback `
+      });
+
+      const codeVerifier = generateVerifier();
+      const codeChallenge = sha256Base64Url(codeVerifier);
+      const app = await buildApp();
+
+      // 1. Authorize with allowlisted hosted callback URI succeeds.
+      const authRes = await request(app).get('/auth/v1/cli/authorize').query({
+        redirect_uri: HOSTED_CALLBACK_URI,
+        state: CLIENT_STATE,
+        code_challenge: codeChallenge,
+        code_challenge_method: 'S256'
+      });
+      expect(authRes.statusCode).toEqual(302);
+      const googleRedirect = new URL(authRes.headers['location']);
+      const signedState = googleRedirect.searchParams.get('state')!;
+
+      // Unlisted HTTPS callback URI is still rejected.
+      const unlistedRes = await request(app)
+        .get('/auth/v1/cli/authorize')
+        .query({
+          redirect_uri: 'https://evil.example.com/oauth/callback',
+          state: CLIENT_STATE,
+          code_challenge: codeChallenge,
+          code_challenge_method: 'S256'
+        });
+      expect(unlistedRes.statusCode).toEqual(400);
+
+      // 2. Google callback redirects back to the hosted MCP callback URI.
+      mockGoogleSignIn('user1');
+      const callbackRes = await request(app)
+        .get('/auth/v1/cli/google/callback')
+        .query({ code: 'google-code', state: signedState });
+      expect(callbackRes.statusCode).toEqual(302);
+      const hostedRedirect = new URL(callbackRes.headers['location']);
+      expect(hostedRedirect.origin + hostedRedirect.pathname).toEqual(
+        HOSTED_CALLBACK_URI
+      );
+      expect(hostedRedirect.searchParams.get('state')).toEqual(CLIENT_STATE);
+
+      // 3. Token exchange succeeds for the allowlisted hosted callback URI.
+      const tokenRes = await request(app)
+        .post('/auth/v1/cli/token')
+        .send({
+          grant_type: 'authorization_code',
+          code: hostedRedirect.searchParams.get('code'),
+          code_verifier: codeVerifier,
+          redirect_uri: HOSTED_CALLBACK_URI
+        });
+      expect(tokenRes.statusCode).toEqual(200);
+      expect(tokenRes.body.token_type).toEqual('Bearer');
+    });
+
+    it.each([
+      'not-a-url',
+      'http://mcp.example.com/oauth/callback',
+      'https://mcp.example.com/oauth/callback?foo=bar',
+      'https://mcp.example.com/oauth/callback#frag'
+    ])(
+      'rejects invalid CLI_LOGIN_ALLOWED_REDIRECT_URIS entry %s',
+      async (badUri) => {
+        cleanupTestEnvFn();
+        cleanupTestEnvFn = setupTestEnv({
+          ...fakeAuthEnv,
+          CLI_LOGIN_GOOGLE_CALLBACK_URI: CLI_CALLBACK_URI,
+          CLI_LOGIN_ALLOWED_REDIRECT_URIS: badUri
+        });
+
+        await expect(buildApp()).rejects.toThrow();
+      }
+    );
+  });
 });

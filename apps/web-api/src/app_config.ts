@@ -55,7 +55,43 @@ export type AppConfig = {
 
   /** How long CLI / MCP access tokens live for, in seconds. */
   cliAccessTokenTtlSeconds: number;
+
+  /**
+   * Optional exact-match allowlist of additional OAuth redirect URIs (e.g. a
+   * hosted MCP server's https://<host>/oauth/callback) permitted by
+   * /auth/v1/cli/authorize and /auth/v1/cli/token in addition to RFC 8252
+   * IPv4 loopback callbacks.
+   */
+  cliLoginAllowedRedirectUris: readonly string[];
 };
+
+const LOCALHOST_HOSTNAMES = new Set(['localhost', '127.0.0.1']);
+
+const cliLoginAllowedRedirectUrisSchema = z
+  .string()
+  .default('')
+  .transform((raw) =>
+    raw
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0)
+  )
+  .refine(
+    (uris) =>
+      uris.every((rawUri) => {
+        try {
+          const parsed = new URL(rawUri);
+          const isAllowedScheme =
+            parsed.protocol === 'https:' ||
+            (parsed.protocol === 'http:' &&
+              LOCALHOST_HOSTNAMES.has(parsed.hostname));
+          return isAllowedScheme && !parsed.search && !parsed.hash;
+        } catch {
+          return false;
+        }
+      }),
+    'CLI_LOGIN_ALLOWED_REDIRECT_URIS entries must be valid https:// (or localhost http://) URLs without query or hash'
+  );
 
 const appConfigSchema = z
   .object({
@@ -78,7 +114,8 @@ const appConfigSchema = z
       .number()
       .int()
       .positive()
-      .default(3600)
+      .default(3600),
+    CLI_LOGIN_ALLOWED_REDIRECT_URIS: cliLoginAllowedRedirectUrisSchema
   })
   .refine((data) => data.VAULT_FILE_PATH || data.VAULT_MONGODB, {
     message: 'Either VAULT_FILE_PATH or VAULT_MONGODB must be set',
@@ -108,6 +145,7 @@ export function getAppConfig(): AppConfig {
     otelServiceName: env.OTEL_SERVICE_NAME,
     otelExporterEndpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT,
     cliLoginGoogleCallbackUri: env.CLI_LOGIN_GOOGLE_CALLBACK_URI,
-    cliAccessTokenTtlSeconds: env.CLI_ACCESS_TOKEN_TTL_SECONDS
+    cliAccessTokenTtlSeconds: env.CLI_ACCESS_TOKEN_TTL_SECONDS,
+    cliLoginAllowedRedirectUris: env.CLI_LOGIN_ALLOWED_REDIRECT_URIS
   };
 }

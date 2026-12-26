@@ -36,12 +36,31 @@ export function isValidLoopbackRedirectUri(uri: string): boolean {
   return port >= 1024 && port <= 65535;
 }
 
+/**
+ * Validates that a URI is either an RFC 8252 IPv4 loopback callback or an exact
+ * match in the configured hosted MCP callback allowlist.
+ */
+export function isValidCliRedirectUri(
+  uri: string,
+  allowedRedirectUris: readonly string[] = []
+): boolean {
+  return isValidLoopbackRedirectUri(uri) || allowedRedirectUris.includes(uri);
+}
+
+/** Zod schema for a valid CLI / hosted MCP redirect URI. */
+export function createCliRedirectUriSchema(
+  allowedRedirectUris: readonly string[] = []
+) {
+  return z
+    .string()
+    .refine((uri) => isValidCliRedirectUri(uri, allowedRedirectUris), {
+      message:
+        'Must be http://127.0.0.1:<1024-65535>/callback or an allowed hosted callback URI'
+    });
+}
+
 /** Zod schema for a valid loopback redirect URI. */
-export const loopbackRedirectUriSchema = z
-  .string()
-  .refine(isValidLoopbackRedirectUri, {
-    message: 'Must be http://127.0.0.1:<1024-65535>/callback'
-  });
+export const loopbackRedirectUriSchema = createCliRedirectUriSchema();
 
 /** Returns base64url(sha256(value)). */
 export function sha256Base64Url(value: string): string {
@@ -75,11 +94,31 @@ export interface CliLoginState {
   readonly codeChallenge: string;
 }
 
-const loginStatePayloadSchema = z.object({
-  rdr: loopbackRedirectUriSchema,
-  cst: z.string().min(1),
-  cch: z.string().min(1)
-});
+/** Verifies and decodes a signed login state JWT. */
+export async function verifyCliLoginState(
+  token: string,
+  publicKey: string,
+  allowedRedirectUris: readonly string[] = []
+): Promise<CliLoginState> {
+  const key = await importSPKI(publicKey, 'EdDSA');
+  const { payload } = await jwtVerify(token, key, {
+    issuer: ACCESS_TOKEN_ISSUER,
+    audience: CLI_LOGIN_STATE_AUDIENCE
+  });
+  const parsed = z
+    .object({
+      rdr: createCliRedirectUriSchema(allowedRedirectUris),
+      cst: z.string().min(1),
+      cch: z.string().min(1)
+    })
+    .parse(payload);
+
+  return {
+    redirectUri: parsed.rdr,
+    clientState: parsed.cst,
+    codeChallenge: parsed.cch
+  };
+}
 
 /** Signs the login state JWT so it cannot be tampered with in the browser. */
 export async function signCliLoginState(
@@ -101,26 +140,7 @@ export async function signCliLoginState(
     .sign(secretKey);
 }
 
-/** Verifies and decodes a signed login state JWT. */
-export async function verifyCliLoginState(
-  token: string,
-  publicKey: string
-): Promise<CliLoginState> {
-  const key = await importSPKI(publicKey, 'EdDSA');
-  const { payload } = await jwtVerify(token, key, {
-    issuer: ACCESS_TOKEN_ISSUER,
-    audience: CLI_LOGIN_STATE_AUDIENCE
-  });
-  const parsed = loginStatePayloadSchema.parse(payload);
-
-  return {
-    redirectUri: parsed.rdr,
-    clientState: parsed.cst,
-    codeChallenge: parsed.cch
-  };
-}
-
-/** Short-lived exchange code bound to a PKCE challenge and loopback URI. */
+/** Short-lived exchange code bound to a PKCE challenge and callback URI. */
 export interface CliExchangeCode {
   readonly jti: string;
   readonly subject: string;
@@ -128,14 +148,6 @@ export interface CliExchangeCode {
   readonly codeChallenge: string;
   readonly expiresAtMs: number;
 }
-
-const exchangeCodePayloadSchema = z.object({
-  jti: z.string().min(1),
-  sub: z.string().min(1),
-  rdr: loopbackRedirectUriSchema,
-  cch: z.string().min(1),
-  exp: z.number()
-});
 
 /** Signs a 60-second PKCE-bound exchange code JWT. */
 export async function signCliExchangeCode(
@@ -165,14 +177,23 @@ export async function signCliExchangeCode(
 /** Verifies and decodes a signed exchange code JWT. */
 export async function verifyCliExchangeCode(
   token: string,
-  publicKey: string
+  publicKey: string,
+  allowedRedirectUris: readonly string[] = []
 ): Promise<CliExchangeCode> {
   const key = await importSPKI(publicKey, 'EdDSA');
   const { payload } = await jwtVerify(token, key, {
     issuer: ACCESS_TOKEN_ISSUER,
     audience: CLI_EXCHANGE_CODE_AUDIENCE
   });
-  const parsed = exchangeCodePayloadSchema.parse(payload);
+  const parsed = z
+    .object({
+      jti: z.string().min(1),
+      sub: z.string().min(1),
+      rdr: createCliRedirectUriSchema(allowedRedirectUris),
+      cch: z.string().min(1),
+      exp: z.number()
+    })
+    .parse(payload);
 
   return {
     jti: parsed.jti,
