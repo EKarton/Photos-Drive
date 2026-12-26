@@ -4,7 +4,7 @@ import type {
   Tensor
 } from '@huggingface/transformers';
 import type { Config } from '../config.js';
-import type { TextEmbedder } from './types.js';
+import type { TextEmbedder } from './textEmbedder.js';
 
 /**
  * Local ONNX CLIP text encoder matching Photos Drive's stored 768-dim
