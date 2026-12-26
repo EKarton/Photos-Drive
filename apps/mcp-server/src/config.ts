@@ -35,27 +35,23 @@ export class ConfigError extends Error {
 
 const LOCALHOST_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
 
-/**
- * Validates PHOTOS_DRIVE_API_URL: requires https:// for remote hosts so Bearer
- * JWTs are never sent over plaintext HTTP (allowing http:// only on localhost),
- * and strips trailing slashes/query/hash for clean route concatenation.
- */
-const apiUrlSchema = z
-  .url(
-    'PHOTOS_DRIVE_API_URL must be a valid URL (e.g. https://photos-drive-api.example.com).'
-  )
-  .transform((rawUrl) => new URL(rawUrl))
-  .refine(
-    (url) =>
-      url.protocol === 'https:' ||
-      (url.protocol === 'http:' && LOCALHOST_HOSTNAMES.has(url.hostname)),
-    'PHOTOS_DRIVE_API_URL must use https:// (http:// is only allowed for localhost).'
-  )
-  .transform((url) => `${url.origin}${url.pathname}`.replace(/\/+$/, ''));
-
 function buildEnvSchema(homeDir: string) {
   return z.object({
-    PHOTOS_DRIVE_API_URL: apiUrlSchema,
+    // Require https:// for remote hosts so Bearer JWTs are never sent over
+    // plaintext HTTP (allowing http:// only on localhost), and strip trailing
+    // slashes/query/hash for clean route concatenation.
+    PHOTOS_DRIVE_API_URL: z
+      .url(
+        'PHOTOS_DRIVE_API_URL must be a valid URL (e.g. https://photos-drive-api.example.com).'
+      )
+      .transform((rawUrl) => new URL(rawUrl))
+      .refine(
+        (url) =>
+          url.protocol === 'https:' ||
+          (url.protocol === 'http:' && LOCALHOST_HOSTNAMES.has(url.hostname)),
+        'PHOTOS_DRIVE_API_URL must use https:// (http:// is only allowed for localhost).'
+      )
+      .transform((url) => `${url.origin}${url.pathname}`.replace(/\/+$/, '')),
     XDG_CACHE_HOME: z.string().min(1).default(path.join(homeDir, '.cache')),
     PHOTOS_DRIVE_MODEL_CACHE_DIR: z.string().min(1).optional(),
     PHOTOS_DRIVE_CLIP_MODEL: z.string().min(1).default(DEFAULT_CLIP_MODEL),
