@@ -709,6 +709,29 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm build
 
+  mcp-server-docker-build:
+    name: MCP Server - Build Docker Image
+    needs: [changes]
+    if: >-
+      github.event_name == 'pull_request' &&
+      (needs.changes.outputs.mcp_server == 'true' || needs.changes.outputs.workflow == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./apps/mcp-server
+          file: ./apps/mcp-server/Dockerfile
+          push: false
+          cache-from: type=gha
+
   # =========================================================================
   # Branch Protection Gate (require ONLY "CI Gate" in GitHub Branch Protection)
   # =========================================================================
@@ -729,6 +752,7 @@ jobs:
       - mcp-server-lint
       - mcp-server-test
       - mcp-server-build
+      - mcp-server-docker-build
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

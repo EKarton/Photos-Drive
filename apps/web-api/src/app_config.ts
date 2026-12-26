@@ -55,7 +55,42 @@ export type AppConfig = {
 
   /** How long CLI / MCP access tokens live for, in seconds. */
   cliAccessTokenTtlSeconds: number;
+
+  /**
+   * Optional comma-separated allowlist of https:// origins permitted for
+   * non-loopback OAuth client redirect URIs during MCP Dynamic Client
+   * Registration (POST /auth/v1/mcp/register). When empty, any https:// or
+   * loopback http:// redirect URI is allowed.
+   */
+  cliOAuthAllowedRedirectOrigins: readonly string[];
 };
+
+const cliOAuthAllowedRedirectOriginsSchema = z
+  .string()
+  .default('')
+  .transform((raw) =>
+    raw
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0)
+  )
+  .refine(
+    (origins) =>
+      origins.every((origin) => {
+        try {
+          const parsed = new URL(origin);
+          return (
+            parsed.protocol === 'https:' &&
+            parsed.origin === origin &&
+            !parsed.search &&
+            !parsed.hash
+          );
+        } catch {
+          return false;
+        }
+      }),
+    'CLI_OAUTH_ALLOWED_REDIRECT_ORIGINS entries must be valid https:// origins (e.g. https://claude.ai)'
+  );
 
 const appConfigSchema = z
   .object({
@@ -78,7 +113,8 @@ const appConfigSchema = z
       .number()
       .int()
       .positive()
-      .default(3600)
+      .default(3600),
+    CLI_OAUTH_ALLOWED_REDIRECT_ORIGINS: cliOAuthAllowedRedirectOriginsSchema
   })
   .refine((data) => data.VAULT_FILE_PATH || data.VAULT_MONGODB, {
     message: 'Either VAULT_FILE_PATH or VAULT_MONGODB must be set',
@@ -108,6 +144,7 @@ export function getAppConfig(): AppConfig {
     otelServiceName: env.OTEL_SERVICE_NAME,
     otelExporterEndpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT,
     cliLoginGoogleCallbackUri: env.CLI_LOGIN_GOOGLE_CALLBACK_URI,
-    cliAccessTokenTtlSeconds: env.CLI_ACCESS_TOKEN_TTL_SECONDS
+    cliAccessTokenTtlSeconds: env.CLI_ACCESS_TOKEN_TTL_SECONDS,
+    cliOAuthAllowedRedirectOrigins: env.CLI_OAUTH_ALLOWED_REDIRECT_ORIGINS
   };
 }

@@ -7,7 +7,7 @@ import {
   PhotosDriveClient,
   UnauthorizedError
 } from './api/photosDriveClient.js';
-import { SessionManager, SignInRequiredResult } from './auth/sessionManager.js';
+import type { McpAuthAdapter, ToolAuthExtra } from './auth/mcpAuthAdapter.js';
 import type { TextEmbedder } from './embeddings/textEmbedder.js';
 
 export const SERVER_NAME = 'photos-drive-mcp';
@@ -23,7 +23,7 @@ const SERVER_INSTRUCTIONS = [
 ].join(' ');
 
 export interface PhotosDriveMcpDependencies {
-  readonly sessionManager: SessionManager;
+  readonly authAdapter: McpAuthAdapter;
   readonly apiClient: PhotosDriveClient;
   readonly textEmbedder: TextEmbedder;
 }
@@ -42,74 +42,31 @@ const mediaItemIdSchema = z
 export function createPhotosDriveMcpServer(
   deps: PhotosDriveMcpDependencies
 ): McpServer {
-  const { sessionManager, apiClient, textEmbedder } = deps;
+  const { authAdapter, apiClient, textEmbedder } = deps;
 
   const server = new McpServer(
     { name: SERVER_NAME, version: SERVER_VERSION },
     { instructions: SERVER_INSTRUCTIONS }
   );
 
-  const formatSignInPrompt = (
-    result: SignInRequiredResult,
-    prefix: string
-  ): CallToolResult => {
-    const lines = [prefix];
-    if (result.browserOpened) {
-      lines.push(
-        'A browser window was opened for Google Sign-In. If it did not appear, open this link:'
-      );
-    } else {
-      lines.push('Open this link in your browser to sign in with Google:');
-    }
-    lines.push(result.authorizeUrl);
-    lines.push(
-      'After completing sign-in in your browser, retry your request. Your session stays in memory only and expires automatically.'
-    );
-
-    const lastError = sessionManager.getLastLoginError();
-    if (lastError) {
-      lines.push(`Previous sign-in attempt note: ${lastError}`);
-    }
-
-    return {
-      content: [{ type: 'text', text: lines.join('\n\n') }]
-    };
-  };
-
   const withAuth = async (
+    extra: ToolAuthExtra,
     action: (accessToken: string) => Promise<CallToolResult>
   ): Promise<CallToolResult> => {
-    const token = sessionManager.getAccessToken();
-    if (!token) {
-      const signIn = await sessionManager.beginSignIn();
-      if (signIn.status === 'sign_in_required') {
-        return formatSignInPrompt(
-          signIn,
-          'Sign-in to Photos Drive is required before running this request.'
-        );
-      }
-      return await action(sessionManager.getAccessToken()!);
+    const resolved = await authAdapter.resolveToken(extra);
+    if (!resolved.ok) {
+      return resolved.response;
     }
 
     try {
-      return await action(token);
+      return await action(resolved.accessToken);
     } catch (error) {
       if (error instanceof UnauthorizedError) {
-        sessionManager.clearSession();
-        const signIn = await sessionManager.beginSignIn();
-        if (signIn.status === 'sign_in_required') {
-          return formatSignInPrompt(
-            signIn,
-            'Your Photos Drive session has expired and you have been signed out.'
-          );
-        }
+        return await authAdapter.handleUnauthorized();
       }
 
       if (error instanceof ForbiddenError) {
-        sessionManager.clearSession();
-        return errorResult(
-          `${error.message}. Your session was cleared; sign in with an authorized Google account.`
-        );
+        return authAdapter.handleForbidden(error.message);
       }
 
       if (error instanceof PhotosDriveApiError) {
@@ -124,62 +81,7 @@ export function createPhotosDriveMcpServer(
     }
   };
 
-  server.registerTool(
-    'sign_in',
-    {
-      title: 'Sign in to Photos Drive',
-      description:
-        'Starts a secure browser Google Sign-In flow (PKCE) for Photos Drive and returns the sign-in URL immediately without blocking.',
-      annotations: {
-        readOnlyHint: true,
-        idempotentHint: true,
-        openWorldHint: true
-      }
-    },
-    async () => {
-      const result = await sessionManager.beginSignIn();
-      if (result.status === 'already_signed_in') {
-        return textResult(
-          `Already signed in to Photos Drive (session expires at ${result.expiresAt}, ~${Math.ceil(result.remainingSeconds / 60)} min remaining).`
-        );
-      }
-      return formatSignInPrompt(result, 'Google Sign-In started.');
-    }
-  );
-
-  server.registerTool(
-    'auth_status',
-    {
-      title: 'Check Photos Drive auth status',
-      description:
-        'Checks whether you are currently signed in to Photos Drive and how much time remains before automatic sign-out.',
-      annotations: {
-        readOnlyHint: true,
-        idempotentHint: true,
-        openWorldHint: false
-      }
-    },
-    async () => jsonResult(sessionManager.getStatus())
-  );
-
-  server.registerTool(
-    'sign_out',
-    {
-      title: 'Sign out of Photos Drive',
-      description:
-        'Immediately clears your in-memory Photos Drive session and cancels any pending sign-in.',
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false
-      }
-    },
-    async () => {
-      sessionManager.signOut();
-      return textResult('Signed out of Photos Drive.');
-    }
-  );
+  authAdapter.registerTools(server);
 
   server.registerTool(
     'list_albums',
@@ -213,8 +115,8 @@ export function createPhotosDriveMcpServer(
         openWorldHint: true
       }
     },
-    async (args) =>
-      withAuth(async (token) => {
+    async (args, extra) =>
+      withAuth(extra, async (token) => {
         const res = await apiClient.listAlbums(token, args);
         return jsonResult(res);
       })
@@ -237,8 +139,8 @@ export function createPhotosDriveMcpServer(
         openWorldHint: true
       }
     },
-    async ({ albumId }) =>
-      withAuth(async (token) => {
+    async ({ albumId }, extra) =>
+      withAuth(extra, async (token) => {
         const res = await apiClient.getAlbumDetails(token, albumId);
         return jsonResult(res);
       })
@@ -319,7 +221,7 @@ export function createPhotosDriveMcpServer(
         openWorldHint: true
       }
     },
-    async (args) => {
+    async (args, extra) => {
       const geoCount = [args.latitude, args.longitude, args.rangeMeters].filter(
         (v) => v !== undefined
       ).length;
@@ -329,7 +231,7 @@ export function createPhotosDriveMcpServer(
         );
       }
 
-      return withAuth(async (token) => {
+      return withAuth(extra, async (token) => {
         const res = await apiClient.searchMediaItems(token, args);
         return jsonResult(res);
       });
@@ -381,14 +283,11 @@ export function createPhotosDriveMcpServer(
         openWorldHint: true
       }
     },
-    async ({
-      query,
-      earliestDateTaken,
-      latestDateTaken,
-      withinMediaItemIds,
-      topK
-    }) =>
-      withAuth(async (token) => {
+    async (
+      { query, earliestDateTaken, latestDateTaken, withinMediaItemIds, topK },
+      extra
+    ) =>
+      withAuth(extra, async (token) => {
         const queryEmbedding = await textEmbedder.embedText(query);
         const res = await apiClient.vectorSearchMediaItems(token, {
           queryEmbedding,
@@ -422,8 +321,8 @@ export function createPhotosDriveMcpServer(
         openWorldHint: true
       }
     },
-    async ({ mediaItemId }) =>
-      withAuth(async (token) => {
+    async ({ mediaItemId }, extra) =>
+      withAuth(extra, async (token) => {
         const res = await apiClient.getMediaItemDetails(token, mediaItemId);
         return jsonResult(res);
       })
@@ -460,8 +359,8 @@ export function createPhotosDriveMcpServer(
         openWorldHint: true
       }
     },
-    async ({ mediaItemId, width, height }) =>
-      withAuth(async (token) => {
+    async ({ mediaItemId, width, height }, extra) =>
+      withAuth(extra, async (token) => {
         const image = await apiClient.getMediaItemImage(token, mediaItemId, {
           width,
           height
@@ -479,10 +378,6 @@ export function createPhotosDriveMcpServer(
   );
 
   return server;
-}
-
-function textResult(text: string): CallToolResult {
-  return { content: [{ type: 'text', text }] };
 }
 
 function jsonResult(data: unknown): CallToolResult {

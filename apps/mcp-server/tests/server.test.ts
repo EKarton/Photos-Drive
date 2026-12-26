@@ -12,6 +12,10 @@ import type {
   CliTokenResponse,
   PendingLogin
 } from '../src/auth/loopbackLogin.js';
+import {
+  HostedMcpAuthAdapter,
+  LocalMcpAuthAdapter
+} from '../src/auth/mcpAuthAdapter.js';
 import { SessionManager } from '../src/auth/sessionManager.js';
 import type { TextEmbedder } from '../src/embeddings/textEmbedder.js';
 import { createPhotosDriveMcpServer } from '../src/server.js';
@@ -66,7 +70,7 @@ describe('Photos Drive MCP Server', () => {
     };
 
     const server = createPhotosDriveMcpServer({
-      sessionManager,
+      authAdapter: new LocalMcpAuthAdapter(sessionManager),
       apiClient,
       textEmbedder
     });
@@ -308,5 +312,72 @@ describe('Photos Drive MCP Server', () => {
     expect((res500.content as Array<{ text: string }>)[0]!.text).toContain(
       'HTTP 500'
     );
+  });
+
+  it('returns auth error in hosted mode when authInfo is missing', async () => {
+    const apiClient = {
+      listAlbums: vi.fn(),
+      getAlbumDetails: vi.fn(),
+      searchMediaItems: vi.fn(),
+      vectorSearchMediaItems: vi.fn(),
+      getMediaItemDetails: vi.fn(),
+      getMediaItemImage: vi.fn()
+    } as unknown as PhotosDriveClient;
+
+    const textEmbedder: TextEmbedder = {
+      embedText: vi.fn().mockResolvedValue([0.5, 0.5, 0.5])
+    };
+
+    const authAdapter = new HostedMcpAuthAdapter(
+      'https://api.example.com',
+      new SystemClock()
+    );
+    const server = createPhotosDriveMcpServer({
+      authAdapter,
+      apiClient,
+      textEmbedder
+    });
+
+    const client = new Client({ name: 'test-client', version: '1.0.0' });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport)
+    ]);
+
+    const statusRes = await client.callTool({
+      name: 'auth_status',
+      arguments: {}
+    });
+    expect(
+      JSON.parse(
+        (statusRes.content as Array<{ type: string; text: string }>)[0]!.text
+      )
+    ).toEqual({ signedIn: false, apiUrl: 'https://api.example.com' });
+
+    const listRes = await client.callTool({
+      name: 'list_albums',
+      arguments: {}
+    });
+    expect(listRes.isError).toBe(true);
+    expect(
+      (listRes.content as Array<{ type: string; text: string }>)[0]!.text
+    ).toContain('Authentication required');
+
+    const unauthRes = await authAdapter.handleUnauthorized();
+    expect(unauthRes.isError).toBe(true);
+    expect(
+      (unauthRes.content as Array<{ type: string; text: string }>)[0]!.text
+    ).toContain('session has expired');
+
+    const forbiddenRes = authAdapter.handleForbidden('Access denied');
+    expect(forbiddenRes.isError).toBe(true);
+    expect(
+      (forbiddenRes.content as Array<{ type: string; text: string }>)[0]!.text
+    ).toContain('Access denied');
+
+    await client.close();
+    await server.close();
   });
 });
