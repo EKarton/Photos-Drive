@@ -1,5 +1,3 @@
-/* eslint-disable security/detect-object-injection */
-
 import { MongoClient, ObjectId } from 'mongodb';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { UpdateGPhotosConfigRequest } from '../../../../src/services/core/config/ConfigStore';
@@ -18,7 +16,7 @@ describe('ConfigStoreFromMongoDb', () => {
     mongoServer = await MongoMemoryServer.create();
     mongoClient = await MongoClient.connect(mongoServer.getUri());
     vaultStore = new ConfigStoreFromMongoDb(mongoClient);
-  }, 20000);
+  }, 30000);
 
   afterAll(async () => {
     if (mongoClient) {
@@ -27,7 +25,7 @@ describe('ConfigStoreFromMongoDb', () => {
     if (mongoServer) {
       await mongoServer.stop({ force: true });
     }
-  }, 20000);
+  }, 30000);
 
   beforeEach(async () => {
     const db = mongoClient.db(DatabaseName);
@@ -72,7 +70,8 @@ describe('ConfigStoreFromMongoDb', () => {
   });
 
   describe('getGPhotosConfigs', () => {
-    it('should return GPhotos clients', async () => {
+    it('should return GPhotos clients including legacy defaults and optional metadata', async () => {
+      const expiresAt = new Date('2026-12-26T05:00:00.000Z');
       const testClients = [
         {
           _id: new ObjectId(),
@@ -93,8 +92,12 @@ describe('ConfigStoreFromMongoDb', () => {
             token_uri: 'google.com',
             refresh_token: 'refresh2',
             client_id: 'id2',
-            client_secret: 'secret2'
-          }
+            client_secret: 'secret2',
+            expires_at: expiresAt
+          },
+          token_version: 3,
+          last_fencing_token: 7,
+          auth_status: 'REAUTH_REQUIRED'
         }
       ];
       await mongoClient
@@ -105,30 +108,72 @@ describe('ConfigStoreFromMongoDb', () => {
       const configs = await vaultStore.getGPhotosConfigs();
 
       expect(configs).toHaveLength(2);
-      configs.forEach((config, i) => {
-        expect(config.id).toEqual(testClients[i]._id.toString());
-        expect(config.name).toEqual(testClients[i].name);
-        expect(config.credentials.token).toEqual(
-          testClients[i].read_write_credentials.token
-        );
-        expect(config.credentials.tokenUri).toEqual(
-          testClients[i].read_write_credentials.token_uri
-        );
-        expect(config.credentials.refreshToken).toEqual(
-          testClients[i].read_write_credentials.refresh_token
-        );
-        expect(config.credentials.clientId).toEqual(
-          testClients[i].read_write_credentials.client_id
-        );
-        expect(config.credentials.clientSecret).toEqual(
-          testClients[i].read_write_credentials.client_secret
-        );
+      expect(configs[0]).toEqual({
+        id: testClients[0]._id.toString(),
+        name: 'bob@gmail.com',
+        credentials: {
+          token: 'token1',
+          tokenUri: 'google.com',
+          refreshToken: 'refresh1',
+          clientId: 'id1',
+          clientSecret: 'secret1'
+        },
+        tokenVersion: 0,
+        lastFencingToken: 0,
+        authStatus: 'ACTIVE'
+      });
+      expect(configs[1]).toEqual({
+        id: testClients[1]._id.toString(),
+        name: 'sam@gmail.com',
+        credentials: {
+          token: 'token2',
+          tokenUri: 'google.com',
+          refreshToken: 'refresh2',
+          clientId: 'id2',
+          clientSecret: 'secret2',
+          expiresAt
+        },
+        tokenVersion: 3,
+        lastFencingToken: 7,
+        authStatus: 'REAUTH_REQUIRED'
       });
     });
   });
 
+  describe('getGPhotosConfigById', () => {
+    it('should return a single GPhotos config by id', async () => {
+      const id = new ObjectId();
+      await mongoClient
+        .db(DatabaseName)
+        .collection(DatabaseCollections.GPHOTOS_CONFIGS)
+        .insertOne({
+          _id: id,
+          name: 'bob@gmail.com',
+          read_write_credentials: {
+            token: 'token1',
+            token_uri: 'google.com',
+            refresh_token: 'refresh1',
+            client_id: 'id1',
+            client_secret: 'secret1'
+          }
+        });
+
+      const config = await vaultStore.getGPhotosConfigById(id.toString());
+      expect(config.id).toBe(id.toString());
+      expect(config.tokenVersion).toBe(0);
+      expect(config.authStatus).toBe('ACTIVE');
+    });
+
+    it('should throw when config id is not found', async () => {
+      const missingId = new ObjectId().toString();
+      await expect(vaultStore.getGPhotosConfigById(missingId)).rejects.toThrow(
+        `Could not find ${missingId} in config`
+      );
+    });
+  });
+
   describe('updateGPhotosConfig', () => {
-    it('should update GPhotos config with new credentials', async () => {
+    it('should update GPhotos config with new credentials, bump token_version, and reset auth_status', async () => {
       const testConfig = {
         _id: new ObjectId(),
         name: 'test@gmail.com',
@@ -138,13 +183,15 @@ describe('ConfigStoreFromMongoDb', () => {
           refresh_token: 'old_refresh',
           client_id: 'old_id',
           client_secret: 'old_secret'
-        }
+        },
+        auth_status: 'REAUTH_REQUIRED'
       };
       await mongoClient
         .db(DatabaseName)
         .collection(DatabaseCollections.GPHOTOS_CONFIGS)
         .insertOne(testConfig);
 
+      const expiresAt = new Date('2026-12-26T06:00:00.000Z');
       const request: UpdateGPhotosConfigRequest = {
         id: testConfig._id.toString(),
         newCredentials: {
@@ -152,7 +199,8 @@ describe('ConfigStoreFromMongoDb', () => {
           tokenUri: 'new_uri',
           refreshToken: 'new_refresh',
           clientId: 'new_id',
-          clientSecret: 'new_secret'
+          clientSecret: 'new_secret',
+          expiresAt
         }
       };
       await vaultStore.updateGPhotosConfig(request);
@@ -167,8 +215,11 @@ describe('ConfigStoreFromMongoDb', () => {
         token_uri: 'new_uri',
         refresh_token: 'new_refresh',
         client_id: 'new_id',
-        client_secret: 'new_secret'
+        client_secret: 'new_secret',
+        expires_at: expiresAt
       });
+      expect(updatedConfig?.token_version).toBe(1);
+      expect(updatedConfig?.auth_status).toBe('ACTIVE');
     });
 
     it('should throw an error when config is not found', async () => {
@@ -222,6 +273,134 @@ describe('ConfigStoreFromMongoDb', () => {
     });
   });
 
+  describe('commitRefreshedCredentials', () => {
+    it('lazily upgrades legacy doc (v0 -> v1), supports v1 -> v2, and fences stale version/fencingToken', async () => {
+      const id = new ObjectId();
+      await mongoClient
+        .db(DatabaseName)
+        .collection(DatabaseCollections.GPHOTOS_CONFIGS)
+        .insertOne({
+          _id: id,
+          name: 'bob@gmail.com',
+          read_write_credentials: {
+            token: 'old_token',
+            token_uri: 'https://oauth2.googleapis.com/token',
+            refresh_token: 'rt1',
+            client_id: 'cid',
+            client_secret: 'csec'
+          }
+        });
+
+      const exp1 = new Date('2026-12-26T05:00:00.000Z');
+      const ok1 = await vaultStore.commitRefreshedCredentials({
+        id: id.toString(),
+        expectedTokenVersion: 0,
+        fencingToken: 2,
+        newCredentials: {
+          token: 'at2',
+          refreshToken: 'rt2',
+          tokenUri: 'https://oauth2.googleapis.com/token',
+          clientId: 'cid',
+          clientSecret: 'csec',
+          expiresAt: exp1
+        }
+      });
+      expect(ok1).toBe(true);
+
+      const after1 = await vaultStore.getGPhotosConfigById(id.toString());
+      expect(after1.tokenVersion).toBe(1);
+      expect(after1.lastFencingToken).toBe(2);
+      expect(after1.credentials.token).toBe('at2');
+      expect(after1.credentials.refreshToken).toBe('rt2');
+      expect(after1.credentials.expiresAt).toEqual(exp1);
+
+      // Zombie with stale fencingToken (1 < 2) or stale version (0 != 1) is rejected.
+      const rejectedVersion = await vaultStore.commitRefreshedCredentials({
+        id: id.toString(),
+        expectedTokenVersion: 0,
+        fencingToken: 5,
+        newCredentials: {
+          token: 'zombie',
+          refreshToken: 'rt_zombie',
+          tokenUri: 'https://oauth2.googleapis.com/token',
+          clientId: 'cid',
+          clientSecret: 'csec'
+        }
+      });
+      expect(rejectedVersion).toBe(false);
+
+      const rejectedFencing = await vaultStore.commitRefreshedCredentials({
+        id: id.toString(),
+        expectedTokenVersion: 1,
+        fencingToken: 2,
+        newCredentials: {
+          token: 'zombie2',
+          refreshToken: 'rt_zombie2',
+          tokenUri: 'https://oauth2.googleapis.com/token',
+          clientId: 'cid',
+          clientSecret: 'csec'
+        }
+      });
+      expect(rejectedFencing).toBe(false);
+
+      // Valid v1 -> v2 with higher fencingToken succeeds (without expiresAt).
+      const ok2 = await vaultStore.commitRefreshedCredentials({
+        id: id.toString(),
+        expectedTokenVersion: 1,
+        fencingToken: 3,
+        newCredentials: {
+          token: 'at3',
+          refreshToken: 'rt3',
+          tokenUri: 'https://oauth2.googleapis.com/token',
+          clientId: 'cid',
+          clientSecret: 'csec'
+        }
+      });
+      expect(ok2).toBe(true);
+      const after2 = await vaultStore.getGPhotosConfigById(id.toString());
+      expect(after2.tokenVersion).toBe(2);
+      expect(after2.lastFencingToken).toBe(3);
+      expect(after2.credentials.token).toBe('at3');
+      expect(after2.credentials.expiresAt).toBeUndefined();
+    });
+  });
+
+  describe('markGPhotosReauthRequired', () => {
+    it('marks REAUTH_REQUIRED only when expectedTokenVersion matches', async () => {
+      const id = new ObjectId();
+      await mongoClient
+        .db(DatabaseName)
+        .collection(DatabaseCollections.GPHOTOS_CONFIGS)
+        .insertOne({
+          _id: id,
+          name: 'bob@gmail.com',
+          read_write_credentials: {
+            token: 'at1',
+            token_uri: 'https://oauth2.googleapis.com/token',
+            refresh_token: 'rt1',
+            client_id: 'cid',
+            client_secret: 'csec'
+          }
+        });
+
+      await vaultStore.markGPhotosReauthRequired({
+        id: id.toString(),
+        expectedTokenVersion: 99
+      });
+      expect(
+        (await vaultStore.getGPhotosConfigById(id.toString())).authStatus
+      ).toBe('ACTIVE');
+
+      await vaultStore.markGPhotosReauthRequired({
+        id: id.toString(),
+        expectedTokenVersion: 0
+      });
+      expect(
+        (await vaultStore.getGPhotosConfigById(id.toString())).authStatus
+      ).toBe('REAUTH_REQUIRED');
+    });
+  });
+
   describe('getVectorStoreConfigs', () => {
     beforeEach(async () => {
       await mongoClient
@@ -234,7 +413,7 @@ describe('ConfigStoreFromMongoDb', () => {
       const validConfig = {
         _id: new ObjectId(),
         name: 'Mongo Vector Store Config',
-        type: 'mongodb-vector-store-type', // matches VECTOR_STORE_TYPES.MONGO_DB
+        type: 'mongodb-vector-store-type',
         read_only_connection_string: 'mongodb://localhost:27019'
       };
       const otherConfig = {

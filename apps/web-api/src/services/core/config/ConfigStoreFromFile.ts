@@ -1,13 +1,19 @@
 /* eslint-disable security/detect-non-literal-fs-filename */
 /* eslint-disable security/detect-object-injection */
 
+import { randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as ini from 'ini';
+import logger from '../../../utils/logger';
 import { AlbumId } from '../albums/Albums';
+import { DistributedLockFromFile } from '../locks/DistributedLockFromFile';
 import { GPhotosCredentials } from '../storage/gphotos/GPhotosClient';
 import {
+  CommitRefreshedCredentialsRequest,
   ConfigStore,
+  GPhotosAuthStatus,
   GPhotosConfig,
+  MarkGPhotosReauthRequiredRequest,
   MongoDbConfig,
   MongoDbVectorStoreConfig,
   UpdateGPhotosConfigRequest,
@@ -25,141 +31,313 @@ export enum SectionTypes {
 /** The config type */
 type INIParseResult = Record<string, Record<string, string | number | boolean>>;
 
+const INI_WRITE_LOCK_KEY = 'ini_write';
+const INI_WRITE_LOCK_TTL_SECONDS = 15;
+const INI_WRITE_MAX_WAIT_MS = 10_000;
+const INI_WRITE_POLL_MS = 25;
+
 /** Implementation of {@code Vault} read from a file. */
 export class ConfigStoreFromFile implements ConfigStore {
   private _configFilePath: string;
-  private _config: INIParseResult;
+  private _writeLockStore: DistributedLockFromFile;
 
   constructor(configFilePath: string) {
     this._configFilePath = configFilePath;
-    this._config = ini.parse(fs.readFileSync(configFilePath, 'utf-8'));
+    this._writeLockStore = new DistributedLockFromFile(configFilePath);
+    // Validate the file is readable on construction (preserves fail-fast behavior).
+    this.readConfigFromDisk();
   }
 
-  getMongoDbConfigs(): Promise<MongoDbConfig[]> {
+  private readConfigFromDisk(): INIParseResult {
+    return ini.parse(fs.readFileSync(this._configFilePath, 'utf-8'));
+  }
+
+  async getMongoDbConfigs(): Promise<MongoDbConfig[]> {
+    const config = this.readConfigFromDisk();
     const configs: MongoDbConfig[] = [];
 
-    for (const sectionId in this._config) {
-      if (this._config[sectionId]['type'] !== SectionTypes.MONGODB_CONFIG) {
+    for (const sectionId in config) {
+      if (config[sectionId]['type'] !== SectionTypes.MONGODB_CONFIG) {
         continue;
       }
 
-      const rawConfigs = this._config[sectionId];
-
-      const config: MongoDbConfig = {
+      const rawConfigs = config[sectionId];
+      configs.push({
         id: sectionId,
         name: rawConfigs['name'] as string,
         connectionString: rawConfigs['read_only_connection_string'] as string
-      };
-
-      configs.push(config);
+      });
     }
 
-    return new Promise((resolve, _) => resolve(configs));
+    return configs;
   }
 
-  getGPhotosConfigs(): Promise<GPhotosConfig[]> {
+  async getGPhotosConfigs(): Promise<GPhotosConfig[]> {
+    const config = this.readConfigFromDisk();
     const configs: GPhotosConfig[] = [];
 
-    for (const sectionId in this._config) {
-      if (this._config[sectionId].type !== SectionTypes.GPHOTOS_CONFIG) {
+    for (const sectionId in config) {
+      if (config[sectionId].type !== SectionTypes.GPHOTOS_CONFIG) {
         continue;
       }
 
-      const section = this._config[sectionId];
-
-      const creds: GPhotosCredentials = {
-        token: section['read_write_credentials_token'] as string,
-        refreshToken: section['read_write_credentials_refresh_token'] as string,
-        tokenUri: section['read_write_credentials_token_uri'] as string,
-        clientId: section['read_write_credentials_client_id'] as string,
-        clientSecret: section['read_write_credentials_client_secret'] as string
-      };
-      const config: GPhotosConfig = {
-        id: sectionId,
-        name: section['name'] as string,
-        credentials: creds
-      };
-
-      configs.push(config);
+      configs.push(this.parseGPhotosSection(sectionId, config[sectionId]));
     }
 
-    return new Promise((resolve, _) => resolve(configs));
+    return configs;
   }
 
-  async updateGPhotosConfig(request: UpdateGPhotosConfigRequest) {
-    if (!(request.id in this._config)) {
-      throw new Error(`Cannot find config ${request.id}`);
-    }
+  async getGPhotosConfigById(id: string): Promise<GPhotosConfig> {
+    const config = this.readConfigFromDisk();
+    const section = this.requireGPhotosSection(config, id);
+    return this.parseGPhotosSection(id, section);
+  }
 
-    const section = this._config[request.id];
-    const sectionType = section['type'] as string;
-    if (sectionType !== SectionTypes.GPHOTOS_CONFIG) {
-      throw new Error(`${request.id} is not a GPhotos config`);
-    }
+  async updateGPhotosConfig(
+    request: UpdateGPhotosConfigRequest
+  ): Promise<void> {
+    await this.withAtomicWrite((config) => {
+      const section = this.requireGPhotosSection(config, request.id);
 
-    if (request.newCredentials) {
-      section['read_write_credentials_token'] = request.newCredentials.token;
-      section['read_write_credentials_refresh_token'] =
-        request.newCredentials.refreshToken;
-      section['read_write_credentials_token_uri'] =
-        request.newCredentials.tokenUri;
-      section['read_write_credentials_client_id'] =
-        request.newCredentials.clientId;
-      section['read_write_credentials_client_secret'] =
-        request.newCredentials.clientSecret;
+      if (!request.newCredentials) {
+        return false;
+      }
 
-      await this.flush();
-    }
+      const currentVersion = this.parseIntField(section['token_version'], 0);
+      this.writeCanonicalCredentials(section, request.newCredentials);
+      section['token_version'] = String(currentVersion + 1);
+      section['auth_status'] = 'ACTIVE';
+      return true;
+    });
+  }
+
+  async commitRefreshedCredentials(
+    request: CommitRefreshedCredentialsRequest
+  ): Promise<boolean> {
+    let committed = false;
+    await this.withAtomicWrite((config) => {
+      const section = this.requireGPhotosSection(config, request.id);
+      const currentVersion = this.parseIntField(section['token_version'], 0);
+      const currentFencing = this.parseIntField(
+        section['last_fencing_token'],
+        0
+      );
+
+      if (
+        currentVersion !== request.expectedTokenVersion ||
+        currentFencing >= request.fencingToken
+      ) {
+        return false;
+      }
+
+      this.writeCanonicalCredentials(section, request.newCredentials);
+      section['token_version'] = String(currentVersion + 1);
+      section['last_fencing_token'] = String(request.fencingToken);
+      section['auth_status'] = 'ACTIVE';
+      committed = true;
+      return true;
+    });
+    return committed;
+  }
+
+  async markGPhotosReauthRequired(
+    request: MarkGPhotosReauthRequiredRequest
+  ): Promise<void> {
+    await this.withAtomicWrite((config) => {
+      const section = this.requireGPhotosSection(config, request.id);
+      const currentVersion = this.parseIntField(section['token_version'], 0);
+      if (currentVersion !== request.expectedTokenVersion) {
+        return false;
+      }
+
+      section['auth_status'] = 'REAUTH_REQUIRED';
+      return true;
+    });
   }
 
   async getRootAlbumId(): Promise<AlbumId> {
-    for (const sectionId in this._config) {
-      if (this._config[sectionId].type !== SectionTypes.ROOT_ALBUM) {
+    const config = this.readConfigFromDisk();
+    for (const sectionId in config) {
+      if (config[sectionId].type !== SectionTypes.ROOT_ALBUM) {
         continue;
       }
 
-      const data: AlbumId = {
-        clientId: (this._config[sectionId]['client_id'] as string).trim(),
-        objectId: (this._config[sectionId]['object_id'] as string).trim()
+      return {
+        clientId: (config[sectionId]['client_id'] as string).trim(),
+        objectId: (config[sectionId]['object_id'] as string).trim()
       };
-
-      return new Promise((resolve, _) => resolve(data));
     }
 
-    return new Promise((_, reject) =>
-      reject(new Error('Cannot find root album'))
-    );
+    throw new Error('Cannot find root album');
   }
 
   async getVectorStoreConfigs(): Promise<VectorStoreConfig[]> {
+    const config = this.readConfigFromDisk();
     const configs: VectorStoreConfig[] = [];
 
-    for (const sectionId in this._config) {
+    for (const sectionId in config) {
       if (
-        this._config[sectionId]['type'] ===
-        SectionTypes.MONGODB_VECTOR_STORE_CONFIG
+        config[sectionId]['type'] === SectionTypes.MONGODB_VECTOR_STORE_CONFIG
       ) {
-        configs.push(this.parseMongoDBVectorStoreConfig(sectionId));
+        const vectorStoreConfig: MongoDbVectorStoreConfig = {
+          id: sectionId,
+          name: config[sectionId]['name'] as string,
+          connectionString: config[sectionId][
+            'read_only_connection_string'
+          ] as string
+        };
+        configs.push(vectorStoreConfig);
       }
     }
 
-    return new Promise((resolve, _) => resolve(configs));
+    return configs;
   }
 
-  private parseMongoDBVectorStoreConfig(
-    sectionId: string
-  ): MongoDbVectorStoreConfig {
+  private requireGPhotosSection(
+    config: INIParseResult,
+    id: string
+  ): Record<string, string | number | boolean> {
+    if (!(id in config)) {
+      throw new Error(`Cannot find config ${id}`);
+    }
+
+    const section = config[id];
+    if (section['type'] !== SectionTypes.GPHOTOS_CONFIG) {
+      throw new Error(`${id} is not a GPhotos config`);
+    }
+
+    return section;
+  }
+
+  private parseGPhotosSection(
+    sectionId: string,
+    section: Record<string, string | number | boolean>
+  ): GPhotosConfig {
+    // Support canonical CLI keys (read_write_*) with fallback to legacy Web API
+    // keys (read_write_credentials_*).
+    const rawExpiresAt = section['read_write_expires_at'] as string | undefined;
+    const creds: GPhotosCredentials = {
+      token: (section['read_write_token'] ??
+        section['read_write_credentials_token']) as string,
+      refreshToken: (section['read_write_refresh_token'] ??
+        section['read_write_credentials_refresh_token']) as string,
+      tokenUri: (section['read_write_token_uri'] ??
+        section['read_write_credentials_token_uri']) as string,
+      clientId: (section['read_write_client_id'] ??
+        section['read_write_credentials_client_id']) as string,
+      clientSecret: (section['read_write_client_secret'] ??
+        section['read_write_credentials_client_secret']) as string,
+      ...(rawExpiresAt ? { expiresAt: new Date(rawExpiresAt) } : {})
+    };
+
+    const authStatus: GPhotosAuthStatus =
+      section['auth_status'] === 'REAUTH_REQUIRED'
+        ? 'REAUTH_REQUIRED'
+        : 'ACTIVE';
+
     return {
       id: sectionId,
-      name: this._config[sectionId]['name'] as string,
-      connectionString: this._config[sectionId][
-        'read_only_connection_string'
-      ] as string
+      name: section['name'] as string,
+      credentials: creds,
+      tokenVersion: this.parseIntField(section['token_version'], 0),
+      lastFencingToken: this.parseIntField(section['last_fencing_token'], 0),
+      authStatus
     };
   }
 
-  private async flush() {
-    const updatedIniString = ini.stringify(this._config);
-    return fs.promises.writeFile(this._configFilePath, updatedIniString);
+  private writeCanonicalCredentials(
+    section: Record<string, string | number | boolean>,
+    creds: GPhotosCredentials
+  ): void {
+    // Normalize to canonical CLI keys and remove legacy duplicate keys.
+    delete section['read_write_credentials_token'];
+    delete section['read_write_credentials_refresh_token'];
+    delete section['read_write_credentials_token_uri'];
+    delete section['read_write_credentials_client_id'];
+    delete section['read_write_credentials_client_secret'];
+
+    section['read_write_token'] = creds.token;
+    section['read_write_refresh_token'] = creds.refreshToken;
+    section['read_write_token_uri'] = creds.tokenUri;
+    section['read_write_client_id'] = creds.clientId;
+    section['read_write_client_secret'] = creds.clientSecret;
+
+    if (creds.expiresAt) {
+      section['read_write_expires_at'] = creds.expiresAt.toISOString();
+    } else {
+      delete section['read_write_expires_at'];
+    }
+  }
+
+  private parseIntField(
+    raw: string | number | boolean | undefined,
+    fallback: number
+  ): number {
+    if (raw === undefined) {
+      return fallback;
+    }
+    const parsed = Number.parseInt(String(raw), 10);
+    return Number.isFinite(parsed) ? parsed : fallback;
+  }
+
+  private async withAtomicWrite(
+    mutate: (config: INIParseResult) => boolean
+  ): Promise<void> {
+    const owner = randomUUID();
+    const deadline = Date.now() + INI_WRITE_MAX_WAIT_MS;
+    let lease = await this._writeLockStore.tryAcquire({
+      lockKey: INI_WRITE_LOCK_KEY,
+      owner,
+      ttlSeconds: INI_WRITE_LOCK_TTL_SECONDS
+    });
+
+    while (!lease && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, INI_WRITE_POLL_MS));
+      lease = await this._writeLockStore.tryAcquire({
+        lockKey: INI_WRITE_LOCK_KEY,
+        owner,
+        ttlSeconds: INI_WRITE_LOCK_TTL_SECONDS
+      });
+    }
+
+    if (!lease) {
+      throw new Error(
+        `Timed out waiting for INI write lock on ${this._configFilePath}`
+      );
+    }
+
+    try {
+      const config = this.readConfigFromDisk();
+      const shouldFlush = mutate(config);
+      if (shouldFlush) {
+        await this.atomicFlush(config);
+      }
+    } finally {
+      try {
+        await this._writeLockStore.release({
+          lockKey: INI_WRITE_LOCK_KEY,
+          owner,
+          fencingToken: lease.fencingToken
+        });
+      } catch (releaseErr) {
+        logger.warn(
+          { err: releaseErr },
+          `Failed to release INI write lock on ${this._configFilePath}`
+        );
+      }
+    }
+  }
+
+  private async atomicFlush(config: INIParseResult): Promise<void> {
+    const updatedIniString = ini.stringify(config);
+    const tmpPath = `${this._configFilePath}.tmp.${process.pid}.${randomUUID()}`;
+    const handle = await fs.promises.open(tmpPath, 'w');
+    try {
+      await handle.writeFile(updatedIniString, 'utf-8');
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await fs.promises.rename(tmpPath, this._configFilePath);
   }
 }

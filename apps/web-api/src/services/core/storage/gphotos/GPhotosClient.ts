@@ -20,6 +20,9 @@ export type GPhotosCredentials = {
 
   /** The client secret. */
   clientSecret: string;
+
+  /** Optional access token expiration timestamp (UTC). */
+  expiresAt?: Date;
 };
 
 /**
