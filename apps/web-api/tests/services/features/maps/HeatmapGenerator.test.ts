@@ -1,15 +1,17 @@
 import { latLngToCell } from 'h3-js';
-import { MongoClient } from 'mongodb';
+import { MongoClient, ObjectId } from 'mongodb';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import {
   AlbumId,
   albumIdToString
 } from '../../../../src/services/core/albums/Albums';
 import { InMemoryMongoDbClientsRepository } from '../../../../src/services/core/databases/MongoDbClientsStore';
+import { DistributedMediaItemsStore } from '../../../../src/services/core/media_items/DistributedMediaItemsStore';
 import {
   mediaIdToString,
   MediaItemId
 } from '../../../../src/services/core/media_items/MediaItems';
+import { MongoDbMediaItemsStore } from '../../../../src/services/core/media_items/MongoDbMediaItemsStore';
 import {
   HeatmapGenerator,
   Tile,
@@ -19,17 +21,17 @@ import { MapCellsRepositoryImpl } from '../../../../src/services/features/maps/M
 
 const MEDIA_ITEM_ID_1: MediaItemId = {
   clientId: 'client1',
-  objectId: 'mediaItem1'
+  objectId: '507f1f77bcf86cd799439011'
 };
 
 const MEDIA_ITEM_ID_2: MediaItemId = {
   clientId: 'client1',
-  objectId: 'mediaItem2'
+  objectId: '507f1f77bcf86cd799439012'
 };
 
 const MEDIA_ITEM_ID_3: MediaItemId = {
   clientId: 'client1',
-  objectId: 'mediaItem3'
+  objectId: '507f1f77bcf86cd799439013'
 };
 
 const ALBUM_ID_1: AlbumId = {
@@ -55,7 +57,10 @@ describe('HeatmapGenerator', () => {
       ['client1', mongoClient1]
     ]);
     const mapCellsRepo = new MapCellsRepositoryImpl(mongoDbClientsRepo);
-    heatmapGenerator = new HeatmapGenerator(mapCellsRepo);
+    const mediaItemsStore = new DistributedMediaItemsStore([
+      new MongoDbMediaItemsStore('client1', mongoClient1)
+    ]);
+    heatmapGenerator = new HeatmapGenerator(mapCellsRepo, mediaItemsStore);
   }, 20000);
 
   afterEach(async () => {
@@ -106,8 +111,8 @@ describe('HeatmapGenerator', () => {
     expect(point1).toEqual({
       cellId: '882a10705bfffff',
       count: 1,
-      latitude: expect.closeTo(40.71906772293747, 10),
-      longitude: expect.closeTo(-74.05082492547461, 10),
+      latitude: expect.closeTo(40.72, 10),
+      longitude: expect.closeTo(-74.05, 10),
       sampledMediaItemId: MEDIA_ITEM_ID_1
     });
     const point2 = result.points.find(
@@ -116,8 +121,8 @@ describe('HeatmapGenerator', () => {
     expect(point2).toEqual({
       cellId: '882a107247fffff',
       count: 1,
-      latitude: expect.closeTo(40.772591271584425, 10),
-      longitude: expect.closeTo(-74.02730139322443, 10),
+      latitude: expect.closeTo(40.77004083960827, 10),
+      longitude: expect.closeTo(-74.02383582932607, 10),
       sampledMediaItemId: MEDIA_ITEM_ID_3
     });
   });
@@ -146,9 +151,55 @@ describe('HeatmapGenerator', () => {
     expect(result.points[0]).toEqual({
       cellId: '882a107247fffff',
       count: 1,
-      latitude: expect.closeTo(40.772591271584425, 10),
-      longitude: expect.closeTo(-74.02730139322443, 10),
+      latitude: expect.closeTo(40.77004083960827, 10),
+      longitude: expect.closeTo(-74.02383582932607, 10),
       sampledMediaItemId: MEDIA_ITEM_ID_3
+    });
+  });
+
+  it('anchors low-zoom points to the sampled photo coordinate instead of the H3 cell center', async () => {
+    // Honolulu, Hawaii (Oahu) — at z=1 (H3 res 1), the hexagon center is in the ocean
+    const oahuLat = 21.3069;
+    const oahuLng = -157.8583;
+    await insertMediaItemToDatabase(
+      MEDIA_ITEM_ID_1,
+      oahuLat,
+      oahuLng,
+      ALBUM_ID_1
+    );
+
+    const tile: Tile = { x: 0, y: 0, z: 1 };
+    const result = await heatmapGenerator.getHeatmapForTile(tile, undefined);
+
+    expect(result.points).toHaveLength(1);
+    expect(result.points[0].latitude).toBeCloseTo(oahuLat, 10);
+    expect(result.points[0].longitude).toBeCloseTo(oahuLng, 10);
+  });
+
+  it('falls back to H3 cell center when sampled media item is missing or has no location', async () => {
+    // Insert only map_cells without a matching media_items doc
+    for (let zoom = 0; zoom <= 15; zoom++) {
+      await mongoClient1
+        .db('photos_drive')
+        .collection('map_cells')
+        .insertOne({
+          cell_id: latLngToCell(40.72, -74.05, zoom),
+          album_id: albumIdToString(ALBUM_ID_1),
+          media_item_id: mediaIdToString(MEDIA_ITEM_ID_1),
+          date_taken: new Date('2024-05-01T00:00:00.000Z')
+        });
+    }
+
+    const tile: Tile = { x: 602, y: 769, z: 11 };
+    const result = await heatmapGenerator.getHeatmapForTile(tile, undefined);
+
+    expect(result.points).toHaveLength(1);
+    expect(result.points[0]).toEqual({
+      cellId: '882a10705bfffff',
+      count: 1,
+      latitude: expect.closeTo(40.71906772293747, 10),
+      longitude: expect.closeTo(-74.05082492547461, 10),
+      sampledMediaItemId: MEDIA_ITEM_ID_1
     });
   });
 
@@ -248,6 +299,25 @@ describe('HeatmapGenerator', () => {
     albumId: AlbumId,
     dateTaken: Date = new Date('2024-05-01T00:00:00.000Z')
   ) {
+    await mongoClient1
+      .db('photos_drive')
+      .collection('media_items')
+      .insertOne({
+        _id: new ObjectId(mediaItemId.objectId),
+        file_name: `${mediaItemId.objectId}.jpg`,
+        gphotos_client_id: 'gphotosClient1',
+        gphotos_media_item_id: `gphotos_${mediaItemId.objectId}`,
+        album_id: albumIdToString(albumId),
+        width: 1000,
+        height: 800,
+        date_taken: dateTaken,
+        mime_type: 'image/jpeg',
+        location: {
+          type: 'Point',
+          coordinates: [longitude, latitude]
+        }
+      });
+
     for (let zoom = 0; zoom <= 15; zoom++) {
       await mongoClient1
         .db('photos_drive')
