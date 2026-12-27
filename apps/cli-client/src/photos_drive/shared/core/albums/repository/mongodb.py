@@ -2,6 +2,7 @@ from typing import Any, Mapping, cast
 
 from bson.objectid import ObjectId
 import pymongo
+from pymongo.collation import Collation
 
 from photos_drive.shared.core.albums.album_id import (
     AlbumId,
@@ -19,6 +20,10 @@ from photos_drive.shared.core.databases.mongodb import (
     MongoDBSessionsProvider,
 )
 from photos_drive.shared.utils.mongodb.get_free_space import get_free_space
+
+PARENT_ALBUM_INDEX_NAME = 'parent_album_id_index'
+PARENT_ALBUM_NAME_INDEX_NAME = 'parent_album_id_name_id_index'
+ALBUMS_NAME_COLLATION = Collation(locale='en', strength=1)
 
 
 class MongoDBAlbumsRepository(AlbumsRepository):
@@ -43,6 +48,31 @@ class MongoDBAlbumsRepository(AlbumsRepository):
         self._mongodb_client = mongodb_client
         self._mongodb_sessions_provider = mongodb_sessions_provider
         self._collection = self._mongodb_client["photos_drive"]["albums"]
+        self.__ensure_indexes(self._collection)
+
+    def __ensure_indexes(self, collection):
+        existing_names = {index["name"] for index in collection.list_indexes()}
+
+        if PARENT_ALBUM_INDEX_NAME not in existing_names:
+            collection.create_index(
+                [("parent_album_id", pymongo.ASCENDING)],
+                name=PARENT_ALBUM_INDEX_NAME,
+            )
+            logger.debug(f'Created parent album index {PARENT_ALBUM_INDEX_NAME}')
+
+        if PARENT_ALBUM_NAME_INDEX_NAME not in existing_names:
+            collection.create_index(
+                [
+                    ("parent_album_id", pymongo.ASCENDING),
+                    ("name", pymongo.ASCENDING),
+                    ("_id", pymongo.ASCENDING),
+                ],
+                name=PARENT_ALBUM_NAME_INDEX_NAME,
+                collation=ALBUMS_NAME_COLLATION,
+            )
+            logger.debug(
+                f'Created parent album name index {PARENT_ALBUM_NAME_INDEX_NAME}'
+            )
 
     def get_client_id(self) -> ObjectId:
         return self._client_id

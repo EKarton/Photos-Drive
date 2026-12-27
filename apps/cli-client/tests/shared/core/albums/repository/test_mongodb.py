@@ -10,6 +10,9 @@ from photos_drive.shared.core.albums.repository.base import (
     UpdatedAlbumFields,
 )
 from photos_drive.shared.core.albums.repository.mongodb import (
+    ALBUMS_NAME_COLLATION,
+    PARENT_ALBUM_INDEX_NAME,
+    PARENT_ALBUM_NAME_INDEX_NAME,
     MongoDBAlbumsRepository,
 )
 from photos_drive.shared.core.databases.mongodb import (
@@ -386,3 +389,47 @@ class TestAlbumsRepositoryImpl(unittest.TestCase):
         count = self.repo.count_child_albums(parent_album_id)
 
         self.assertEqual(count, 2)
+
+    def test_creates_expected_indexes_idempotently(self):
+        # Re-initializing the repository should be idempotent.
+        MongoDBAlbumsRepository(
+            MONGO_CLIENT_ID, self.mock_client, self.mongo_clients_repo
+        )
+
+        indexes = self.mock_client["photos_drive"]["albums"].index_information()
+        self.assertIn(PARENT_ALBUM_INDEX_NAME, indexes)
+        self.assertEqual(
+            indexes[PARENT_ALBUM_INDEX_NAME]["key"], [("parent_album_id", 1)]
+        )
+
+        self.assertIn(PARENT_ALBUM_NAME_INDEX_NAME, indexes)
+        self.assertEqual(
+            indexes[PARENT_ALBUM_NAME_INDEX_NAME]["key"],
+            [("parent_album_id", 1), ("name", 1), ("_id", 1)],
+        )
+        self.assertEqual(
+            indexes[PARENT_ALBUM_NAME_INDEX_NAME]["collation"]["locale"], "en"
+        )
+        self.assertEqual(
+            indexes[PARENT_ALBUM_NAME_INDEX_NAME]["collation"]["strength"], 1
+        )
+
+        # Verify MongoDB uses the collated index for listAlbums and the simple
+        # parent_album_id index for non-collated child lookups.
+        parent_id_str = album_id_to_string(
+            AlbumId(MONGO_CLIENT_ID, ObjectId("5f50c31e8a7d4b1c9c9b0b1a"))
+        )
+        collated_plan = (
+            self.mock_client["photos_drive"]["albums"]
+            .find({"parent_album_id": parent_id_str}, collation=ALBUMS_NAME_COLLATION)
+            .sort([("name", 1), ("_id", 1)])
+            .explain()
+        )
+        self.assertIn(PARENT_ALBUM_NAME_INDEX_NAME, str(collated_plan["queryPlanner"]))
+
+        uncollated_plan = (
+            self.mock_client["photos_drive"]["albums"]
+            .find({"parent_album_id": parent_id_str})
+            .explain()
+        )
+        self.assertIn(PARENT_ALBUM_INDEX_NAME, str(uncollated_plan["queryPlanner"]))
