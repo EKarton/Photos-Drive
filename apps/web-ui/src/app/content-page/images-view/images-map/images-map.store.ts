@@ -15,6 +15,7 @@ import { authState } from '../../../auth/store';
 import { Result, toPending } from '../../../shared/results/results';
 import { combineResults } from '../../../shared/results/utils/combineResults';
 import { mapResult } from '../../../shared/results/utils/mapResult';
+import { takeSuccessfulDataOrElse } from '../../../shared/results/utils/takeSuccessfulDataOrElse';
 import {
   GetHeatmapRequest,
   Heatmap,
@@ -25,11 +26,13 @@ import { TileId } from './images-map-viewer/images-map-viewer.component';
 
 export interface ImagesMapState {
   heatmapResult: Result<Heatmap>;
+  lastHeatmap: Heatmap;
   numTiles: number;
 }
 
 export const INITIAL_STATE: ImagesMapState = {
   heatmapResult: toPending(),
+  lastHeatmap: { points: [] },
   numTiles: 0,
 };
 
@@ -56,6 +59,8 @@ export class ImagesMapStore extends ComponentStore<ImagesMapState> {
   }
 
   readonly heatmapResult = this.selectSignal((state) => state.heatmapResult);
+
+  readonly heatmap = this.selectSignal((state) => state.lastHeatmap);
 
   readonly numTiles = this.selectSignal((state) => state.numTiles);
 
@@ -97,11 +102,16 @@ export class ImagesMapStore extends ComponentStore<ImagesMapState> {
               )
               .pipe(
                 tap((result: Result<Heatmap[]>) => {
-                  this.patchState({
-                    heatmapResult: mapResult(result, (heatmaps) => ({
-                      points: heatmaps.map((h) => h.points).flat(),
-                    })),
-                  });
+                  const heatmapResult = mapResult(result, (heatmaps) => ({
+                    points: heatmaps.map((h) => h.points).flat(),
+                  }));
+                  this.patchState((state) => ({
+                    heatmapResult,
+                    lastHeatmap: takeSuccessfulDataOrElse(
+                      heatmapResult,
+                      state.lastHeatmap,
+                    ),
+                  }));
                 }),
               );
           }),

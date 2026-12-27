@@ -14,11 +14,12 @@ import * as tilebelt from '@mapbox/tilebelt';
 import { Store } from '@ngrx/store';
 import range from 'lodash/range';
 import * as mapboxgl from 'mapbox-gl';
-import { Subscription } from 'rxjs';
+import { debounceTime, Subject, Subscription } from 'rxjs';
 import Supercluster, { PointFeature } from 'supercluster';
 
 import { MAPBOX_FACTORY_TOKEN } from '../../../../app.tokens';
 import { authState } from '../../../../auth/store';
+import { MapboxMarker } from '../../../../shared/mapbox-factory/MapboxFactory';
 import { MediaViewerRequest } from '../../../media-viewer/media-viewer.request';
 import { Heatmap } from '../../../services/web-api/types/heatmap';
 import { ListMediaItemsLocationRange } from '../../../services/web-api/types/list-media-items';
@@ -53,6 +54,9 @@ const REGION_OUTLINE_LAYER_ID = 'region-filter-outline';
 
 const EARTH_RADIUS_METERS = 6378137;
 
+export const MAX_TILE_ZOOM = 14;
+export const MOVE_END_DEBOUNCE_MS = 150;
+
 @Component({
   selector: 'app-images-map-viewer',
   templateUrl: './images-map-viewer.component.html',
@@ -77,6 +81,9 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
   private readonly locationRange$ = toObservable(this.locationRange);
 
   private readonly subscriptions = new Subscription();
+  private markerSubscriptions = new Subscription();
+  private readonly moveEnd$ = new Subject<void>();
+  private lastEmittedTileKeys: string | null = null;
 
   @ViewChild('mapContainer', { static: true }) mapContainer!: ElementRef;
   private readonly viewContainerRef = inject(ViewContainerRef);
@@ -89,7 +96,7 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
   private map!: mapboxgl.Map;
   private heatmapGeoJson!: GeoJSON.GeoJSON;
   private supercluster!: Supercluster<MapPointProperties, MapClusterProperties>;
-  private imageMarkers: mapboxgl.Marker[] = [];
+  private imageMarkers: MapboxMarker<ImageMapMarkerComponent>[] = [];
   private tilesGeoJson!: GeoJSON.GeoJSON;
 
   ngOnInit() {
@@ -108,7 +115,7 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
       this.updateHeatmapLayer(this.showHeatmap());
       this.prepareSupercluster();
       this.updateImageMarkers(this.showMarkers());
-      this.emitVisibleTiles();
+      this.emitVisibleTilesIfChanged();
 
       this.subscriptions.add(
         this.isDarkMode$.subscribe((isDarkMode) => {
@@ -164,11 +171,18 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
       );
     });
 
+    this.subscriptions.add(
+      this.moveEnd$.pipe(debounceTime(MOVE_END_DEBOUNCE_MS)).subscribe(() => {
+        this.prepareTileLayer();
+        this.updateTileGridLayer(this.showTiles());
+        this.updateImageMarkers(this.showMarkers());
+        this.emitVisibleTilesIfChanged();
+      }),
+    );
+
     // Update the map whenever the map has moved
     this.map.on('moveend', () => {
-      this.prepareTileLayer();
-      this.updateTileGridLayer(this.showTiles());
-      this.emitVisibleTiles();
+      this.moveEnd$.next();
     });
   }
 
@@ -241,7 +255,10 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
       return [];
     }
 
-    const zoom = Math.max(1, Math.floor(this.map.getZoom()));
+    const zoom = Math.min(
+      MAX_TILE_ZOOM,
+      Math.max(1, Math.floor(this.map.getZoom())),
+    );
 
     const north = clampLat(bounds.getNorth());
     const south = clampLat(bounds.getSouth());
@@ -305,10 +322,19 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
     this.supercluster.load(geojsonPoints);
   }
 
+  private clearImageMarkers() {
+    this.markerSubscriptions.unsubscribe();
+    this.markerSubscriptions = new Subscription();
+    this.imageMarkers.forEach((marker) => {
+      marker.remove();
+      marker.getComponentInstance().destroy();
+    });
+    this.imageMarkers = [];
+  }
+
   private updateImageMarkers(showMarkers: boolean) {
     // Remove old markers
-    this.imageMarkers.forEach((marker) => marker.remove());
-    this.imageMarkers = [];
+    this.clearImageMarkers();
 
     // Get clusters for current viewport and zoom
     const bounds = this.map.getBounds();
@@ -353,7 +379,7 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
       componentRef.setInput('badgeCount', count);
 
       if (count === 1) {
-        this.subscriptions.add(
+        this.markerSubscriptions.add(
           componentRef.instance.markerClick.subscribe(() => {
             this.store.dispatch(
               dialogsActions.openDialog({
@@ -363,7 +389,7 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
           }),
         );
       } else {
-        this.subscriptions.add(
+        this.markerSubscriptions.add(
           componentRef.instance.markerClick.subscribe(() => {
             this.map.easeTo({
               center: [longitude, latitude],
@@ -520,14 +546,20 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
     }
   }
 
-  private emitVisibleTiles() {
+  private emitVisibleTilesIfChanged() {
     const visibleTiles = this.getVisibleTiles();
-    this.visibleTilesChanged.emit(visibleTiles);
+    const tileKeys = visibleTiles
+      .map((tile) => `${tile.x}/${tile.y}/${tile.z}`)
+      .join(',');
+    if (tileKeys !== this.lastEmittedTileKeys) {
+      this.lastEmittedTileKeys = tileKeys;
+      this.visibleTilesChanged.emit(visibleTiles);
+    }
   }
 
   ngOnDestroy() {
     this.map.remove();
-    this.imageMarkers.forEach((marker) => marker.remove());
+    this.clearImageMarkers();
     this.subscriptions.unsubscribe();
   }
 }

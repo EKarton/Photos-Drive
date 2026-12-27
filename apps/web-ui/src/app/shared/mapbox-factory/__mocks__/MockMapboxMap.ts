@@ -69,6 +69,10 @@ export class MockMapboxMap {
     );
   }
 
+  setZoom(zoom: number) {
+    this.zoom = zoom;
+  }
+
   triggerOnEvent(event: string) {
     this.onToLambda.get(event)!();
   }
