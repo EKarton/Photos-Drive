@@ -17,6 +17,8 @@ import { openDialog } from '../../../../store/dialogs/dialogs.actions';
 import { ImageMapMarkerComponent } from '../image-map-marker/image-map-marker.component';
 import {
   ImagesMapViewerComponent,
+  MAX_TILE_ZOOM,
+  MOVE_END_DEBOUNCE_MS,
   TileId,
 } from '../images-map-viewer.component';
 
@@ -223,10 +225,90 @@ describe('ImagesMapViewerComponent', () => {
     mapInstances[0].setBounds(-70, 95, -80, 75);
     mapInstances[0].triggerOnEvent('moveend');
     fixture.detectChanges();
-    tick();
+    tick(MOVE_END_DEBOUNCE_MS);
 
     // Expect the visibleTilesChanged to be emitted
     expect(newTilesEmitted1).toBeTrue();
+  }));
+
+  it('should debounce rapid moveend events before emitting visibleTilesChanged', fakeAsync(() => {
+    const fixture = TestBed.createComponent(ImagesMapViewerComponent);
+    fixture.componentRef.setInput('heatmap', HEATMAP);
+    fixture.detectChanges();
+    tick();
+
+    const mapInstance = mockMapboxFactory.getMapInstances()[0];
+    mapInstance.setBounds(-70, 90, -80, 70);
+    mapInstance.triggerOnEvent('load');
+    fixture.detectChanges();
+    tick();
+
+    const emitted: TileId[][] = [];
+    fixture.componentInstance.visibleTilesChanged.subscribe((tiles) =>
+      emitted.push(tiles),
+    );
+
+    mapInstance.setBounds(-70, 92, -80, 72);
+    mapInstance.triggerOnEvent('moveend');
+    tick(MOVE_END_DEBOUNCE_MS / 2);
+    expect(emitted.length).toEqual(0);
+
+    mapInstance.setBounds(-70, 95, -80, 75);
+    mapInstance.triggerOnEvent('moveend');
+    tick(MOVE_END_DEBOUNCE_MS);
+
+    expect(emitted.length).toEqual(1);
+  }));
+
+  it('should cap tile zoom at MAX_TILE_ZOOM when zooming past it', fakeAsync(() => {
+    const fixture = TestBed.createComponent(ImagesMapViewerComponent);
+    fixture.componentRef.setInput('heatmap', HEATMAP);
+    fixture.detectChanges();
+    tick();
+
+    const emitted: TileId[][] = [];
+    fixture.componentInstance.visibleTilesChanged.subscribe((tiles) =>
+      emitted.push(tiles),
+    );
+
+    const mapInstance = mockMapboxFactory.getMapInstances()[0];
+    mapInstance.setZoom(18);
+    mapInstance.setBounds(37.78, -122.41, 37.775, -122.42);
+    mapInstance.triggerOnEvent('load');
+    fixture.detectChanges();
+    tick();
+
+    expect(emitted.length).toEqual(1);
+    expect(emitted[0].length).toBeGreaterThan(0);
+    expect(emitted[0].every((tile) => tile.z === MAX_TILE_ZOOM)).toBeTrue();
+  }));
+
+  it('should destroy old marker component refs when markers are updated', fakeAsync(() => {
+    const fixture = TestBed.createComponent(ImagesMapViewerComponent);
+    fixture.componentRef.setInput('heatmap', HEATMAP);
+    fixture.detectChanges();
+    tick();
+
+    const mapInstance = mockMapboxFactory.getMapInstances()[0];
+    mapInstance.setBounds(-70, 90, -80, 70);
+    mapInstance.triggerOnEvent('load');
+    fixture.detectChanges();
+    tick();
+
+    const initialMarkers = mockMapboxFactory.getVisibleMarkerInstances();
+    expect(initialMarkers.length).toEqual(2);
+    const destroySpies = initialMarkers.map((marker) =>
+      spyOn(marker.getComponentInstance(), 'destroy').and.callThrough(),
+    );
+
+    // Updating showMarkers destroys previous marker components
+    fixture.componentRef.setInput('showMarkers', false);
+    fixture.detectChanges();
+    tick();
+
+    destroySpies.forEach((destroySpy) => {
+      expect(destroySpy).toHaveBeenCalledTimes(1);
+    });
   }));
 
   it('should open the image viewer when user clicks on an individual map marker', fakeAsync(() => {
@@ -339,7 +421,7 @@ describe('ImagesMapViewerComponent', () => {
     mapInstances[0].setBounds(-70, 90, -80, 70);
     mapInstances[0].triggerOnEvent('moveend');
     fixture.detectChanges();
-    tick();
+    tick(MOVE_END_DEBOUNCE_MS);
 
     // Expect no map markers to be created
     expect(mockMapboxFactory.getMarkerInstances().length).toEqual(0);

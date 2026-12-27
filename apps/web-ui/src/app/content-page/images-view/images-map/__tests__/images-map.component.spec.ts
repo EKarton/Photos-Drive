@@ -1,12 +1,12 @@
 import { fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { MockStore, provideMockStore } from '@ngrx/store/testing';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 
 import { MAPBOX_FACTORY_TOKEN, WINDOW } from '../../../../app.tokens';
 import { authState } from '../../../../auth/store';
 import { MockMapboxFactory } from '../../../../shared/mapbox-factory/__mocks__/MockMapboxFactory';
-import { toSuccess } from '../../../../shared/results/results';
+import { Result, toSuccess } from '../../../../shared/results/results';
 import { themeState } from '../../../../themes/store';
 import { GPhotosMediaItem } from '../../../services/web-api/types/gphotos-media-item';
 import { Heatmap } from '../../../services/web-api/types/heatmap';
@@ -15,6 +15,10 @@ import { WebApiService } from '../../../services/web-api/web-api.service';
 import { albumsState } from '../../../store/albums';
 import { ImagesMapComponent } from '../images-map.component';
 import { ImageMapMarkerComponent } from '../images-map-viewer/image-map-marker/image-map-marker.component';
+import {
+  MAX_TILE_ZOOM,
+  MOVE_END_DEBOUNCE_MS,
+} from '../images-map-viewer/images-map-viewer.component';
 
 const HEATMAP: Heatmap = {
   points: [
@@ -146,6 +150,63 @@ describe('ImagesMapComponent', () => {
 
     // Expect the heatmap, markers, and tiles to be visible
     expect(mockMapboxFactory.getVisibleMarkerInstances().length).toEqual(2);
+  }));
+
+  it('should keep previous markers rendered while new tiles are loading', fakeAsync(() => {
+    const fixture = TestBed.createComponent(ImagesMapComponent);
+    fixture.componentRef.setInput('albumId', 'album1');
+    fixture.detectChanges();
+
+    const mapInstance = mockMapboxFactory.getMapInstances()[0];
+    mapInstance.setBounds(-70, 90, -80, 70);
+    mapInstance.triggerOnEvent('load');
+    fixture.detectChanges();
+    tick();
+
+    expect(mockMapboxFactory.getVisibleMarkerInstances().length).toEqual(2);
+
+    // Pan to new tiles with an in-flight request
+    const pending$ = new Subject<Result<Heatmap>>();
+    mockWebApiService.getHeatmap.and.returnValue(pending$.asObservable());
+    mapInstance.setBounds(-70, 95, -80, 75);
+    mapInstance.triggerOnEvent('moveend');
+    tick(MOVE_END_DEBOUNCE_MS);
+    fixture.detectChanges();
+
+    // Markers stay visible while loading instead of flashing empty
+    expect(mockMapboxFactory.getVisibleMarkerInstances().length).toEqual(2);
+    expect(fixture.nativeElement.textContent).toContain('Loading');
+
+    pending$.next(toSuccess(HEATMAP));
+    pending$.complete();
+    fixture.detectChanges();
+    tick();
+  }));
+
+  it('should skip redundant tile API calls when zooming past MAX_TILE_ZOOM within the same tiles', fakeAsync(() => {
+    const fixture = TestBed.createComponent(ImagesMapComponent);
+    fixture.componentRef.setInput('albumId', 'album1');
+    fixture.detectChanges();
+
+    const mapInstance = mockMapboxFactory.getMapInstances()[0];
+    mapInstance.setZoom(MAX_TILE_ZOOM);
+    mapInstance.setBounds(37.78, -122.41, 37.775, -122.42);
+    mapInstance.triggerOnEvent('load');
+    fixture.detectChanges();
+    tick();
+
+    const initialCallCount = mockWebApiService.getHeatmap.calls.count();
+    expect(initialCallCount).toBeGreaterThan(0);
+
+    // Zoom deeper within the same capped tiles -> store skips duplicate fetch
+    mapInstance.setZoom(18);
+    mapInstance.triggerOnEvent('moveend');
+    tick(MOVE_END_DEBOUNCE_MS);
+    fixture.detectChanges();
+
+    expect(mockWebApiService.getHeatmap.calls.count()).toEqual(
+      initialCallCount,
+    );
   }));
 
   it('should go to full screen when user clicks on the fullscreen button', fakeAsync(() => {

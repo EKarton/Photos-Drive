@@ -2,7 +2,6 @@ import { CommonModule } from '@angular/common';
 import {
   AfterViewInit,
   Component,
-  computed,
   effect,
   ElementRef,
   inject,
@@ -18,7 +17,6 @@ import { Store } from '@ngrx/store';
 import { HasFailedPipe } from '../../../shared/results/pipes/has-failed.pipe';
 import { IsPendingPipe } from '../../../shared/results/pipes/is-pending.pipe';
 import { Result } from '../../../shared/results/results';
-import { takeSuccessfulDataOrElse } from '../../../shared/results/utils/takeSuccessfulDataOrElse';
 import * as themeState from '../../../themes/store/theme.state';
 import { Heatmap } from '../../services/web-api/types/heatmap';
 import { ListMediaItemsLocationRange } from '../../services/web-api/types/list-media-items';
@@ -64,9 +62,7 @@ export class ImagesMapComponent implements AfterViewInit, OnDestroy {
   readonly heatmapResult: Signal<Result<Heatmap>> =
     this.imagesMapViewStore.heatmapResult;
 
-  readonly heatmap: Signal<Heatmap> = computed(() => {
-    return takeSuccessfulDataOrElse(this.heatmapResult(), { points: [] });
-  });
+  readonly heatmap: Signal<Heatmap> = this.imagesMapViewStore.heatmap;
 
   readonly isDarkMode = this.store.selectSignal(themeState.selectIsDarkMode);
   readonly isFullscreen = signal(false);

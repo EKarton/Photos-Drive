@@ -99,6 +99,69 @@ describe('ImagesMapStore', () => {
     store.loadTiles({ tileIds: TILES, albumId: '' });
 
     expect(store.heatmapResult()).toEqual(toFailure(error));
+    expect(store.heatmap()).toEqual({ points: [] });
     expect(store.numTiles()).toEqual(2);
+  }));
+
+  it('should preserve last successful heatmap while subsequent loads are pending or fail', fakeAsync(() => {
+    mockNgRxStore.select.and.returnValue(of('accessToken'));
+    mockWebApi.getHeatmap.and.returnValue(of(toSuccess(HEATMAP)));
+
+    store.loadTiles({ tileIds: TILES, albumId: 'album1' });
+    const expectedPoints = HEATMAP.points.concat(HEATMAP.points);
+    expect(store.heatmap()).toEqual({ points: expectedPoints });
+
+    // Next load stays pending -> last heatmap is preserved
+    mockWebApi.getHeatmap.and.returnValue(of(toPending<Heatmap>()));
+    store.loadTiles({ tileIds: TILES, albumId: 'album2' });
+    tick();
+    expect(store.heatmapResult()).toEqual(toPending());
+    expect(store.heatmap()).toEqual({ points: expectedPoints });
+
+    // Next load fails -> error is exposed, last heatmap is still preserved
+    const error = new Error('Network error');
+    mockWebApi.getHeatmap.and.returnValue(of(toFailure<Heatmap>(error)));
+    store.loadTiles({ tileIds: TILES, albumId: 'album3' });
+    tick();
+    expect(store.heatmapResult()).toEqual(toFailure(error));
+    expect(store.heatmap()).toEqual({ points: expectedPoints });
+  }));
+
+  it('should skip redundant fetches when tiles and filters are unchanged', fakeAsync(() => {
+    mockNgRxStore.select.and.returnValue(of('accessToken'));
+    mockWebApi.getHeatmap.and.returnValue(of(toSuccess(HEATMAP)));
+
+    store.loadTiles({ tileIds: TILES, albumId: 'album1' });
+    tick();
+    expect(mockWebApi.getHeatmap).toHaveBeenCalledTimes(2);
+
+    // Same tiles (even in different order) and filters -> skipped
+    store.loadTiles({ tileIds: [...TILES].reverse(), albumId: 'album1' });
+    tick();
+    expect(mockWebApi.getHeatmap).toHaveBeenCalledTimes(2);
+
+    // Different filter for same tiles -> fetches again
+    store.loadTiles({ tileIds: TILES, albumId: 'album2' });
+    tick();
+    expect(mockWebApi.getHeatmap).toHaveBeenCalledTimes(4);
+  }));
+
+  it('should retry an identical request if the previous load failed', fakeAsync(() => {
+    const error = new Error('Transient error');
+    mockNgRxStore.select.and.returnValue(of('accessToken'));
+    mockWebApi.getHeatmap.and.returnValue(of(toFailure<Heatmap>(error)));
+
+    store.loadTiles({ tileIds: TILES, albumId: 'album1' });
+    tick();
+    expect(store.heatmapResult()).toEqual(toFailure(error));
+    expect(mockWebApi.getHeatmap).toHaveBeenCalledTimes(2);
+
+    mockWebApi.getHeatmap.and.returnValue(of(toSuccess(HEATMAP)));
+    store.loadTiles({ tileIds: TILES, albumId: 'album1' });
+    tick();
+    expect(mockWebApi.getHeatmap).toHaveBeenCalledTimes(4);
+    expect(store.heatmapResult()).toEqual(
+      toSuccess({ points: HEATMAP.points.concat(HEATMAP.points) }),
+    );
   }));
 });
