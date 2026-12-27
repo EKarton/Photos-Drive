@@ -232,6 +232,21 @@ class TestDiffsProcessor(unittest.TestCase):
         self.assertEqual(processed_diffs[0].date_taken, datetime(2010, 2, 2))
         self.assertEqual(processed_diffs[0].mime_type, 'image/png')
 
+    def test_process_raw_diffs_with_empty_album_name(self):
+        test_file_path = self.__get_file_path("image-with-location.jpg")
+        diff = Diff(
+            modifier="+",
+            file_path=test_file_path,
+            album_name='',
+        )
+
+        processor = DiffsProcessor(FakeImageEmbedder(), FakeImageCaptions())
+        processed_diffs = processor.process_raw_diffs([diff])
+
+        self.assertEqual(len(processed_diffs), 1)
+        self.assertEqual(processed_diffs[0].album_name, '')
+        self.assertEqual(processed_diffs[0].file_name, 'image-with-location.jpg')
+
     def test_process_raw_diffs_with_deletion_diff(self):
         test_file_path = self.__get_file_path('image-with-location.jpg')
         diff = Diff(

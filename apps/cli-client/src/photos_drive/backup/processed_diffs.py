@@ -174,7 +174,7 @@ class DiffsProcessor:
         return compute_file_hash(diff.file_path)
 
     def __get_album_name(self, diff: Diff) -> str:
-        if diff.album_name:
+        if diff.album_name is not None:
             return diff.album_name
 
         album_name = os.path.dirname(diff.file_path)

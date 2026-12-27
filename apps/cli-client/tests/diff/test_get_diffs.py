@@ -521,3 +521,99 @@ class FolderSyncDiffTests(TestCase):
                 missing_local_files_in_remote=[],
             ),
         )
+
+    def test_get_diffs__dot_prefixed_subdir_from_dot_dir__preserves_full_dir_name(self):
+        self.fs.create_dir('/.hidden')
+        self.fs.create_file('/.hidden/cat.jpg', contents='Cat')
+
+        config = InMemoryConfig()
+        mongodb_clients_repo = MongoDBClientsRepository()
+        client_id = ObjectId()
+        mongodb_clients_repo.add_mongodb_client(client_id, create_mock_mongo_client())
+        albums_repo = MongoDBAlbumsRepository(
+            client_id,
+            mongodb_clients_repo.get_client_by_id(client_id),
+            mongodb_clients_repo,
+        )
+        media_items_repo = MongoDBMediaItemsRepository(
+            client_id,
+            mongodb_clients_repo.get_client_by_id(client_id),
+            mongodb_clients_repo,
+        )
+        root_album = albums_repo.create_album('', None)
+        config.set_root_album_id(root_album.id)
+
+        diffs_comparator = FolderSyncDiff(config, albums_repo, media_items_repo)
+        diff_results = diffs_comparator.get_diffs('.', '')
+
+        self.assertEqual(
+            diff_results,
+            DiffResults(
+                missing_remote_files_in_local=[],
+                missing_local_files_in_remote=[
+                    LocalFile(
+                        key='.hidden/cat.jpg:cfe93190249dd0d3',
+                        local_relative_file_path='./.hidden/cat.jpg',
+                    )
+                ],
+            ),
+        )
+
+    def test_get_diffs__remote_dir_path_with_slashes__normalizes_path(self):
+        self.fs.create_dir('/Archives/Photos/2010')
+        self.fs.create_file('/Archives/Photos/2010/dog.jpg', contents='Dog')
+
+        config = InMemoryConfig()
+        gphotos_client_id = ObjectId()
+        gphotos_client = FakeGPhotosClient(FakeItemsRepository(), 'bob@gmail.com')
+        mongodb_clients_repo = MongoDBClientsRepository()
+        client_id = ObjectId()
+        mongodb_clients_repo.add_mongodb_client(client_id, create_mock_mongo_client())
+        albums_repo = MongoDBAlbumsRepository(
+            client_id,
+            mongodb_clients_repo.get_client_by_id(client_id),
+            mongodb_clients_repo,
+        )
+        media_items_repo = MongoDBMediaItemsRepository(
+            client_id,
+            mongodb_clients_repo.get_client_by_id(client_id),
+            mongodb_clients_repo,
+        )
+
+        root_album = albums_repo.create_album('', None)
+        archives_album = albums_repo.create_album('Archives', root_album.id)
+        photos_album = albums_repo.create_album('Photos', archives_album.id)
+        album_2010 = albums_repo.create_album('2010', photos_album.id)
+        config.set_root_album_id(root_album.id)
+        dog_upload_token = gphotos_client.media_items().upload_photo(
+            './Archives/Photos/2010/dog.jpg', 'dog.jpg'
+        )
+        media_items_repo.create_media_item(
+            CreateMediaItemRequest(
+                file_name='dog.jpg',
+                file_hash=compute_file_hash('./Archives/Photos/2010/dog.jpg'),
+                location=None,
+                gphotos_client_id=ObjectId(gphotos_client_id),
+                gphotos_media_item_id=gphotos_client.media_items()
+                .add_uploaded_photos_to_gphotos([dog_upload_token])
+                .newMediaItemResults[0]
+                .mediaItem.id,
+                album_id=album_2010.id,
+                width=100,
+                height=200,
+                date_taken=MOCK_DATE_TAKEN,
+                embedding_id=None,
+                mime_type='image/jpeg',
+            )
+        )
+
+        diffs_comparator = FolderSyncDiff(config, albums_repo, media_items_repo)
+        diff_results = diffs_comparator.get_diffs('./Archives/', '/Archives/')
+
+        self.assertEqual(
+            diff_results,
+            DiffResults(
+                missing_remote_files_in_local=[],
+                missing_local_files_in_remote=[],
+            ),
+        )
