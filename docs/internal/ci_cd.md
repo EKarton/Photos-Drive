@@ -2,77 +2,78 @@
 
 Photos Drive runs all validation, publishing, and deployments from a single path-filtered GitHub Actions workflow: [`.github/workflows/ci-cd.yaml`](../../.github/workflows/ci-cd.yaml).
 
-- **On pull requests to `main`:** Only jobs for modified apps run (docs-only changes inside an app are skipped), and every validation job rolls up into a single required branch-protection check: **`CI Gate`**.
-- **On pushes to `main`:** Validation runs again for modified apps, then triggers publishing and deployment to PyPI, Docker Hub, Render, Azure Web Apps, and Netlify.
+The pipeline has two distinct flows:
+1. **PR Creation (`pull_request` → `main`):** Validates changed apps and enforces the `CI Gate` merge check.
+2. **PR Submission (`push` → `main`):** Re-validates changed apps, builds release artifacts, and deploys to test and production.
 
 ---
 
-## Pipeline Diagram
+## 1. PR Creation (`pull_request` → `main`)
+
+Opening or pushing commits to a PR cancels any previous in-progress run for that branch (`concurrency.cancel-in-progress: true`), detects which apps changed, and runs only the relevant checks (ignoring `**/*.md` and `docs/**` inside each app). Editing `.github/workflows/ci-cd.yaml` runs all four apps' lint, test, and build checks.
 
 ```mermaid
 flowchart TD
-    Trigger["Push or PR to main"] --> Changes["changes<br/>dorny/paths-filter"]
+    PR["PR Opened / Updated"] --> Changes["changes<br/>dorny/paths-filter"]
 
-    Changes -->|"cli-client changed"| CLI_CI["CLI Client CI<br/>lint · test · check-version"]
-    Changes -->|"web-api changed"| API_CI["Web API CI<br/>lint · test · docker build (PR)"]
-    Changes -->|"web-ui changed"| UI_CI["Web UI CI<br/>lint · test · build · visual tests"]
-    Changes -->|"mcp-server changed"| MCP_CI["MCP Server CI<br/>lint · test · build · docker build (PR)"]
+    Changes -->|"cli-client"| CLI["CLI Client<br/>lint · test · version > base & PyPI"]
+    Changes -->|"web-api"| API["Web API<br/>lint · test · Docker build (no push)"]
+    Changes -->|"web-ui"| UI["Web UI<br/>lint · test · build · Playwright visual"]
+    Changes -->|"mcp-server"| MCP["MCP Server<br/>lint · test · build · Docker build (no push)"]
 
-    CLI_CI --> Gate["CI Gate<br/>(Branch Protection Check)"]
-    API_CI --> Gate
-    UI_CI --> Gate
-    MCP_CI --> Gate
-
-    CLI_CI -->|"push to main"| CLI_Pub["Publish to PyPI<br/>photos_drive"]
-
-    API_CI -->|"push to main"| API_Pub["Push Docker Image<br/>ekarton/photos-drive-webapi"]
-    API_Pub --> API_RenderTest["Deploy Render (Test)"]
-    API_Pub --> API_RenderProd["Deploy Render (Prod)"]
-    API_Pub --> API_Azure["Deploy Azure (Prod)"]
-
-    UI_CI -->|"push to main"| UI_NetTest["Deploy Netlify (Test)"]
-    UI_CI -->|"push to main"| UI_NetProd["Deploy Netlify (Prod)"]
+    CLI --> Gate["CI Gate<br/>(Required Branch Protection Check)"]
+    API --> Gate
+    UI --> Gate
+    MCP --> Gate
 ```
 
----
-
-## 1. Change Detection & Concurrency
-
-- **Concurrency group:** `ci-cd-${{ github.ref }}`. New commits on a PR automatically cancel stale in-progress runs; pushes to `main` are never cancelled.
-- **Path filters (`changes` job):** Each app triggers only when code under `apps/<app>/**` changes, explicitly excluding `apps/<app>/**/*.md` and `apps/<app>/docs/**`.
-- **Workflow edits:** Modifying `.github/workflows/ci-cd.yaml` on a PR runs every app's lint, test, and build checks (excluding `cli-client-check-version`) so workflow changes are fully verified.
+- **Why `CI Gate` exists:** Skipped path-filtered jobs can stall GitHub branch protection if required individually. `CI Gate` (`if: always()`) checks `changes` plus all 14 validation jobs and passes when every job is either `success` or `skipped`, so branch protection only requires **`CI Gate`**.
+- **PR-only checks:** `web-api-build` and `mcp-server-docker-build` validate Docker builds without pushing; `cli-client-check-version` additionally queries PyPI to ensure the new version is strictly higher than the published release.
 
 ---
 
-## 2. Per-App Validation Jobs
+## 2. PR Submission (`push` → `main`)
 
-| App | Runtime | Jobs | What Runs |
-|---|---|---|---|
-| **CLI Client** (`apps/cli-client`) | Python 3.12 + `uv` | `cli-client-lint`<br/>`cli-client-test`<br/>`cli-client-check-version` | `mypy`, `flake8`, `isort`, `black`; ExifTool + `pytest` + coverage (`>= 50%`); verifies `pyproject.toml` version exceeds both base branch and PyPI. |
-| **Web API** (`apps/web-api`) | Node 24 + `pnpm@9.6.0` | `web-api-lint`<br/>`web-api-test`<br/>`web-api-build` *(PR only)* | ESLint + Prettier; Jest + `mongodb-memory-server` (`100%` lines/statements/functions, `80%` branches) + Codecov upload; Docker Buildx check. |
-| **Web UI** (`apps/web-ui`) | Node 24 + `npm` | `web-ui-lint`<br/>`web-ui-test`<br/>`web-ui-build`<br/>`web-ui-visual-tests` | `ng lint` + Stylelint + Prettier; Karma/Jasmine (`100%` TS coverage); prod Angular build; Playwright visual tests in `mcr.microsoft.com/playwright:v1.66.1-noble` (uploads diff artifact for 7 days on failure). |
-| **MCP Server** (`apps/mcp-server`) | Node 24 + `pnpm@9.6.0` | `mcp-server-lint`<br/>`mcp-server-test`<br/>`mcp-server-build`<br/>`mcp-server-docker-build` *(PR only)* | `tsc --noEmit` + ESLint + Prettier; Vitest + coverage; TypeScript build; Docker Buildx check. |
+Merging a PR into `main` triggers a non-cancellable run. Changed apps re-run their validation jobs and then fan out to publish and deploy:
 
-### Why `CI Gate` Exists
+```mermaid
+flowchart TD
+    Push["Commit Merged to main"] --> Changes["changes<br/>dorny/paths-filter"]
 
-GitHub branch protection cannot easily require conditional path-filtered jobs directly (skipped jobs can stall merges). `ci-cd.yaml` solves this with a final **`CI Gate`** job (`if: always()`) that inspects all 14 validation jobs plus `changes` and succeeds as long as every job ended in `success` or `skipped`. Branch protection only requires **`CI Gate`**.
+    Changes -->|"cli-client"| CLI["CLI Client<br/>lint · test · version > prev commit"]
+    CLI --> PyPI["Publish to PyPI<br/>photos_drive (skips if version exists)"]
 
----
+    Changes -->|"web-api"| API["Web API<br/>lint · test"]
+    API --> Docker["Push Docker Image<br/>ekarton/photos-drive-webapi"]
+    Docker --> RenderTest["Deploy Render (Test)"]
+    Docker --> RenderProd["Deploy Render (Prod)"]
+    Docker --> AzureProd["Deploy Azure (Prod)"]
 
-## 3. Publish & Deploy Flow (`main` Only)
+    Changes -->|"web-ui"| UI["Web UI<br/>lint · test · build · Playwright visual"]
+    UI --> NetTest["Deploy Netlify (Test)"]
+    UI --> NetProd["Deploy Netlify (Prod)"]
 
-Deployments only run on `push` to `main` after the changed app's validation jobs pass:
+    Changes -->|"mcp-server"| MCP["MCP Server<br/>lint · test · build<br/>(no auto-deploy yet)"]
+```
 
 - **CLI Client → PyPI (`cli-client-publish`):** Checks PyPI JSON metadata first so re-runs never fail on an existing version, then runs `uv build` and `uv publish`.
-- **Web API → Docker Hub → Render & Azure:**
-  1. `web-api-publish` builds `apps/web-api/Dockerfile` and pushes `ekarton/photos-drive-webapi` tagged with `latest`, `sha-<commit>`, and `<YYYYMMDD_HHMMSS>`.
-  2. Three deploy jobs fan out in parallel: Render Test webhook, Render Prod webhook, and Azure Web Apps (`azure/webapps-deploy@v3`).
-- **Web UI → Netlify:** Triggers the Netlify Test and Netlify Prod deploy webhooks in parallel after lint, unit tests, prod build, and Playwright visual tests all pass.
-- **MCP Server:** Validated (lint, test, build, Docker build) in CI; no automated deployment job yet.
+- **Web API → Docker Hub → Render & Azure:** `web-api-publish` builds `apps/web-api/Dockerfile` and pushes tags `latest`, `sha-<commit>`, and `<YYYYMMDD_HHMMSS>`, then fans out in parallel to Render Test, Render Prod, and Azure Web Apps (`azure/webapps-deploy@v3`).
+- **Web UI → Netlify:** Triggers the Netlify Test and Prod deploy webhooks in parallel once lint, unit tests, prod build, and visual regression tests pass.
 
 ---
 
-## 4. Required Repository Secrets
+## 3. Per-App Validation Details
+
+| App | Runtime | Checks |
+|---|---|---|
+| **CLI Client** (`apps/cli-client`) | Python 3.12 + `uv` | `mypy`, `flake8`, `isort`, `black`; ExifTool + `pytest` + coverage (`>= 50%`); `pyproject.toml` version bump check. |
+| **Web API** (`apps/web-api`) | Node 24 + `pnpm@9.6.0` | ESLint + Prettier; Jest + `mongodb-memory-server` (`100%` lines/statements/functions, `80%` branches) + Codecov upload; Docker Buildx check (PR). |
+| **Web UI** (`apps/web-ui`) | Node 24 + `npm` | `ng lint` + Stylelint + Prettier; Karma/Jasmine (`100%` TS coverage); prod build; Playwright visual tests in `mcr.microsoft.com/playwright:v1.66.1-noble` (uploads diff artifact for 7 days on failure). |
+| **MCP Server** (`apps/mcp-server`) | Node 24 + `pnpm@9.6.0` | `tsc --noEmit` + ESLint + Prettier; Vitest + coverage; TypeScript build; Docker Buildx check (PR). |
+
+---
+
+## 4. Repository Secrets
 
 | Secret | Used By |
 |---|---|
