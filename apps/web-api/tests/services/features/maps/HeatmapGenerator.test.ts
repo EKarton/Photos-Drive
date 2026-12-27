@@ -104,20 +104,20 @@ describe('HeatmapGenerator', () => {
       (point) => point.sampledMediaItemId.objectId == MEDIA_ITEM_ID_1.objectId
     );
     expect(point1).toEqual({
-      cellId: '872a10705ffffff',
+      cellId: '882a10705bfffff',
       count: 1,
-      latitude: expect.closeTo(40.72141229699478, 10),
-      longitude: expect.closeTo(-74.06161552933997, 10),
+      latitude: expect.closeTo(40.71906772293747, 10),
+      longitude: expect.closeTo(-74.05082492547461, 10),
       sampledMediaItemId: MEDIA_ITEM_ID_1
     });
     const point2 = result.points.find(
       (point) => point.sampledMediaItemId.objectId == MEDIA_ITEM_ID_3.objectId
     );
     expect(point2).toEqual({
-      cellId: '872a10724ffffff',
+      cellId: '882a107247fffff',
       count: 1,
-      latitude: expect.closeTo(40.77810896991826, 10),
-      longitude: expect.closeTo(-74.01895619384307, 10),
+      latitude: expect.closeTo(40.772591271584425, 10),
+      longitude: expect.closeTo(-74.02730139322443, 10),
       sampledMediaItemId: MEDIA_ITEM_ID_3
     });
   });
@@ -144,10 +144,10 @@ describe('HeatmapGenerator', () => {
 
     expect(result.points.length).toEqual(1);
     expect(result.points[0]).toEqual({
-      cellId: '872a10724ffffff',
+      cellId: '882a107247fffff',
       count: 1,
-      latitude: expect.closeTo(40.77810896991826, 10),
-      longitude: expect.closeTo(-74.01895619384307, 10),
+      latitude: expect.closeTo(40.772591271584425, 10),
+      longitude: expect.closeTo(-74.02730139322443, 10),
       sampledMediaItemId: MEDIA_ITEM_ID_3
     });
   });
@@ -232,11 +232,12 @@ describe('HeatmapGenerator', () => {
   it('maps tile zoom levels to bounded H3 resolutions without cell explosion', () => {
     expect(tileZoomToH3Resolution(0)).toEqual(1);
     expect(tileZoomToH3Resolution(1)).toEqual(1);
-    expect(tileZoomToH3Resolution(2)).toEqual(1);
+    expect(tileZoomToH3Resolution(2)).toEqual(2);
     expect(tileZoomToH3Resolution(3)).toEqual(2);
-    expect(tileZoomToH3Resolution(11)).toEqual(7);
-    expect(tileZoomToH3Resolution(16)).toEqual(10);
-    expect(tileZoomToH3Resolution(18)).toEqual(12);
+    expect(tileZoomToH3Resolution(10)).toEqual(7);
+    expect(tileZoomToH3Resolution(11)).toEqual(8);
+    expect(tileZoomToH3Resolution(14)).toEqual(10);
+    expect(tileZoomToH3Resolution(16)).toEqual(12);
     expect(tileZoomToH3Resolution(22)).toEqual(12);
   });
 
