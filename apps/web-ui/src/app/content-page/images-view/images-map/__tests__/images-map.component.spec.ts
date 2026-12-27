@@ -15,7 +15,10 @@ import { WebApiService } from '../../../services/web-api/web-api.service';
 import { albumsState } from '../../../store/albums';
 import { ImagesMapComponent } from '../images-map.component';
 import { ImageMapMarkerComponent } from '../images-map-viewer/image-map-marker/image-map-marker.component';
-import { MOVE_END_DEBOUNCE_MS } from '../images-map-viewer/images-map-viewer.component';
+import {
+  MAX_TILE_ZOOM,
+  MOVE_END_DEBOUNCE_MS,
+} from '../images-map-viewer/images-map-viewer.component';
 
 const HEATMAP: Heatmap = {
   points: [
@@ -178,6 +181,32 @@ describe('ImagesMapComponent', () => {
     pending$.complete();
     fixture.detectChanges();
     tick();
+  }));
+
+  it('should skip redundant tile API calls when zooming past MAX_TILE_ZOOM within the same tiles', fakeAsync(() => {
+    const fixture = TestBed.createComponent(ImagesMapComponent);
+    fixture.componentRef.setInput('albumId', 'album1');
+    fixture.detectChanges();
+
+    const mapInstance = mockMapboxFactory.getMapInstances()[0];
+    mapInstance.setZoom(MAX_TILE_ZOOM);
+    mapInstance.setBounds(37.78, -122.41, 37.775, -122.42);
+    mapInstance.triggerOnEvent('load');
+    fixture.detectChanges();
+    tick();
+
+    const initialCallCount = mockWebApiService.getHeatmap.calls.count();
+    expect(initialCallCount).toBeGreaterThan(0);
+
+    // Zoom deeper within the same capped tiles -> store skips duplicate fetch
+    mapInstance.setZoom(18);
+    mapInstance.triggerOnEvent('moveend');
+    tick(MOVE_END_DEBOUNCE_MS);
+    fixture.detectChanges();
+
+    expect(mockWebApiService.getHeatmap.calls.count()).toEqual(
+      initialCallCount,
+    );
   }));
 
   it('should go to full screen when user clicks on the fullscreen button', fakeAsync(() => {

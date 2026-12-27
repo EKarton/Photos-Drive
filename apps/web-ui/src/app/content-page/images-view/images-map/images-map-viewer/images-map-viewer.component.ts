@@ -83,7 +83,6 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
   private readonly subscriptions = new Subscription();
   private markerSubscriptions = new Subscription();
   private readonly moveEnd$ = new Subject<void>();
-  private lastEmittedTileKeys: string | null = null;
 
   @ViewChild('mapContainer', { static: true }) mapContainer!: ElementRef;
   private readonly viewContainerRef = inject(ViewContainerRef);
@@ -115,7 +114,7 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
       this.updateHeatmapLayer(this.showHeatmap());
       this.prepareSupercluster();
       this.updateImageMarkers(this.showMarkers());
-      this.emitVisibleTilesIfChanged();
+      this.emitVisibleTiles();
 
       this.subscriptions.add(
         this.isDarkMode$.subscribe((isDarkMode) => {
@@ -176,7 +175,7 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
         this.prepareTileLayer();
         this.updateTileGridLayer(this.showTiles());
         this.updateImageMarkers(this.showMarkers());
-        this.emitVisibleTilesIfChanged();
+        this.emitVisibleTiles();
       }),
     );
 
@@ -546,15 +545,9 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
     }
   }
 
-  private emitVisibleTilesIfChanged() {
+  private emitVisibleTiles() {
     const visibleTiles = this.getVisibleTiles();
-    const tileKeys = visibleTiles
-      .map((tile) => `${tile.x}/${tile.y}/${tile.z}`)
-      .join(',');
-    if (tileKeys !== this.lastEmittedTileKeys) {
-      this.lastEmittedTileKeys = tileKeys;
-      this.visibleTilesChanged.emit(visibleTiles);
-    }
+    this.visibleTilesChanged.emit(visibleTiles);
   }
 
   ngOnDestroy() {
