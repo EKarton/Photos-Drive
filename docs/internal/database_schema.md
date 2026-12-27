@@ -1,150 +1,194 @@
-# Schemas
+# Database Schemas & Indexing
 
-## Global Object Identification
+All MongoDB databases in Photos Drive use the database name **`photos_drive`**.
 
-Every media item and album in the system can be uniquely identified using a **(clientId, objectId)** pair:
+## At a Glance
 
-- **clientId** – The ID of the metadata database where the object resides.
-- **objectId** – The ID of the document within that database’s collection.
+| Store | Sharded? | Collections (`photos_drive.*`) | Purpose |
+|---|---|---|---|
+| **Config Store** | No (1 DB or INI file) | `root_album`, `mongodb_configs`, `gphotos_configs`, `vector_store_configs`, `distributed_locks` | Shard registry, storage OAuth tokens, root album pointer, distributed locks |
+| **Metadata & Maps** | Yes (`mongodb_configs`) | `albums`, `media_items`, `map_cells` | Folder hierarchy, photo/video metadata, H3 spatial index |
+| **Vector Store** | Yes (`vector_store_configs`) | `media_item_embeddings` | 768-dim CLIP embeddings for semantic search |
 
-This ensures global uniqueness across multiple databases. For example:
+---
 
-- A media item is identified by `clientId/objectId` where `objectId` is the `_id` of the document in the `Media Item` table of the given database.
-- An album is identified by `clientId/objectId` where `objectId` is the `_id` of the document in the `Albums` table of the given database.
+## ID Format
 
-## Schema
+Because data is sharded across multiple MongoDB databases, distributed IDs pair the shard's config `_id` with the document's `_id` using a **colon (`:`)**:
 
-This doc presents the schema of each store.
+- **Album ID:** `<clientId>:<objectId>` (Web API and MCP also accept `"root"`, which resolves to `root_album`)
+- **Media Item ID:** `<clientId>:<objectId>`
+- **Embedding ID:** `<vectorStoreId>:<objectId>`
+- **Google Photos Item ID (API param):** `<gphotosClientId>:<gphotosMediaItemId>`
 
-### 1. Config Store
+> **Cross-shard rule:** Child albums, media items, and `map_cells` can live on different shards than their parent album. Always query across all configured shards.
 
-Stores all credentials and configuration details for each database in the Metadata store, Heatmap store, and Vector store; and all photo storage accounts storing the blob storage for every photo and video in the system.
+---
 
-Every database used in the Metadata store, Heatmap store, and Vector store; and all photo storage accounts storing the blob storage for every photo and video in the system, needs to be registered in the Config store.
+## 1. Config Store
 
-There is only one database in the Config store, and it has the following tables:
+Every deployment has one Config Store (a MongoDB database or a local INI file).
 
-- **Root Album table**
-  Contains exactly one document, which points to the root album location:
+### `root_album`
+A single document pointing to the root album:
 
-  ```json
-  {
-    "client_id": "ObjectId",  // The ID of the metadata database that contains the root album
-    "object_id": "ObjectId"   // The ID of an album object in the metadata database's Albums table
-  }
-  ```
+```json
+{
+  "_id": "ObjectId",
+  "client_id": "ObjectId",  // mongodb_configs._id
+  "object_id": "ObjectId"   // albums._id on that shard
+}
+```
 
-- **Google Photos Config table (`gphotos_configs`)**
-  Stores OAuth2 credentials and concurrency metadata for Google Photos accounts (see [token_refresh_concurrency.md](./token_refresh_concurrency.md) for the versioned-pull & fenced refresh protocol):
+### `mongodb_configs`
+Connection strings for each Metadata & Maps shard:
 
-  ```json
-  {
-    "_id": "ObjectId",              // Unique ID for this config object
-    "name": "string",               // Human-readable name for this Google Photos account config
-    "read_write_credentials": {
-      "token": "string",            // OAuth2 access token for Google Photos API
-      "token_uri": "string",        // URI to request a new access token
-      "refresh_token": "string",    // OAuth2 refresh token to renew the access token
-      "client_id": "string",        // OAuth2 client ID for this application
-      "client_secret": "string",    // OAuth2 client secret for this application
-      "expires_at": "Date"          // Optional UTC expiration timestamp of the access token
+```json
+{
+  "_id": "ObjectId",                        // Shard clientId
+  "name": "string",
+  "read_only_connection_string": "string",  // Used by Web API
+  "read_write_connection_string": "string"  // Used by CLI Client
+}
+```
+
+### `gphotos_configs`
+OAuth2 credentials and refresh-coordination metadata for each Google Photos account (see [Token Refresh Concurrency](./token_refresh_concurrency.md)):
+
+```json
+{
+  "_id": "ObjectId",              // Storage account clientId
+  "name": "string",
+  "read_write_credentials": {
+    "token": "string",
+    "token_uri": "string",
+    "refresh_token": "string",
+    "client_id": "string",
+    "client_secret": "string",
+    "expires_at": "Date"          // Optional UTC expiry
+  },
+  "token_version": "int",         // Monotonic version (default 0)
+  "last_fencing_token": "int",    // Highest lock fencing token committed (default 0)
+  "auth_status": "string"         // "ACTIVE" (default) or "REAUTH_REQUIRED"
+}
+```
+
+### `vector_store_configs`
+Connection strings for each MongoDB Atlas vector store shard:
+
+```json
+{
+  "_id": "ObjectId",                        // Shard vectorStoreId
+  "name": "string",
+  "type": "mongodb-vector-store-type",
+  "read_only_connection_string": "string",  // Used by Web API
+  "read_write_connection_string": "string"  // Used by CLI Client
+}
+```
+
+### `distributed_locks`
+Shared lease locks for `token_refresh:<gphotos_config_id>` and `cli_write`. Documents are **never deleted** on release (`expires_at` is reset to epoch `0`) so `fencing_token` increases monotonically forever:
+
+```json
+{
+  "_id": "string",            // Lock key (e.g. "token_refresh:<ObjectId>" or "cli_write")
+  "owner": "string | null",   // Holder ID, or null when released
+  "fencing_token": "int",     // Strictly increasing per acquisition
+  "acquired_at": "Date",      // MongoDB server UTC time
+  "expires_at": "Date",       // MongoDB server UTC time (1970-01-01 when released)
+  "metadata": "object | null" // Diagnostic context (e.g. CLI command, host, pid)
+}
+```
+
+### Local INI File Alternative
+When using `--config-file` (CLI) or `VAULT_FILE_PATH` (Web API), each config document is an INI section keyed by its `ObjectId` string with a `type` field (`root_album`, `mongodb_config`, `gphotos_config`, and `mongodb_vector_store` in CLI / `mongodb_vector_store_config` in Web API).
+
+Google Photos sections write canonical `read_write_*` keys (`read_write_token`, `read_write_refresh_token`, etc.) and readers also fall back to legacy `read_write_credentials_*` keys. Cross-process locks live beside the INI file as `<config_path>.<key>.lock` directories and `.fencing` files.
+
+---
+
+## 2. Metadata & Maps Store
+
+Unioned across all shards in `mongodb_configs`. Each shard has three collections:
+
+### `albums`
+```json
+{
+  "_id": "ObjectId",
+  "name": "string",
+  "parent_album_id": "string | null" // "<clientId>:<objectId>", or null for root
+}
+```
+
+### `media_items`
+```json
+{
+  "_id": "ObjectId",
+  "file_name": "string",
+  "file_hash": "Binary",                // xxHash binary digest (used for diffing)
+  "gphotos_client_id": "string",        // Stringified gphotos_configs._id
+  "gphotos_media_item_id": "string",    // Remote Google Photos ID
+  "album_id": "string",                 // "<clientId>:<objectId>"
+  "width": "int",
+  "height": "int",
+  "date_taken": "Date",                 // UTC capture timestamp
+  "mime_type": "string",                // e.g. "image/jpeg", "video/mp4"
+  "location": {                         // Optional GeoJSON Point
+    "type": "Point",
+    "coordinates": ["double", "double"] // [longitude, latitude]
+  },
+  "embedding_id": "string"              // Optional "<vectorStoreId>:<objectId>"
+}
+```
+**Index:** `location_index` on `{ "location": "2dsphere" }` (auto-created by `MongoDBMediaItemsRepository`).
+
+### `map_cells`
+H3 spatial index for geotagged items (see [Heatmap Design & Implementation](./heatmap_doc.md)). Every geotagged item inserts **16 documents**—one for each H3 resolution from `0` through `15`:
+
+```json
+{
+  "_id": "ObjectId",
+  "cell_id": "string",        // H3 hex index (e.g. "8f2830828052d25")
+  "media_item_id": "string",  // "<clientId>:<objectId>"
+  "album_id": "string",       // "<clientId>:<objectId>"
+  "date_taken": "Date"        // Copied from media_items for map date filtering
+}
+```
+**Indexes** (created by `photos_drive_cli db initialize-map-cells-db` and `backfill-map-cells-dates`):
+- `{ "cell_id": 1, "album_id": 1, "media_item_id": 1 }`
+- `{ "cell_id": 1, "date_taken": 1, "album_id": 1 }`
+
+---
+
+## 3. Vector Store
+
+Unioned across all MongoDB Atlas shards in `vector_store_configs`.
+
+### `media_item_embeddings`
+Stores 768-dimensional L2-normalized CLIP embeddings (`openai/clip-vit-large-patch14`):
+
+```json
+{
+  "_id": "ObjectId",
+  "embedding": "Binary",      // BSON BinaryVector (FLOAT32, 768 dims)
+  "media_item_id": "string",  // "<clientId>:<objectId>"
+  "date_taken": "Date"        // Used for pre-filtered vector search
+}
+```
+
+**Atlas Vector Search Index** (`vector_index`, auto-created by `MongoDbVectorStore`):
+```json
+{
+  "fields": [
+    {
+      "type": "vector",
+      "path": "embedding",
+      "similarity": "dotProduct",
+      "numDimensions": 768,
+      "quantization": "binary"
     },
-    "token_version": "int",         // Optional monotonic version incremented on each refresh/reauth (default 0)
-    "last_fencing_token": "int",    // Optional highest distributed lock fencing token committed (default 0)
-    "auth_status": "string"         // Optional status: "ACTIVE" (default) or "REAUTH_REQUIRED"
-  }
-  ```
-
-- **Distributed Locks table (`distributed_locks`)**
-  Stores lease-based distributed locks with monotonic fencing tokens shared across CLI processes and Web API workers/replicas (used for `token_refresh:<gphotos_config_id>` and `cli_write`). Lock documents are never deleted on release (`expires_at` is set to Unix epoch `0`) so `fencing_token` increases monotonically forever:
-
-  ```json
-  {
-    "_id": "string",                // Lock key (e.g. "token_refresh:<ObjectId>" or "cli_write")
-    "owner": "string | null",       // Unique holder identifier, or null when released
-    "fencing_token": "int",         // Strictly monotonically increasing integer per acquisition
-    "acquired_at": "Date",          // MongoDB server UTC timestamp when acquired
-    "expires_at": "Date",           // MongoDB server UTC lease expiration (epoch 0 when released)
-    "metadata": "object | null"     // Optional diagnostic context (e.g. CLI command, host, pid)
-  }
-  ```
-
-- **Metadata Database Config table**
-  Stores connection information for metadata databases:
-
-  ```json
-  {
-    "_id": "ObjectId",                        // Unique ID for this config object
-    "name": "string",                         // Name of the metadata database (for identification)
-    "read_only_connection_string": "string",  // The read-only connection string to that database
-    "read_write_connection_string": "string", // The read-write connection string to that database
-  }
-  ```
-
-- **Vector Store Config table**
-  Stores the connection info for all of the databases used in the vector store. This table has this schema:
-
-  ```json
-  {
-    "_id": "ObjectId",                        // Unique ID for this database
-    "name": "string",                         // Name of this database
-    "type": "string",                         // The type of database (ex: MongoDB)
-    "read_only_connection_string": "string",  // The read-only connection string to that database
-    "read_write_connection_string": "string", // The read-write connection string to that database
-  }
-  ```
-
-### 2. Metadata Store
-
-The metadata store contains a collection of databases unioned together, where it stores all photo and video, and album metadata. The metadata store contains one or more databases, and each database in the Metadata Store contains these tables:
-
-- **Media Item table**
-  Stores metadata about each media item (photo or video):
-
-  ```json
-  {
-    "_id": "ObjectId",                    // Unique identifier for this document
-    "file_name": "string",                // Original filename of the photo or video
-    "hash": "bytes",                      // Hash of the file contents (used for deduplication/integrity)
-    "gphotos_client_id": "string",        // Reference to the Google Photos account storing this media
-    "gphotos_media_item_id": "string",    // The media item ID containing the photo / video within Google Photos
-    "album_id": "string",                 // The album this media item belongs to, in the format 'client_id/object_id'
-    "width": "int",                       // Width in pixels of the media
-    "height": "int",                      // Height in pixels of the media
-    "date_taken": "Date"                  // Date and time when the media was originally taken
-  }
-  ```
-
-- **Albums table**
-  Stores information about albums and its album structure. Each MongoDB database has these tables:
-
-  ```json
-  {
-    "_id": "ObjectId",                  // Unique identifier for this album
-    "name": "string",                   // Album name (e.g., folder name)
-    "parent_album_id": "string | null"  // Album ID to the parent album, or null if this is a root album.
-                                          // The album ID is in the format 'client_id/object_id'
-  }
-  ```
-
-### 3. Heatmap Store
-
-The heatmap store contains a collection of databases unioned together, where it is stores spatial index data for all media items. As described in the [heatmap project](./heatmap_doc.md), For each media item, its geographic location (latitude/longitude) is projected onto a slippy map tile grid at every zoom level from 0 to MAX_ZOOM_LEVEL (24).
-
-At each zoom level, the media item is mapped to exactly one tile (x, y, z), and a record is stored in the database, linking the tile to the media item and its album.
-
-Each MongoDB database has these tables:
-
-- **Map Cells table**
-
-  Stores all of the images' H3 cells for each zoom level:
-
-  ```json
-  {
-    "_id": "ObjectId",        // Some auto-generated ID we don't use
-    "media_item_id": "string",  // The ID of the media item
-                                // The media item ID is in the format 'client_id/object_id'
-    "cell_id": "string",        // The cell ID, in x/y/z format
-    "album_id": "string",       // The album ID that this media item belongs to
-  }
-  ```
+    { "type": "filter", "path": "date_taken" },
+    { "type": "filter", "path": "media_item_id" }
+  ]
+}
+```

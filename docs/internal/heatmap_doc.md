@@ -1,74 +1,90 @@
-# Heatmap One Pager Design
+# Heatmap Design & Implementation
 
-## Background
+Photos Drive renders a Google Photos-style interactive map using **slippy tiles** at the HTTP boundary (for easy caching) and **[Uber's H3 hex grid](https://www.uber.com/blog/h3)** in MongoDB (for fast, uniform aggregation).
 
-We want to show a heatmap of the images on a globe. It should be able to:
+It supports filtering by **album** (including nested sub-albums), **date range**, and **circular region**, and transitions smoothly from a global heatmap down to street-level density dots and clickable photo clusters.
 
-1. Update the heatmap and a thumbnail of the images as the user zoom and pans on the globe efficiently
-2. Display a heatmap based on the region on the map
-
-## Design
-
-This approach is built on [Uber’s H3 geospatial index system](https://www.uber.com/blog/h3), where it breaks the globe / map into tiles at the current map's zoom level, and fetching an image at that tile.
-
-More specifically, we first break the map into H3 tiles via this pseudocode:
-
-```py
-bounds = this.map.getBounds()
-zoom = Math.max(1, Math.floor(this.map.getZoom()))
-
-north = clampLat(bounds.getNorth())
-south = clampLat(bounds.getSouth())
-east = clampLng(bounds.getEast())
-west = clampLng(bounds.getWest())
-
-[xTop, yTop] = tilebelt.pointToTile(west, north, zoom)
-[xBottom, yBottom] = tilebelt.pointToTile(east, south, zoom)
-
-tiles = []
-
-for x in range(xTop, xBottom + 1):
-  for y in range(yTop, yBottom + 1):
-    const tile = f'{x}/{y}/{zoom}'
-    tiles.add(tile)
-
-return tiles
+```mermaid
+flowchart LR
+    UI["Web UI<br/>Mapbox GL + tilebelt"] -->|"GET /api/v1/maps/heatmap"| API["Web API<br/>HeatmapGenerator"]
+    API -->|"tile -> H3 cells"| Repo["MapCellsRepositoryImpl"]
+    Repo -->|"Parallel $match + $group"| DB[("MongoDB Shards<br/>map_cells")]
+    DB -->|"Counts + sample ID"| API
+    API -->|"Lat/Lng points"| UI
 ```
 
-where `map.getBounds()` returns the bounds of the map shown in the viewport in latitude and longitude coordinates, `tilebelt.pointToTile` maps the bounds of the viewport to the most left x, most right x, top y, and bottom y of the viewport, and then generate the  each tile is identified by `x/y/z` coordinates.
+---
 
-Then, for each tile, we compute the number of H3 cells that reside in that tile. We then fetch the images in those cells. We can do so via this pseudocode:
+## 1. Write Path — Indexing H3 Cells (`apps/cli-client`)
 
-```py
-bbox = tilebelt.tileToBBOX([tile.x, tile.y, tile.z])
-polygon = [
-  [bbox[0], bbox[1]], # SW: [minLon, minLat]
-  [bbox[2], bbox[1]], # SE: [maxLon, minLat]
-  [bbox[2], bbox[3]], # NE: [maxLon, maxLat]
-  [bbox[0], bbox[3]], # NW: [minLon, maxLat]
-  [bbox[0], bbox[1]]  # Close polygon
+When the CLI backs up a geotagged photo (`MongoDBMapCellsRepository.add_media_item`), it computes the item's finest H3 cell (`res = 15`) and writes all 16 ancestor cells (`res = 0..15`) into `photos_drive.map_cells`:
+
+```python
+MAX_CELL_RESOLUTION = 15
+
+finest_cell = h3.latlng_to_cell(lat, lng, MAX_CELL_RESOLUTION)
+cell_ids = {h3.cell_to_parent(finest_cell, res) for res in range(MAX_CELL_RESOLUTION + 1)}
+
+docs = [
+    {
+        "cell_id": cid,
+        "album_id": album_id_to_string(media_item.album_id),
+        "media_item_id": media_item_id_to_string(media_item.id),
+        "date_taken": media_item.date_taken,
+    }
+    for cid in cell_ids
 ]
-h3_res = tileZoomToH3Resolution(tile.z)
-cell_ids = polygonToCells([polygon], h3Res, true)
-
-for cell_id in cell_ids:
-  find_image_in_cell(cell_id, h3_res)
+collection.insert_many(docs, session=session)
 ```
 
-where `tileZoomToH3Resolution` maps the map's zoom level to the H3 zoom level, and `polygonToCells` converts a tile into a list of cells inside that tile.
+Two compound indexes back map queries (created by `photos_drive_cli db initialize-map-cells-db` and `backfill-map-cells-dates`):
+- `{ cell_id: 1, album_id: 1, media_item_id: 1 }`
+- `{ cell_id: 1, date_taken: 1, album_id: 1 }`
 
-Each time we add an image to the Photos Drive, we save the image's tile for every zoom level the map supports. We can do so via this pseudocode:
+---
 
-```py
-MAX_ZOOM_LEVEL = 24
+## 2. Query Path — Tile Aggregation (`apps/web-api`)
 
-for zoom_level in range(0, MAX_ZOOM_LEVEL + 1):
-    tile = compute_tile(image.latitude, image.longitude, zoom_level)
-    insert_to_db({
-        x: tile.x, 
-        y: tile.y, 
-        z: tile.z, 
-        album_id: image.album.id, 
-        image_id: image.id
-    })
-```
+**Endpoint:** `GET /api/v1/maps/heatmap` (`src/routes/heatmap/get_heatmap_points.ts`)
+
+| Query Param | Notes |
+|---|---|
+| `x`, `y`, `z` | Required slippy map tile coordinates. |
+| `albumId`, `includeSubAlbums` | `"root"` or `<clientId>:<objectId>`. When `includeSubAlbums=true` on a non-root album, Web API resolves all descendant album IDs across shards. |
+| `earliest`, `latest` | Optional ISO-8601 `date_taken` range. |
+| `latitude`, `longitude`, `range` | Optional circular filter (`range` in meters); all three must be provided together. |
+
+### How `HeatmapGenerator` resolves a tile
+
+1. **Tile → H3 cells:** Converts `[x, y, z]` to a bounding-box polygon via `@mapbox/tilebelt`, picks the H3 resolution, and calls `polygonToCells`:
+   ```ts
+   export function tileZoomToH3Resolution(zoom: number): number {
+     return Math.max(1, Math.min(12, Math.floor((zoom + 1) / 1.4)));
+   }
+   ```
+   Capping at H3 resolution `12` keeps high-zoom cell counts small while `floor((zoom + 1) / 1.4)` keeps density smooth across zooms.
+
+2. **Optional region pre-filter:** If `withinLocation` is set, cells farther than `range + 2 * cellEdgeMeters` from the circle center are dropped before querying MongoDB.
+
+3. **Shard fan-out:** `MapCellsRepositoryImpl` runs a `$match` + `$group` aggregation across every MongoDB shard in parallel (`MAX_QUERY_TIME_MS = 5000`, `AbortController`-aware), summing counts per `cell_id` and picking one `sampledMediaItemId`.
+
+4. **Point coordinates & region post-filter:** `HeatmapGenerator` bulk-fetches the sampled media items from `MediaItemsStore` and plots each cell at the sampled photo's actual GPS `[latitude, longitude]` (falling back to `cellToLatLng(cellId)` if unavailable). If `withinLocation` is active, points beyond `range + cellEdgeMeters` are trimmed.
+
+---
+
+## 3. Render Path — Mapbox GL & Clusters (`apps/web-ui`)
+
+### Fetching Tiles (`ImagesMapViewerComponent` + `ImagesMapStore`)
+
+- **Debounced viewport updates:** `moveend` is debounced by `150ms` (`MOVE_END_DEBOUNCE_MS`).
+- **Capped tile zoom:** Slippy tile requests clamp zoom to `1..14` (`MAX_TILE_ZOOM = 14`), avoiding tile explosions even though Mapbox GL zooms up to `22`.
+- **Smooth updates & caching:** `ImagesMapStore` deduplicates identical tile+filter keys, fetches at most `4` tiles concurrently (`MAX_CONCURRENCY = 4`), uses the HTTP cache interceptor, and keeps `lastHeatmap` rendered while new tiles load so the heatmap never flickers.
+
+### Visual Layers
+
+| Layer | Active Zoom | Behavior |
+|---|---|---|
+| **Heatmap** (`heatmap-layer`) | `0` – `16` | Placed *below* map labels (`getFirstSymbolLayerId`). Uses `log10(count + 1)` weight & radius scaling, a yellow → orange → deep-red ramp, and fades out across zooms `13`–`16`. |
+| **Density dots** (`heatmap-points-layer`) | `12` – `22` | Placed *below* map labels. Crossfades in across zooms `12`–`14` with count-scaled orange/red circles and white outlines. |
+| **Photo markers** (`Supercluster` + `ImageMapMarkerComponent`) | All zooms | Client-side clustering (`radius: 60`, `maxZoom: 21`) showing thumbnail pins with count badges. Clicking a single photo opens `MediaViewerComponent`; clicking a cluster eases in to `expansionZoom`. Old Angular markers and subscriptions are cleaned up on every update. |
+| **Overlays** | Optional | Blue circle overlay for active region filters (`region-filter-*`) and an optional debug tile grid (`tile-grid-*`). |
