@@ -1,45 +1,29 @@
 # Heatmap Design & Implementation
 
-## Background
+Photos Drive renders a Google Photos-style interactive map using **slippy tiles** at the HTTP boundary (for easy caching) and **[Uber's H3 hex grid](https://www.uber.com/blog/h3)** in MongoDB (for fast, uniform aggregation).
 
-Photos Drive renders an interactive, Google Photos-style map view of geotagged media items. The design satisfies three goals:
-
-1. **Fast viewport updates** as the user pans and zooms across the globe.
-2. **Filtered heatmaps and photo clusters** supporting folder/album (`albumId` + `includeSubAlbums`), date range (`earliest` / `latest`), and circular region (`latitude`, `longitude`, `range`) filters.
-3. **Smooth visual transitions** from global/regional heatmaps down to street-level photo density dots and clickable thumbnail clusters.
-
-## Architecture Overview
-
-The heatmap combines **slippy map tiles** (for cacheable viewport partitioning on the client/API boundary) with **[Uber's H3 geospatial index](https://www.uber.com/blog/h3)** (for fast, uniform hexagonal aggregation in MongoDB):
+It supports filtering by **album** (including nested sub-albums), **date range**, and **circular region**, and transitions smoothly from a global heatmap down to street-level density dots and clickable photo clusters.
 
 ```mermaid
 flowchart LR
-    UI["Web UI (Mapbox GL + tilebelt)"] -->|"GET /api/v1/maps/heatmap?x=&y=&z=&filters"| API["Web API (HeatmapGenerator)"]
-    API -->|"tileToBBOX + polygonToCells(h3Res)"| Repo["MapCellsRepositoryImpl"]
-    Repo -->|"Parallel $match + $group across shards"| Mongo["MongoDB Shards (photos_drive.map_cells)"]
-    Mongo -->|"cellId counts + sampledMediaItemId"| API
-    API -->|"cellToLatLng + points[]"| UI
-    UI -->|"Heatmap layer + Circle dots + Supercluster markers"| User["Interactive Map"]
+    UI["Web UI<br/>Mapbox GL + tilebelt"] -->|"GET /api/v1/maps/heatmap"| API["Web API<br/>HeatmapGenerator"]
+    API -->|"tile -> H3 cells"| Repo["MapCellsRepositoryImpl"]
+    Repo -->|"Parallel $match + $group"| DB[("MongoDB Shards<br/>map_cells")]
+    DB -->|"Counts + sample ID"| API
+    API -->|"Lat/Lng points"| UI
 ```
 
 ---
 
-## 1. Indexing Write Path (`apps/cli-client`)
+## 1. Write Path — Indexing H3 Cells (`apps/cli-client`)
 
-When a geotagged media item is backed up (`MongoDBMapCellsRepository.add_media_item` in `apps/cli-client/src/photos_drive/shared/features/maps/repository/mongodb.py`), the CLI computes its H3 cell at the finest resolution (`MAX_CELL_RESOLUTION = 15`) and inserts one document for every ancestor resolution from `0` through `15` (16 documents per photo):
+When the CLI backs up a geotagged photo (`MongoDBMapCellsRepository.add_media_item`), it computes the item's finest H3 cell (`res = 15`) and writes all 16 ancestor cells (`res = 0..15`) into `photos_drive.map_cells`:
 
 ```python
 MAX_CELL_RESOLUTION = 15
 
-cell_id = h3.latlng_to_cell(
-    media_item.location.latitude,
-    media_item.location.longitude,
-    MAX_CELL_RESOLUTION,
-)
-cell_ids = {
-    h3.cell_to_parent(cell_id, res)
-    for res in range(0, MAX_CELL_RESOLUTION + 1)
-}
+finest_cell = h3.latlng_to_cell(lat, lng, MAX_CELL_RESOLUTION)
+cell_ids = {h3.cell_to_parent(finest_cell, res) for res in range(MAX_CELL_RESOLUTION + 1)}
 
 docs = [
     {
@@ -53,92 +37,54 @@ docs = [
 collection.insert_many(docs, session=session)
 ```
 
-- **Database & collection:** `photos_drive.map_cells` across all sharded metadata databases.
-- **Indexes:** `{ cell_id: 1, album_id: 1, media_item_id: 1 }` and `{ cell_id: 1, date_taken: 1, album_id: 1 }` (created by `photos_drive_cli db initialize-map-cells-db` and `photos_drive_cli db backfill-map-cells-dates`).
+Two compound indexes back map queries (created by `photos_drive_cli db initialize-map-cells-db` and `backfill-map-cells-dates`):
+- `{ cell_id: 1, album_id: 1, media_item_id: 1 }`
+- `{ cell_id: 1, date_taken: 1, album_id: 1 }`
 
 ---
 
-## 2. Query & Aggregation Path (`apps/web-api`)
+## 2. Query Path — Tile Aggregation (`apps/web-api`)
 
-Endpoint: `GET /api/v1/maps/heatmap` (`apps/web-api/src/routes/heatmap/get_heatmap_points.ts`), rate-limited (`100` req / 15 min) and protected by authentication, authorization, Zod query validation, and `AbortController` cancellation.
+**Endpoint:** `GET /api/v1/maps/heatmap` (`src/routes/heatmap/get_heatmap_points.ts`)
 
-Supported query parameters:
-- `x`, `y`, `z` (required): slippy tile coordinates.
-- `albumId` (`"root"` or `<clientId>:<objectId>`) and `includeSubAlbums` (`"true"` | `"false"`): when `includeSubAlbums=true` on a non-root album, `albumsRepo.listDescendantAlbumIds` resolves the full descendant album set across shards; for `"root"` with `includeSubAlbums=true`, the album filter is omitted so all items match.
-- `earliest`, `latest` (ISO-8601 datetime): filters `date_taken`.
-- `latitude`, `longitude`, `range` (all three together, `range` in meters): circular region filter.
+| Query Param | Notes |
+|---|---|
+| `x`, `y`, `z` | Required slippy map tile coordinates. |
+| `albumId`, `includeSubAlbums` | `"root"` or `<clientId>:<objectId>`. When `includeSubAlbums=true` on a non-root album, Web API resolves all descendant album IDs across shards. |
+| `earliest`, `latest` | Optional ISO-8601 `date_taken` range. |
+| `latitude`, `longitude`, `range` | Optional circular filter (`range` in meters); all three must be provided together. |
 
-### Tile-to-H3 Resolution & Shard Fan-Out
+### How `HeatmapGenerator` resolves a tile
 
-In `HeatmapGenerator.getHeatmapForTile` (`apps/web-api/src/services/features/maps/HeatmapGenerator.ts`):
-
-1. **Tile polygon to H3 cells:**
-   ```ts
-   const bbox = tilebelt.tileToBBOX([tile.x, tile.y, tile.z]);
-   const polygon = [
-     [bbox[0], bbox[1]], // SW: [minLon, minLat]
-     [bbox[2], bbox[1]], // SE: [maxLon, minLat]
-     [bbox[2], bbox[3]], // NE: [maxLon, maxLat]
-     [bbox[0], bbox[3]], // NW: [minLon, maxLat]
-     [bbox[0], bbox[1]], // Close polygon
-   ];
-   const h3Res = tileZoomToH3Resolution(tile.z);
-   let cellIds = polygonToCells([polygon], h3Res, true);
-   ```
-   The zoom-to-resolution curve is tuned for smooth density continuity across zoom levels and capped at H3 resolution 12:
+1. **Tile → H3 cells:** Converts `[x, y, z]` to a bounding-box polygon via `@mapbox/tilebelt`, picks the H3 resolution, and calls `polygonToCells`:
    ```ts
    export function tileZoomToH3Resolution(zoom: number): number {
      return Math.max(1, Math.min(12, Math.floor((zoom + 1) / 1.4)));
    }
    ```
+   Capping at H3 resolution `12` keeps high-zoom cell counts small while `floor((zoom + 1) / 1.4)` keeps density smooth across zooms.
 
-2. **Optional region pre-filtering:** When `withinLocation` is set, candidate `cellIds` are pruned before querying MongoDB to cells whose center is within `range + 2 * getHexagonEdgeLengthAvg(h3Res, UNITS.m)`.
+2. **Optional region pre-filter:** If `withinLocation` is set, cells farther than `range + 2 * cellEdgeMeters` from the circle center are dropped before querying MongoDB.
 
-3. **Multi-shard MongoDB aggregation:** `MapCellsRepositoryImpl.getHeatmapPointsInCells` (`apps/web-api/src/services/features/maps/MapCellsRepositoryImpl.ts`) fans out a `$match` + `$group` pipeline across all MongoDB shards in parallel (with `MAX_QUERY_TIME_MS = 5000` and request abort signal):
-   ```js
-   [
-     { $match: { cell_id: { $in: cellIds }, /* optional album_id, date_taken */ } },
-     {
-       $group: {
-         _id: '$cell_id',
-         count: { $sum: 1 },
-         sampleMediaItemId: { $first: '$media_item_id' }
-       }
-     }
-   ]
-   ```
-   Shard results are summed per `cell_id`, converted to center coordinates via `cellToLatLng(cellId)`, and (when `withinLocation` is active) post-filtered to `greatCircleDistance <= range + cellEdgeMeters`.
+3. **Shard fan-out:** `MapCellsRepositoryImpl` runs a `$match` + `$group` aggregation across every MongoDB shard in parallel (`MAX_QUERY_TIME_MS = 5000`, `AbortController`-aware), sums counts per `cell_id`, picks one `sampledMediaItemId`, and converts each cell center back to `[lat, lng]` with `cellToLatLng`.
+
+4. **Optional region post-filter:** Trims returned points to `distance <= range + cellEdgeMeters`.
 
 ---
 
-## 3. Client Tile Fetching & Rendering (`apps/web-ui`)
+## 3. Render Path — Mapbox GL & Clusters (`apps/web-ui`)
 
-### Viewport Tile Calculation & Caching
+### Fetching Tiles (`ImagesMapViewerComponent` + `ImagesMapStore`)
 
-In `ImagesMapViewerComponent` (`apps/web-ui/src/app/content-page/images-view/images-map/images-map-viewer/images-map-viewer.component.ts`):
+- **Debounced viewport updates:** `moveend` is debounced by `150ms` (`MOVE_END_DEBOUNCE_MS`).
+- **Capped tile zoom:** Slippy tile requests clamp zoom to `1..14` (`MAX_TILE_ZOOM = 14`), avoiding tile explosions even though Mapbox GL zooms up to `22`.
+- **Smooth updates & caching:** `ImagesMapStore` deduplicates identical tile+filter keys, fetches at most `4` tiles concurrently (`MAX_CONCURRENCY = 4`), uses the HTTP cache interceptor, and keeps `lastHeatmap` rendered while new tiles load so the heatmap never flickers.
 
-- Map `moveend` events are debounced by `MOVE_END_DEBOUNCE_MS = 150ms`.
-- Visible slippy map tiles are computed from `map.getBounds()` (clamped to `[-89.9999, 89.9999]` lat and `[-179.9999, 179.9999]` lng) at zoom `Math.min(MAX_TILE_ZOOM, Math.max(1, Math.floor(map.getZoom())))`, where **`MAX_TILE_ZOOM = 14`** (preventing redundant high-zoom tile explosions when zoomed past 14 while Mapbox GL supports up to `maxZoom: 22`).
-- `ImagesMapStore` (`images-map.store.ts`) deduplicates requests using a canonical key of sorted tile IDs + active filters, fetches tiles with `MAX_CONCURRENCY = 4`, leverages the Web API HTTP cache interceptor, and preserves `lastHeatmap` while subsequent tile requests are in-flight so the map never flashes empty.
+### Visual Layers
 
-### Mapbox GL Layers & Clustering
-
-1. **Google Photos-Style Heatmap (`heatmap-layer`, `type: 'heatmap'`, `maxzoom: 16`):**
-   - Inserted below the basemap's first `symbol` layer (`getFirstSymbolLayerId`) so city and street labels remain legible over dense hotspots.
-   - `heatmap-weight`: logarithmic `log10(count + 1)` mapped `[0, 2.5] → [0, 1]`.
-   - `heatmap-intensity`: zoom-interpolated `1.0` (`z0`) → `1.6` (`z10`) → `2.2` (`z14`).
-   - `heatmap-color`: warm yellow → amber → orange → deep red ramp (`rgba(255,235,59,0)` to `rgba(183,28,28,1)`).
-   - `heatmap-radius`: scaled jointly by zoom (`z0`, `z10`, `z14`) and `log10(count + 1)`.
-   - `heatmap-opacity`: fades smoothly from `0.85` (`z13`) → `0.25` (`z15`) → `0` (`z16`).
-
-2. **Street-Level Density Dots (`heatmap-points-layer`, `type: 'circle'`, `minzoom: 12`):**
-   - Also placed below map labels; crossfades in across zooms `12`–`14` (`circle-opacity: 0 → 0.85`) with count-scaled radius, orange-to-red fill, and a white outline.
-
-3. **Clustered Photo Thumbnail Markers (`Supercluster` + `ImageMapMarkerComponent`):**
-   - Built client-side via `Supercluster` (`radius: 60`, `maxZoom: map.getMaxZoom() - 1` = `21`), summing point `count` into each cluster badge and picking a representative leaf's `sampledMediaItemId`.
-   - Clicking a single-photo marker opens `MediaViewerComponent`; clicking a multi-photo cluster smoothly eases to `supercluster.getClusterExpansionZoom(...)`.
-   - All Angular marker component refs and click subscriptions are explicitly destroyed and unsubscribed in `clearImageMarkers()` on every update and `ngOnDestroy`.
-
-4. **Overlays:**
-   - Optional circular region filter polygon (`region-filter-fill` / `region-filter-outline`) that automatically eases the camera to fit the selected radius.
-   - Optional debug slippy-tile grid (`tile-grid-fill` / `tile-grid-outline`).
+| Layer | Active Zoom | Behavior |
+|---|---|---|
+| **Heatmap** (`heatmap-layer`) | `0` – `16` | Placed *below* map labels (`getFirstSymbolLayerId`). Uses `log10(count + 1)` weight & radius scaling, a yellow → orange → deep-red ramp, and fades out across zooms `13`–`16`. |
+| **Density dots** (`heatmap-points-layer`) | `12` – `22` | Placed *below* map labels. Crossfades in across zooms `12`–`14` with count-scaled orange/red circles and white outlines. |
+| **Photo markers** (`Supercluster` + `ImageMapMarkerComponent`) | All zooms | Client-side clustering (`radius: 60`, `maxZoom: 21`) showing thumbnail pins with count badges. Clicking a single photo opens `MediaViewerComponent`; clicking a cluster eases in to `expansionZoom`. Old Angular markers and subscriptions are cleaned up on every update. |
+| **Overlays** | Optional | Blue circle overlay for active region filters (`region-filter-*`) and an optional debug tile grid (`tile-grid-*`). |
