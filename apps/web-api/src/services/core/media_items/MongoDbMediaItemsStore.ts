@@ -187,9 +187,10 @@ export class MongoDbMediaItemsStore implements MediaItemsStore {
       };
     }
 
-    logger.debug(`Filter object: ${JSON.stringify(filterObj)}`);
-    logger.debug(`Sort object: ${JSON.stringify(sortObj)}`);
-    logger.debug(`Limit size: ${req.pageSize}`);
+    logger.debug(
+      { filterObj, sortObj, limit: req.pageSize },
+      'Listing media items'
+    );
 
     const rawDocs = await this.collection
       .find(filterObj, { signal: options?.abortController?.signal })
@@ -251,8 +252,10 @@ export class MongoDbMediaItemsStore implements MediaItemsStore {
       };
     }
 
-    logger.debug(`Sample filter object: ${JSON.stringify(filterObj)}`);
-    logger.debug(`Sample size: ${req.pageSize}`);
+    logger.debug(
+      { filterObj, sampleSize: req.pageSize },
+      'Sampling media items'
+    );
 
     const pipeline = [
       { $match: filterObj },

@@ -78,7 +78,7 @@ export class MongoDbAlbumsStore implements AlbumsStore {
       ? convertStringToAlbumId(req.pageToken)
       : undefined;
 
-    logger.debug(`List Albums Request: ${req}`);
+    logger.debug({ req }, 'Listing albums request');
     const filterObj: Filter<MongoDbDocument> = {};
 
     if (req.parentAlbumId) {
@@ -134,9 +134,7 @@ export class MongoDbAlbumsStore implements AlbumsStore {
       };
     }
 
-    logger.debug(`Filter object: ${JSON.stringify(filterObj)}`);
-    logger.debug(`Sort object: ${JSON.stringify(sortObj)}`);
-    logger.debug(`Limit size: ${req.pageSize}`);
+    logger.debug({ filterObj, sortObj, limit: req.pageSize }, 'Listing albums');
 
     const rawDocs = await this.collection
       .find(filterObj, {
@@ -155,7 +153,7 @@ export class MongoDbAlbumsStore implements AlbumsStore {
       return this.convertMongoDbDocumentToAlbumInstance(albumId, rawDoc);
     });
 
-    logger.debug(`Num albums: ${albums.length}`);
+    logger.debug({ numAlbums: albums.length }, 'Listed albums');
 
     const nextAlbumId =
       albums.length > 0 ? albums[albums.length - 1].id : undefined;
