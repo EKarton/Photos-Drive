@@ -7,8 +7,14 @@ import {
   UNITS
 } from 'h3-js';
 import { AlbumId } from '../../core/albums/Albums';
-import { WithinLocation } from '../../core/media_items/BaseMediaItemsStore';
-import { MediaItemId } from '../../core/media_items/MediaItems';
+import {
+  MediaItemsStore,
+  WithinLocation
+} from '../../core/media_items/BaseMediaItemsStore';
+import {
+  mediaIdToString,
+  MediaItemId
+} from '../../core/media_items/MediaItems';
 import { CellId, MapCellsRepository } from './MapCellsRepository';
 
 /** Represents an entry to the heat map.  */
@@ -42,9 +48,14 @@ export interface HeatmapFilter {
 
 export class HeatmapGenerator {
   private mapCellRepository: MapCellsRepository;
+  private mediaItemsStore: MediaItemsStore;
 
-  constructor(mapCellRepository: MapCellsRepository) {
+  constructor(
+    mapCellRepository: MapCellsRepository,
+    mediaItemsStore: MediaItemsStore
+  ) {
     this.mapCellRepository = mapCellRepository;
+    this.mediaItemsStore = mediaItemsStore;
   }
 
   async getHeatmapForTile(
@@ -93,18 +104,40 @@ export class HeatmapGenerator {
       options
     );
 
-    const points = heatmapCells
-      .filter((heatmapCell) => heatmapCell.count > 0)
-      .map((heatmapCell) => {
-        const [latitude, longitude] = cellToLatLng(heatmapCell.cellId);
-        return {
-          cellId: heatmapCell.cellId,
-          count: heatmapCell.count,
-          latitude,
-          longitude,
-          sampledMediaItemId: heatmapCell.sampledMediaItemId
-        };
-      });
+    const nonEmptyCells = heatmapCells.filter(
+      (heatmapCell) => heatmapCell.count > 0
+    );
+
+    if (nonEmptyCells.length === 0) {
+      return { points: [] };
+    }
+
+    const sampledMediaItems = await this.mediaItemsStore.bulkGetMediaItemByIds(
+      nonEmptyCells.map((cell) => cell.sampledMediaItemId),
+      options
+    );
+    const locationByMediaItemId = new Map(
+      sampledMediaItems
+        .filter((item) => item.location !== undefined)
+        .map((item) => [mediaIdToString(item.id), item.location!])
+    );
+
+    const points = nonEmptyCells.map((heatmapCell) => {
+      const sampledLocation = locationByMediaItemId.get(
+        mediaIdToString(heatmapCell.sampledMediaItemId)
+      );
+      const [latitude, longitude] = sampledLocation
+        ? [sampledLocation.latitude, sampledLocation.longitude]
+        : cellToLatLng(heatmapCell.cellId);
+
+      return {
+        cellId: heatmapCell.cellId,
+        count: heatmapCell.count,
+        latitude,
+        longitude,
+        sampledMediaItemId: heatmapCell.sampledMediaItemId
+      };
+    });
 
     if (filter?.withinLocation) {
       const { latitude, longitude, range } = filter.withinLocation;
