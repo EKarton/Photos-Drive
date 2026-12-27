@@ -1,15 +1,15 @@
 import './instrumentation';
 import Cluster from 'cluster';
-import OS from 'os';
 import Process from 'process';
 import { App } from './app';
 import logger from './utils/logger';
+import { parseNumForks } from './utils/numForks';
 import { shutdownTelemetry } from './utils/telemetry';
 
 let numRetries = 3;
 
 if (Cluster.isPrimary) {
-  const numForks = Number(process.env.NUM_FORKS) || OS.cpus().length;
+  const numForks = parseNumForks(process.env.NUM_FORKS);
 
   for (let i = 0; i < numForks; i++) {
     Cluster.fork();
