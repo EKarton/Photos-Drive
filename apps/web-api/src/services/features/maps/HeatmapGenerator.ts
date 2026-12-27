@@ -160,5 +160,5 @@ export class HeatmapGenerator {
 }
 
 export function tileZoomToH3Resolution(zoom: number): number {
-  return Math.max(1, Math.min(12, Math.floor(zoom / 1.5)));
+  return Math.max(1, Math.min(12, Math.floor((zoom + 1) / 1.4)));
 }

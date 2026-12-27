@@ -10,6 +10,11 @@ export class MockMapboxMap {
 
   private zoom = 10;
   private bounds: mapboxgl.LngLatBounds | undefined = undefined;
+  private style: mapboxgl.StyleSpecification | undefined = {
+    version: 8,
+    sources: {},
+    layers: [],
+  };
 
   on = jasmine
     .createSpy('on')
@@ -60,6 +65,8 @@ export class MockMapboxMap {
 
   setLayoutProperty = jasmine.createSpy('setLayoutProperty');
 
+  getStyle = jasmine.createSpy('getStyle').and.callFake(() => this.style);
+
   getBounds = jasmine.createSpy('getBounds').and.callFake(() => this.bounds);
 
   setBounds(north: number, east: number, south: number, west: number) {
@@ -71,6 +78,10 @@ export class MockMapboxMap {
 
   setZoom(zoom: number) {
     this.zoom = zoom;
+  }
+
+  setStyleSpec(style: mapboxgl.StyleSpecification | undefined) {
+    this.style = style;
   }
 
   triggerOnEvent(event: string) {
