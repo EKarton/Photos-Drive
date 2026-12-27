@@ -118,7 +118,7 @@ export class App {
       this.app.set('trust proxy', this.appConfig.trustProxyHops);
     }
     this.app.use(helmet());
-    this.app.use(compression());
+    this.app.use(compression({ level: 1, threshold: 2048 }));
     this.app.use(express.json());
     this.app.use(expressLogger());
     this.app.use(
