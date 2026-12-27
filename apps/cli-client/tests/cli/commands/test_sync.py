@@ -9,6 +9,7 @@ from bson import ObjectId
 from typer.testing import CliRunner
 
 from photos_drive.cli.app import build_app
+from photos_drive.shared.core.albums.album_id import album_id_to_string
 from photos_drive.shared.core.albums.repository.mongodb import (
     MongoDBAlbumsRepository,
 )
@@ -38,6 +39,7 @@ from photos_drive.shared.features.llm.models.testing.fake_image_embedder import 
 from photos_drive.shared.features.llm.vector_stores.testing.fake_vector_store import (
     FakeVectorStore,
 )
+from photos_drive.shared.utils.hashes.xxhash import compute_file_hash
 
 
 class TestSyncCli(unittest.TestCase):
@@ -251,3 +253,279 @@ class TestSyncCli(unittest.TestCase):
             # Verify MongoDB still empty
             media_items_coll = self.mock_mongo_client["photos_drive"]["media_items"]
             self.assertEqual(media_items_coll.count_documents({}), 0)
+
+    def test_sync_subdirectory_into_root_is_idempotent(self):
+        runner = CliRunner()
+        app = build_app()
+
+        with runner.isolated_filesystem():
+            nested_dir = os.path.join("Test-photos", "Wallpapers-copy", "2023 (copy)")
+            os.makedirs(nested_dir)
+            root_photo = os.path.join("Test-photos", "root.jpg")
+            nested_photo = os.path.join(nested_dir, "2023 Death Valley.jpeg")
+            with open(root_photo, "wb") as f:
+                f.write(b"root image data")
+            with open(nested_photo, "wb") as f:
+                f.write(b"death valley data")
+
+            # First sync uploads ./Test-photos contents directly under remote root
+            first_result = runner.invoke(
+                app,
+                args=["sync", "./Test-photos", "--config-file", self.config_file_path],
+                input="y\n",
+            )
+            self.assertEqual(first_result.exit_code, 0, first_result.output)
+            self.assertIn("Media items created: 2", first_result.stdout)
+
+            albums = self.albums_repo.get_all_albums()
+            album_names = {album.name for album in albums}
+            self.assertEqual(album_names, {"", "Wallpapers-copy", "2023 (copy)"})
+
+            media_items_by_name = {
+                item.file_name: item
+                for item in self.media_items_repo.get_all_media_items()
+            }
+            self.assertEqual(
+                media_items_by_name["root.jpg"].album_id, self.root_album.id
+            )
+            leaf_album = next(a for a in albums if a.name == "2023 (copy)")
+            self.assertEqual(
+                media_items_by_name["2023 Death Valley.jpeg"].album_id, leaf_album.id
+            )
+
+            # Second sync with the exact same command reports no changes
+            second_result = runner.invoke(
+                app,
+                args=["sync", "./Test-photos", "--config-file", self.config_file_path],
+                input="n\n",
+            )
+            self.assertEqual(second_result.exit_code, 0, second_result.output)
+            self.assertIn("No changes", second_result.stdout)
+            self.assertEqual(len(self.media_items_repo.get_all_media_items()), 2)
+
+    def test_sync_subdirectory_replaces_mismatched_remote_album_and_converges(self):
+        runner = CliRunner()
+        app = build_app()
+
+        with runner.isolated_filesystem():
+            nested_dir = os.path.join("Test-photos", "Wallpapers-copy", "2023 (copy)")
+            os.makedirs(nested_dir)
+            nested_photo = os.path.join(nested_dir, "2023 Death Valley.jpeg")
+            with open(nested_photo, "wb") as f:
+                f.write(b"death valley data")
+
+            # Seed the broken pre-fix remote layout under root -> Test-photos -> ...
+            test_photos_album = self.albums_repo.create_album(
+                "Test-photos", self.root_album.id
+            )
+            wallpapers_album = self.albums_repo.create_album(
+                "Wallpapers-copy", test_photos_album.id
+            )
+            y2023_album = self.albums_repo.create_album(
+                "2023 (copy)", wallpapers_album.id
+            )
+            up = self.fake_gphotos_client.media_items().upload_photo(
+                nested_photo, "2023 Death Valley.jpeg"
+            )
+            res = self.fake_gphotos_client.media_items().add_uploaded_photos_to_gphotos(
+                [up]
+            )
+            self.media_items_repo.create_media_item(
+                CreateMediaItemRequest(
+                    file_name="2023 Death Valley.jpeg",
+                    file_hash=compute_file_hash(nested_photo),
+                    location=None,
+                    gphotos_client_id=self.gphotos_client_id,
+                    gphotos_media_item_id=res.newMediaItemResults[0].mediaItem.id,
+                    album_id=y2023_album.id,
+                    width=800,
+                    height=600,
+                    date_taken=datetime(2025, 1, 1),
+                    embedding_id=None,
+                    mime_type="image/jpeg",
+                )
+            )
+
+            # First sync moves item out of Test-photos/... into Wallpapers-copy/...
+            first_result = runner.invoke(
+                app,
+                args=["sync", "./Test-photos", "--config-file", self.config_file_path],
+                input="y\n",
+            )
+            self.assertEqual(first_result.exit_code, 0, first_result.output)
+            self.assertIn("Media items created: 1", first_result.stdout)
+            self.assertIn("Media items deleted: 1", first_result.stdout)
+            self.assertEqual(
+                {album.name for album in self.albums_repo.get_all_albums()},
+                {"", "Wallpapers-copy", "2023 (copy)"},
+            )
+
+            # Second sync converges with no changes
+            second_result = runner.invoke(
+                app,
+                args=["sync", "./Test-photos", "--config-file", self.config_file_path],
+                input="n\n",
+            )
+            self.assertEqual(second_result.exit_code, 0, second_result.output)
+            self.assertIn("No changes", second_result.stdout)
+
+    def test_sync_with_remote_albums_path_is_idempotent(self):
+        runner = CliRunner()
+        app = build_app()
+
+        with runner.isolated_filesystem():
+            archives_album = self.albums_repo.create_album(
+                "Archives", self.root_album.id
+            )
+            sub_album = self.albums_repo.create_album("Sub", archives_album.id)
+
+            nested_dir = os.path.join("LocalPhotos", "2025")
+            os.makedirs(nested_dir)
+            direct_photo = os.path.join("LocalPhotos", "direct.jpg")
+            nested_photo = os.path.join(nested_dir, "nested.jpg")
+            with open(direct_photo, "wb") as f:
+                f.write(b"direct data")
+            with open(nested_photo, "wb") as f:
+                f.write(b"nested data")
+
+            first_result = runner.invoke(
+                app,
+                args=[
+                    "sync",
+                    "./LocalPhotos",
+                    "--remote-albums-path",
+                    "Archives/Sub",
+                    "--config-file",
+                    self.config_file_path,
+                ],
+                input="y\n",
+            )
+            self.assertEqual(first_result.exit_code, 0, first_result.output)
+            self.assertIn("Media items created: 2", first_result.stdout)
+
+            albums = self.albums_repo.get_all_albums()
+            self.assertEqual(
+                {album.name for album in albums}, {"", "Archives", "Sub", "2025"}
+            )
+            album_2025 = next(a for a in albums if a.name == "2025")
+            self.assertEqual(album_2025.parent_album_id, sub_album.id)
+
+            media_items_by_name = {
+                item.file_name: item
+                for item in self.media_items_repo.get_all_media_items()
+            }
+            self.assertEqual(media_items_by_name["direct.jpg"].album_id, sub_album.id)
+            self.assertEqual(media_items_by_name["nested.jpg"].album_id, album_2025.id)
+
+            # Second sync reports no changes
+            second_result = runner.invoke(
+                app,
+                args=[
+                    "sync",
+                    "./LocalPhotos/",
+                    "--remote-albums-path",
+                    "/Archives/Sub/",
+                    "--config-file",
+                    self.config_file_path,
+                ],
+                input="n\n",
+            )
+            self.assertEqual(second_result.exit_code, 0, second_result.output)
+            self.assertIn("No changes", second_result.stdout)
+
+    def test_sync_current_dir_with_subdirectories_is_idempotent(self):
+        runner = CliRunner()
+        app = build_app()
+
+        with runner.isolated_filesystem():
+            os.makedirs(os.path.join("Archives", "Photos", "2010"))
+            os.makedirs(".hidden")
+            with open("top.jpg", "wb") as f:
+                f.write(b"top")
+            with open(os.path.join("Archives", "Photos", "2010", "dog.jpg"), "wb") as f:
+                f.write(b"dog")
+            with open(os.path.join(".hidden", "secret.jpg"), "wb") as f:
+                f.write(b"secret")
+
+            first_result = runner.invoke(
+                app,
+                args=["sync", ".", "--config-file", self.config_file_path],
+                input="y\n",
+            )
+            self.assertEqual(first_result.exit_code, 0, first_result.output)
+            self.assertIn("Media items created: 3", first_result.stdout)
+            self.assertEqual(
+                {album.name for album in self.albums_repo.get_all_albums()},
+                {"", "Archives", "Photos", "2010", ".hidden"},
+            )
+
+            # Second sync has no changes
+            second_result = runner.invoke(
+                app,
+                args=["sync", ".", "--config-file", self.config_file_path],
+                input="n\n",
+            )
+            self.assertEqual(second_result.exit_code, 0, second_result.output)
+            self.assertIn("No changes", second_result.stdout)
+
+            # Removing dot-prefixed file syncs deletion cleanly
+            os.remove(os.path.join(".hidden", "secret.jpg"))
+            delete_result = runner.invoke(
+                app,
+                args=["sync", ".", "--config-file", self.config_file_path],
+                input="y\n",
+            )
+            self.assertEqual(delete_result.exit_code, 0, delete_result.output)
+            self.assertIn("Media items deleted: 1", delete_result.stdout)
+            self.assertEqual(
+                {album.name for album in self.albums_repo.get_all_albums()},
+                {"", "Archives", "Photos", "2010"},
+            )
+            media_items_coll = self.mock_mongo_client["photos_drive"]["media_items"]
+            self.assertEqual(
+                media_items_coll.count_documents(
+                    {"album_id": album_id_to_string(self.root_album.id)}
+                ),
+                1,
+            )
+
+    def test_sync_absolute_local_dir_path_is_idempotent(self):
+        runner = CliRunner()
+        app = build_app()
+
+        with runner.isolated_filesystem():
+            with tempfile.TemporaryDirectory() as external_dir:
+                nested_dir = os.path.join(external_dir, "2026")
+                os.makedirs(nested_dir)
+                with open(os.path.join(nested_dir, "bali.jpeg"), "wb") as f:
+                    f.write(b"bali data")
+
+                first_result = runner.invoke(
+                    app,
+                    args=[
+                        "sync",
+                        external_dir,
+                        "--config-file",
+                        self.config_file_path,
+                    ],
+                    input="y\n",
+                )
+                self.assertEqual(first_result.exit_code, 0, first_result.output)
+                self.assertIn("Media items created: 1", first_result.stdout)
+                self.assertEqual(
+                    {album.name for album in self.albums_repo.get_all_albums()},
+                    {"", "2026"},
+                )
+
+                second_result = runner.invoke(
+                    app,
+                    args=[
+                        "sync",
+                        external_dir,
+                        "--config-file",
+                        self.config_file_path,
+                    ],
+                    input="n\n",
+                )
+                self.assertEqual(second_result.exit_code, 0, second_result.output)
+                self.assertIn("No changes", second_result.stdout)

@@ -1,6 +1,7 @@
 import logging
 import math
 import os
+import posixpath
 from typing import Generator
 
 import typer
@@ -138,7 +139,9 @@ def sync(
         diff_results = diff_comparator.get_diffs(local_dir_path, remote_albums_path)
         logger.debug(f'Diff results: {diff_results}')
 
-        backup_diffs = __convert_diff_results_to_backup_diffs(diff_results)
+        backup_diffs = __convert_diff_results_to_backup_diffs(
+            diff_results, local_dir_path, remote_albums_path
+        )
         if len(backup_diffs) == 0:
             print("No changes")
             return
@@ -187,20 +190,58 @@ def sync(
         print(f"Elapsed time: {backup_results.total_elapsed_time:.6f} seconds")
 
 
-def __convert_diff_results_to_backup_diffs(diff_results: DiffResults) -> list[Diff]:
+def __convert_diff_results_to_backup_diffs(
+    diff_results: DiffResults,
+    local_dir_path: str,
+    remote_albums_path: str,
+) -> list[Diff]:
     backup_diffs: list[Diff] = []
 
     for remote_file in diff_results.missing_remote_files_in_local:
         backup_diffs.append(
-            Diff(modifier='-', file_path=remote_file.remote_relative_file_path)
+            Diff(
+                modifier='-',
+                file_path=remote_file.remote_relative_file_path,
+                album_name=__get_remote_album_name_for_remote_file(
+                    remote_file.remote_relative_file_path
+                ),
+            )
         )
 
     for local_file in diff_results.missing_local_files_in_remote:
         backup_diffs.append(
-            Diff(modifier='+', file_path=local_file.local_relative_file_path)
+            Diff(
+                modifier='+',
+                file_path=local_file.local_relative_file_path,
+                album_name=__get_remote_album_name_for_local_file(
+                    local_file.local_relative_file_path,
+                    local_dir_path,
+                    remote_albums_path,
+                ),
+            )
         )
 
     return backup_diffs
+
+
+def __get_remote_album_name_for_remote_file(remote_relative_file_path: str) -> str:
+    return posixpath.dirname(remote_relative_file_path.lstrip('/'))
+
+
+def __get_remote_album_name_for_local_file(
+    local_file_path: str,
+    local_dir_path: str,
+    remote_albums_path: str,
+) -> str:
+    rel_dir = os.path.relpath(os.path.dirname(local_file_path), local_dir_path)
+    rel_album = '' if rel_dir == '.' else rel_dir.replace(os.sep, '/')
+    normalized_remote_albums_path = '/'.join(
+        segment for segment in remote_albums_path.split('/') if segment
+    )
+
+    if normalized_remote_albums_path and rel_album:
+        return f'{normalized_remote_albums_path}/{rel_album}'
+    return normalized_remote_albums_path or rel_album
 
 
 def __backup_diffs_to_system(
