@@ -113,9 +113,4 @@ Photos Drive separates **user login** from **storage account auth** so a broken 
 
 ## CI/CD
 
-Everything runs in one path-filtered GitHub Actions workflow (`.github/workflows/ci-cd.yaml`) gated by the `CI Gate` job:
-
-- **CLI Client:** `mypy`, `flake8`, `isort`, `black`, `pytest` (with `testcontainers` MongoDB 8.0), PyPI version-bump check, auto-publish to PyPI on `main`.
-- **Web API:** ESLint + Prettier, Jest (`100%` lines/statements/functions, `80%` branches), Docker build/push, auto-deploy to Render & Azure.
-- **Web UI:** Angular lint + Stylelint + Prettier, Karma (`100%` TS coverage), prod build, containerized Playwright visual tests, auto-deploy to Netlify.
-- **MCP Server:** `tsc` + ESLint + Prettier, Vitest, build, Docker build check.
+Everything runs in one path-filtered GitHub Actions workflow (`.github/workflows/ci-cd.yaml`) gated by the `CI Gate` job — see [CI/CD Structure](./ci_cd.md) for the full pipeline diagram, secrets, and Dependabot configuration.
