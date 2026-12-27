@@ -12,7 +12,8 @@ import {
 } from '../../../../src/services/core/media_items/MediaItems';
 import {
   HeatmapGenerator,
-  Tile
+  Tile,
+  tileZoomToH3Resolution
 } from '../../../../src/services/features/maps/HeatmapGenerator';
 import { MapCellsRepositoryImpl } from '../../../../src/services/features/maps/MapCellsRepositoryImpl';
 
@@ -75,8 +76,8 @@ describe('HeatmapGenerator', () => {
   it('returns heatmap points given data exists in the region', async () => {
     await insertMediaItemToDatabase(
       MEDIA_ITEM_ID_1,
-      40.714236894670336,
-      -74.00616064667702,
+      40.72,
+      -74.05,
       ALBUM_ID_1,
       new Date('2024-01-01T00:00:00.000Z')
     );
@@ -103,31 +104,26 @@ describe('HeatmapGenerator', () => {
       (point) => point.sampledMediaItemId.objectId == MEDIA_ITEM_ID_1.objectId
     );
     expect(point1).toEqual({
-      cellId: '8a2a1072c66ffff',
+      cellId: '872a10705ffffff',
       count: 1,
-      latitude: expect.closeTo(40.7146243006193, 10),
-      longitude: expect.closeTo(-74.0063425810389, 10),
+      latitude: expect.closeTo(40.72141229699478, 10),
+      longitude: expect.closeTo(-74.06161552933997, 10),
       sampledMediaItemId: MEDIA_ITEM_ID_1
     });
     const point2 = result.points.find(
       (point) => point.sampledMediaItemId.objectId == MEDIA_ITEM_ID_3.objectId
     );
     expect(point2).toEqual({
-      cellId: '8a2a1072466ffff',
+      cellId: '872a10724ffffff',
       count: 1,
-      latitude: expect.closeTo(40.7696724616256, 10),
-      longitude: expect.closeTo(-74.0235137303083, 10),
+      latitude: expect.closeTo(40.77810896991826, 10),
+      longitude: expect.closeTo(-74.01895619384307, 10),
       sampledMediaItemId: MEDIA_ITEM_ID_3
     });
   });
 
   it('returns points that belong to an album if albumIds is passed', async () => {
-    await insertMediaItemToDatabase(
-      MEDIA_ITEM_ID_1,
-      40.714236894670336,
-      -74.00616064667702,
-      ALBUM_ID_1
-    );
+    await insertMediaItemToDatabase(MEDIA_ITEM_ID_1, 40.72, -74.05, ALBUM_ID_1);
     await insertMediaItemToDatabase(
       MEDIA_ITEM_ID_2,
       40.74434432061207,
@@ -148,10 +144,10 @@ describe('HeatmapGenerator', () => {
 
     expect(result.points.length).toEqual(1);
     expect(result.points[0]).toEqual({
-      cellId: '8a2a1072466ffff',
+      cellId: '872a10724ffffff',
       count: 1,
-      latitude: expect.closeTo(40.7696724616256, 10),
-      longitude: expect.closeTo(-74.0235137303083, 10),
+      latitude: expect.closeTo(40.77810896991826, 10),
+      longitude: expect.closeTo(-74.01895619384307, 10),
       sampledMediaItemId: MEDIA_ITEM_ID_3
     });
   });
@@ -159,8 +155,8 @@ describe('HeatmapGenerator', () => {
   it('filters heatmap points by date range and withinLocation', async () => {
     await insertMediaItemToDatabase(
       MEDIA_ITEM_ID_1,
-      40.714236894670336,
-      -74.00616064667702,
+      40.72,
+      -74.05,
       ALBUM_ID_1,
       new Date('2024-01-01T00:00:00.000Z')
     );
@@ -181,11 +177,11 @@ describe('HeatmapGenerator', () => {
     expect(dateFiltered.points).toHaveLength(1);
     expect(dateFiltered.points[0].sampledMediaItemId).toEqual(MEDIA_ITEM_ID_3);
 
-    // Location filter centered near MEDIA_ITEM_ID_1 (500m radius) excludes MEDIA_ITEM_ID_3 (~6km away)
+    // Location filter centered near MEDIA_ITEM_ID_1 (500m radius) excludes MEDIA_ITEM_ID_3 (~7km away)
     const locationFiltered = await heatmapGenerator.getHeatmapForTile(tile, {
       withinLocation: {
-        latitude: 40.7142,
-        longitude: -74.0062,
+        latitude: 40.72,
+        longitude: -74.05,
         range: 500
       }
     });
@@ -231,6 +227,17 @@ describe('HeatmapGenerator', () => {
     const result = await heatmapGenerator.getHeatmapForTile(tile, undefined);
 
     expect(result).toEqual({ points: [] });
+  });
+
+  it('maps tile zoom levels to bounded H3 resolutions without cell explosion', () => {
+    expect(tileZoomToH3Resolution(0)).toEqual(1);
+    expect(tileZoomToH3Resolution(1)).toEqual(1);
+    expect(tileZoomToH3Resolution(2)).toEqual(1);
+    expect(tileZoomToH3Resolution(3)).toEqual(2);
+    expect(tileZoomToH3Resolution(11)).toEqual(7);
+    expect(tileZoomToH3Resolution(16)).toEqual(10);
+    expect(tileZoomToH3Resolution(18)).toEqual(12);
+    expect(tileZoomToH3Resolution(22)).toEqual(12);
   });
 
   async function insertMediaItemToDatabase(
