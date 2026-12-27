@@ -66,9 +66,9 @@ Two compound indexes back map queries (created by `photos_drive_cli db initializ
 
 2. **Optional region pre-filter:** If `withinLocation` is set, cells farther than `range + 2 * cellEdgeMeters` from the circle center are dropped before querying MongoDB.
 
-3. **Shard fan-out:** `MapCellsRepositoryImpl` runs a `$match` + `$group` aggregation across every MongoDB shard in parallel (`MAX_QUERY_TIME_MS = 5000`, `AbortController`-aware), sums counts per `cell_id`, picks one `sampledMediaItemId`, and converts each cell center back to `[lat, lng]` with `cellToLatLng`.
+3. **Shard fan-out:** `MapCellsRepositoryImpl` runs a `$match` + `$group` aggregation across every MongoDB shard in parallel (`MAX_QUERY_TIME_MS = 5000`, `AbortController`-aware), summing counts per `cell_id` and picking one `sampledMediaItemId`.
 
-4. **Optional region post-filter:** Trims returned points to `distance <= range + cellEdgeMeters`.
+4. **Point coordinates & region post-filter:** `HeatmapGenerator` bulk-fetches the sampled media items from `MediaItemsStore` and plots each cell at the sampled photo's actual GPS `[latitude, longitude]` (falling back to `cellToLatLng(cellId)` if unavailable). If `withinLocation` is active, points beyond `range + cellEdgeMeters` are trimmed.
 
 ---
 
