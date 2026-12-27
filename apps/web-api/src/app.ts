@@ -104,7 +104,10 @@ export class App {
     this.mapCellsRepository = new MapCellsRepositoryImpl(
       this.mongoDbClientsRepository
     );
-    this.heatmapGenerator = new HeatmapGenerator(this.mapCellsRepository);
+    this.heatmapGenerator = new HeatmapGenerator(
+      this.mapCellsRepository,
+      this.mediaItemsStore
+    );
 
     this.vectorStore = new DistributedVectorStore(
       (await this.config.getVectorStoreConfigs()).map((config) =>
