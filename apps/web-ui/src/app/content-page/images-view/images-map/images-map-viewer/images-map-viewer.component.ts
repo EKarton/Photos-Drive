@@ -43,6 +43,7 @@ export interface TileId {
 
 const HEATMAP_SOURCE_ID = 'media-heatmap';
 const HEATMAP_LAYER_ID = 'heatmap-layer';
+const HEATMAP_POINTS_LAYER_ID = 'heatmap-points-layer';
 
 const TILES_SOURCE_ID = 'tile-grid';
 const TILES_FILL_LAYER_ID = 'tile-grid-fill';
@@ -431,37 +432,172 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
         data: this.heatmapGeoJson,
       });
 
-      // Add the heatmap layer
-      this.map.addLayer({
-        id: HEATMAP_LAYER_ID,
-        type: 'heatmap',
-        source: HEATMAP_SOURCE_ID,
-        maxzoom: 22,
-        paint: {
-          // Customize heatmap style as you want
-          'heatmap-weight': ['log10', ['+', ['get', 'count']]],
-          'heatmap-intensity': 0.8,
-          'heatmap-color': [
-            'interpolate',
-            ['linear'],
-            ['heatmap-density'],
-            0,
-            'rgba(33,102,172,0)',
-            0.2,
-            'rgba(31, 101, 142, 1)',
-            0.4,
-            'rgb(209,229,240)',
-            0.6,
-            'rgb(253,219,199)',
-            0.8,
-            'rgb(239,138,98)',
-            1,
-            'rgb(178,24,43)',
-          ],
-          'heatmap-radius': 20,
-          'heatmap-opacity': 0.8,
+      const beforeLayerId = getFirstSymbolLayerId(this.map);
+
+      // Add the Google Photos-style heatmap layer below map labels
+      this.map.addLayer(
+        {
+          id: HEATMAP_LAYER_ID,
+          type: 'heatmap',
+          source: HEATMAP_SOURCE_ID,
+          maxzoom: 16,
+          paint: {
+            'heatmap-weight': [
+              'interpolate',
+              ['linear'],
+              ['log10', ['+', ['get', 'count'], 1]],
+              0,
+              0,
+              2.5,
+              1,
+            ],
+            'heatmap-intensity': [
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              0,
+              1.0,
+              10,
+              1.6,
+              14,
+              2.2,
+            ],
+            'heatmap-color': [
+              'interpolate',
+              ['linear'],
+              ['heatmap-density'],
+              0,
+              'rgba(255, 235, 59, 0)',
+              0.15,
+              'rgba(255, 213, 79, 0.5)',
+              0.35,
+              'rgba(255, 152, 0, 0.78)',
+              0.6,
+              'rgba(255, 87, 34, 0.92)',
+              0.82,
+              'rgba(229, 57, 53, 0.98)',
+              1,
+              'rgba(183, 28, 28, 1)',
+            ],
+            'heatmap-radius': [
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              0,
+              [
+                'interpolate',
+                ['linear'],
+                ['log10', ['+', ['get', 'count'], 1]],
+                0,
+                14,
+                3,
+                30,
+              ],
+              10,
+              [
+                'interpolate',
+                ['linear'],
+                ['log10', ['+', ['get', 'count'], 1]],
+                0,
+                22,
+                3,
+                52,
+              ],
+              14,
+              [
+                'interpolate',
+                ['linear'],
+                ['log10', ['+', ['get', 'count'], 1]],
+                0,
+                26,
+                3,
+                58,
+              ],
+            ],
+            'heatmap-opacity': [
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              13,
+              0.85,
+              15,
+              0.25,
+              16,
+              0,
+            ],
+          },
         },
-      });
+        beforeLayerId,
+      );
+
+      // Crossfade into crisp photo density dots at street-level zooms
+      this.map.addLayer(
+        {
+          id: HEATMAP_POINTS_LAYER_ID,
+          type: 'circle',
+          source: HEATMAP_SOURCE_ID,
+          minzoom: 12,
+          paint: {
+            'circle-radius': [
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              12,
+              [
+                'interpolate',
+                ['linear'],
+                ['log10', ['+', ['get', 'count'], 1]],
+                0,
+                3,
+                3,
+                7,
+              ],
+              16,
+              [
+                'interpolate',
+                ['linear'],
+                ['log10', ['+', ['get', 'count'], 1]],
+                0,
+                5,
+                3,
+                11,
+              ],
+            ],
+            'circle-color': [
+              'interpolate',
+              ['linear'],
+              ['log10', ['+', ['get', 'count'], 1]],
+              0,
+              '#ffa726',
+              1.5,
+              '#ff5722',
+              3,
+              '#e53935',
+            ],
+            'circle-stroke-color': '#ffffff',
+            'circle-stroke-width': 1.5,
+            'circle-opacity': [
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              12,
+              0,
+              14,
+              0.85,
+            ],
+            'circle-stroke-opacity': [
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              12,
+              0,
+              14,
+              0.9,
+            ],
+          },
+        },
+        beforeLayerId,
+      );
     } else {
       // Update the data if the source already exists
       const source = this.map.getSource(HEATMAP_SOURCE_ID) as
@@ -469,11 +605,15 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
       source?.setData(this.heatmapGeoJson);
     }
 
+    const visibility = showHeatmap ? 'visible' : 'none';
     if (this.map.getLayer(HEATMAP_LAYER_ID)) {
+      this.map.setLayoutProperty(HEATMAP_LAYER_ID, 'visibility', visibility);
+    }
+    if (this.map.getLayer(HEATMAP_POINTS_LAYER_ID)) {
       this.map.setLayoutProperty(
-        HEATMAP_LAYER_ID,
+        HEATMAP_POINTS_LAYER_ID,
         'visibility',
-        showHeatmap ? 'visible' : 'none',
+        visibility,
       );
     }
   }
@@ -555,6 +695,15 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
     this.clearImageMarkers();
     this.subscriptions.unsubscribe();
   }
+}
+
+function getFirstSymbolLayerId(map: mapboxgl.Map): string | undefined {
+  const style = map.getStyle();
+  if (!style) {
+    return undefined;
+  }
+  const symbolLayer = style.layers.find((layer) => layer.type === 'symbol');
+  return symbolLayer ? symbolLayer.id : undefined;
 }
 
 function getTheme(isDarkMode: boolean) {

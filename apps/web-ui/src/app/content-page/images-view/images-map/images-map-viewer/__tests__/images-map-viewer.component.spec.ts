@@ -151,9 +151,9 @@ describe('ImagesMapViewerComponent', () => {
       'mapbox://styles/mapbox/streets-v12',
     );
 
-    // It should build the heat map and tile map
+    // It should build the heat map, high-zoom point layer, and tile map
     expect(mapInstances[0].addSource).toHaveBeenCalledTimes(2);
-    expect(mapInstances[0].addLayer).toHaveBeenCalledTimes(3);
+    expect(mapInstances[0].addLayer).toHaveBeenCalledTimes(4);
 
     // It should show two markers
     const markers = mockMapboxFactory.getVisibleMarkerInstances();
@@ -192,7 +192,7 @@ describe('ImagesMapViewerComponent', () => {
 
     // It should only call addLayer() and addSource() for heat map and tiles once
     expect(mapInstances[0].addSource).toHaveBeenCalledTimes(2);
-    expect(mapInstances[0].addLayer).toHaveBeenCalledTimes(3);
+    expect(mapInstances[0].addLayer).toHaveBeenCalledTimes(4);
 
     // It should show two markers
     const markers = mockMapboxFactory.getVisibleMarkerInstances();
@@ -520,13 +520,16 @@ describe('ImagesMapViewerComponent', () => {
     fixture.detectChanges();
     tick();
 
-    // It should show two markers
+    // It should hide both heatmap and high-zoom density point layers
     expect(
       mockMapboxFactory.getMapInstances()[0].setLayoutProperty,
     ).toHaveBeenCalledWith('heatmap-layer', 'visibility', 'none');
+    expect(
+      mockMapboxFactory.getMapInstances()[0].setLayoutProperty,
+    ).toHaveBeenCalledWith('heatmap-points-layer', 'visibility', 'none');
   }));
 
-  it('should hide the heat map when showHeatmap is set to true', fakeAsync(() => {
+  it('should show the heat map when showHeatmap is set to true', fakeAsync(() => {
     const fixture = TestBed.createComponent(ImagesMapViewerComponent);
     fixture.componentRef.setInput('heatmap', HEATMAP);
     fixture.componentRef.setInput('showHeatmap', false);
@@ -541,15 +544,79 @@ describe('ImagesMapViewerComponent', () => {
     fixture.detectChanges();
     tick();
 
-    // Change showMarkers to true
+    // Change showHeatmap to true
     fixture.componentRef.setInput('showHeatmap', true);
     fixture.detectChanges();
     tick();
 
-    // It should show two markers
+    // It should show both heatmap and high-zoom density point layers
     expect(
       mockMapboxFactory.getMapInstances()[0].setLayoutProperty,
     ).toHaveBeenCalledWith('heatmap-layer', 'visibility', 'visible');
+    expect(
+      mockMapboxFactory.getMapInstances()[0].setLayoutProperty,
+    ).toHaveBeenCalledWith('heatmap-points-layer', 'visibility', 'visible');
+  }));
+
+  it('should insert heatmap and density point layers below the first symbol label layer', fakeAsync(() => {
+    const fixture = TestBed.createComponent(ImagesMapViewerComponent);
+    fixture.componentRef.setInput('heatmap', HEATMAP);
+    fixture.detectChanges();
+    tick();
+
+    const mapInstance = mockMapboxFactory.getMapInstances()[0];
+    mapInstance.setStyleSpec({
+      version: 8,
+      sources: {},
+      layers: [
+        { id: 'water', type: 'fill', source: 'composite' },
+        { id: 'settlement-label', type: 'symbol', source: 'composite' },
+      ],
+    });
+    mapInstance.setBounds(-70, 90, -80, 70);
+    mapInstance.triggerOnEvent('load');
+    fixture.detectChanges();
+    tick();
+
+    expect(mapInstance.addLayer).toHaveBeenCalledWith(
+      jasmine.objectContaining({
+        id: 'heatmap-layer',
+        type: 'heatmap',
+        maxzoom: 16,
+      }),
+      'settlement-label',
+    );
+    expect(mapInstance.addLayer).toHaveBeenCalledWith(
+      jasmine.objectContaining({
+        id: 'heatmap-points-layer',
+        type: 'circle',
+        minzoom: 12,
+      }),
+      'settlement-label',
+    );
+  }));
+
+  it('should add heatmap layers without beforeId when map style is unavailable', fakeAsync(() => {
+    const fixture = TestBed.createComponent(ImagesMapViewerComponent);
+    fixture.componentRef.setInput('heatmap', HEATMAP);
+    fixture.detectChanges();
+    tick();
+
+    const mapInstance = mockMapboxFactory.getMapInstances()[0];
+    mapInstance.setStyleSpec(undefined);
+    mapInstance.setBounds(-70, 90, -80, 70);
+    mapInstance.triggerOnEvent('load');
+    fixture.detectChanges();
+    tick();
+
+    expect(mapInstance.addLayer).toHaveBeenCalledWith(
+      jasmine.objectContaining({ id: 'heatmap-layer' }),
+      undefined,
+    );
+    expect(mapInstance.addLayer).toHaveBeenCalledWith(
+      jasmine.objectContaining({ id: 'heatmap-points-layer' }),
+      undefined,
+    );
   }));
 
   it('should hide the tiles map when showTiles is set to false', fakeAsync(() => {
