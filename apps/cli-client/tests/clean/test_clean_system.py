@@ -46,7 +46,6 @@ from photos_drive.shared.core.storage.gphotos.testing.fake_client import (
 )
 from photos_drive.shared.core.storage.repository.union import (
     create_union_storage_repository_from_clients,
-    create_union_storage_repository_from_gphotos_clients,
 )
 from photos_drive.shared.core.testing.mock_mongo_client import (
     create_mock_mongo_client,
@@ -119,7 +118,7 @@ class SystemCleanerTests(unittest.TestCase):
             media_items_repo,
             map_cells_repo,
             vector_store,
-            create_union_storage_repository_from_gphotos_clients(gphotos_clients_repo),
+            create_union_storage_repository_from_clients(gphotos_clients_repo),
             mongodb_clients_repo,
         )
 

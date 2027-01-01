@@ -41,7 +41,7 @@ from photos_drive.shared.core.storage.repository.gphotos import (
 )
 from photos_drive.shared.core.storage.repository.union import (
     UnionStorageRepository,
-    create_union_storage_repository_from_gphotos_clients,
+    create_union_storage_repository_from_clients,
 )
 from photos_drive.shared.core.testing import (
     create_mock_mongo_client,
@@ -190,7 +190,7 @@ class TestPhotosBackup(unittest.TestCase):
             media_items_repo,
             map_cells_repo,
             vector_store,
-            create_union_storage_repository_from_gphotos_clients(gphotos_client_repo),
+            create_union_storage_repository_from_clients(gphotos_client_repo),
             mongodb_clients_repo,
         )
         backup_results = backup.backup(diffs)
@@ -418,7 +418,7 @@ class TestPhotosBackup(unittest.TestCase):
             media_items_repo,
             map_cells_repo,
             vector_store,
-            create_union_storage_repository_from_gphotos_clients(gphotos_client_repo),
+            create_union_storage_repository_from_clients(gphotos_client_repo),
             mongodb_clients_repo,
         )
         backup_results = backup.backup(diffs)
@@ -599,7 +599,7 @@ class TestPhotosBackup(unittest.TestCase):
             media_items_repo,
             map_cells_repo,
             vector_store,
-            create_union_storage_repository_from_gphotos_clients(gphotos_client_repo),
+            create_union_storage_repository_from_clients(gphotos_client_repo),
             mongodb_clients_repo,
         )
         backup_results = backup.backup(diffs)
@@ -734,7 +734,7 @@ class TestPhotosBackup(unittest.TestCase):
             media_items_repo,
             map_cells_repo,
             vector_store,
-            create_union_storage_repository_from_gphotos_clients(gphotos_client_repo),
+            create_union_storage_repository_from_clients(gphotos_client_repo),
             mongodb_clients_repo,
         )
         backup_results = backup.backup(diffs)
@@ -882,7 +882,7 @@ class TestPhotosBackup(unittest.TestCase):
             media_items_repo,
             map_cells_repo,
             vector_store,
-            create_union_storage_repository_from_gphotos_clients(gphotos_client_repo),
+            create_union_storage_repository_from_clients(gphotos_client_repo),
             mongodb_clients_repo,
         )
         backup_results = backup.backup(diffs)
@@ -1036,7 +1036,7 @@ class TestPhotosBackup(unittest.TestCase):
             media_items_repo,
             map_cells_repo,
             vector_store,
-            create_union_storage_repository_from_gphotos_clients(gphotos_client_repo),
+            create_union_storage_repository_from_clients(gphotos_client_repo),
             mongodb_clients_repo,
         )
         backup_results = backup.backup(diffs)

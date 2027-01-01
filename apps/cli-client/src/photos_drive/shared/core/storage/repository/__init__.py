@@ -13,7 +13,6 @@ from photos_drive.shared.core.storage.repository.gphotos import (
 from photos_drive.shared.core.storage.repository.union import (
     UnionStorageRepository,
     create_union_storage_repository_from_clients,
-    create_union_storage_repository_from_gphotos_clients,
 )
 
 __all__ = [
@@ -25,5 +24,4 @@ __all__ = [
     "CloudinaryStorageRepository",
     "UnionStorageRepository",
     "create_union_storage_repository_from_clients",
-    "create_union_storage_repository_from_gphotos_clients",
 ]

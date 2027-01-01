@@ -151,7 +151,7 @@ class UnionStorageRepository(StorageRepository):
 
 def create_union_storage_repository_from_clients(
     gphotos_clients_repo: GPhotosClientsRepository,
-    cloudinary_clients_repo: CloudinaryClientsRepository,
+    cloudinary_clients_repo: CloudinaryClientsRepository | None = None,
 ) -> UnionStorageRepository:
     """
     Builds a UnionStorageRepository from configured Google Photos and Cloudinary
@@ -161,20 +161,9 @@ def create_union_storage_repository_from_clients(
         GPhotosStorageRepository(client_id, client)
         for client_id, client in gphotos_clients_repo.get_all_clients()
     ]
-    repositories.extend(
-        CloudinaryStorageRepository(client_id, client)
-        for client_id, client in cloudinary_clients_repo.get_all_clients()
-    )
+    if cloudinary_clients_repo is not None:
+        repositories.extend(
+            CloudinaryStorageRepository(client_id, client)
+            for client_id, client in cloudinary_clients_repo.get_all_clients()
+        )
     return UnionStorageRepository(repositories)
-
-
-def create_union_storage_repository_from_gphotos_clients(
-    gphotos_clients_repo: GPhotosClientsRepository,
-) -> UnionStorageRepository:
-    """Builds a UnionStorageRepository from a GPhotosClientsRepository."""
-    return UnionStorageRepository(
-        [
-            GPhotosStorageRepository(client_id, client)
-            for client_id, client in gphotos_clients_repo.get_all_clients()
-        ]
-    )
