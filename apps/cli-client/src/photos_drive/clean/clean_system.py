@@ -161,7 +161,7 @@ class SystemCleaner:
         # Step 3: Compute all items to delete
         album_ids_to_delete = all_album_ids - album_ids_to_keep
         media_item_ids_to_delete = all_media_item_ids - media_item_ids_to_keep
-        gphoto_media_item_ids_to_delete = (
+        storage_media_item_ids_to_delete = (
             all_storage_media_item_ids
             - storage_media_item_ids_to_keep
             - trashed_storage_media_item_ids
@@ -177,7 +177,7 @@ class SystemCleaner:
         return ItemsToDelete(
             album_ids_to_delete=album_ids_to_delete,
             media_item_ids_to_delete=media_item_ids_to_delete,
-            gphotos_media_item_ids_to_delete=gphoto_media_item_ids_to_delete,
+            gphotos_media_item_ids_to_delete=storage_media_item_ids_to_delete,
             map_cell_media_item_ids_to_delete=map_cell_media_item_ids_to_delete,
             embedding_ids_to_delete=embedding_ids_to_delete,
         )
