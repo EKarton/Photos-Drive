@@ -5,6 +5,8 @@ import request from 'supertest';
 import getMediaItemImageRouter from '../../../src/routes/media_items/get_media_item_image';
 import { MediaItemsStore } from '../../../src/services/core/media_items/BaseMediaItemsStore';
 import { MediaItem } from '../../../src/services/core/media_items/MediaItems';
+import { CloudinaryClient } from '../../../src/services/core/storage/cloudinary/CloudinaryClient';
+import { CloudinaryClientsRepository } from '../../../src/services/core/storage/cloudinary/CloudinaryClientsRepository';
 import { GPhotosClient } from '../../../src/services/core/storage/gphotos/GPhotosClient';
 import {
   GPhotosClientsRepository,
@@ -183,7 +185,93 @@ describe('GET /api/v1/media-items/:id/image', () => {
       .set('Authorization', `Bearer ${token}`);
 
     expect(res.statusCode).toEqual(404);
-    expect(res.body).toEqual({ error: 'No GPhotos client found' });
+    expect(res.body).toEqual({ error: 'No storage client found' });
+  });
+
+  it('should redirect to signed Cloudinary URL for Cloudinary media items', async () => {
+    const repo = mock<MediaItemsStore>();
+    repo.getMediaItemById.mockResolvedValue({
+      ...mockMediaItem,
+      gphotos_client_id: undefined,
+      gphotos_media_item_id: undefined,
+      cloudinary_client_id: 'cldClient1',
+      cloudinary_media_item_id: 'image:pd_abc123'
+    });
+    const gPhotosClientsRepository = mock<GPhotosClientsRepository>();
+    const cloudinaryRepo = new CloudinaryClientsRepository();
+    cloudinaryRepo.addCloudinaryClient(
+      'cldClient1',
+      new CloudinaryClient('Cloud 1', 'demo_cloud', 'k', 's')
+    );
+
+    const app = express();
+    app.use(
+      await getMediaItemImageRouter(
+        repo,
+        gPhotosClientsRepository,
+        cloudinaryRepo
+      )
+    );
+
+    const res = await request(app)
+      .get(
+        '/api/v1/media-items/mediaItemClientId1:mediaItem1/image?width=384&height=384'
+      )
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(res.statusCode).toEqual(302);
+    expect(res.headers.location).toContain(
+      'https://res.cloudinary.com/demo_cloud/image/authenticated/s--'
+    );
+    expect(res.headers.location).toContain(
+      '/c_limit,h_384,f_jpg,q_auto,w_384/pd_abc123.jpg'
+    );
+  });
+
+  it('should return 404 when media item has no remote storage reference', async () => {
+    const repo = mock<MediaItemsStore>();
+    repo.getMediaItemById.mockResolvedValue({
+      ...mockMediaItem,
+      gphotos_client_id: undefined,
+      gphotos_media_item_id: undefined
+    });
+    const app = express();
+    app.use(
+      await getMediaItemImageRouter(repo, mock<GPhotosClientsRepository>())
+    );
+
+    const res = await request(app)
+      .get('/api/v1/media-items/mediaItemClientId1:mediaItem1/image')
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(res.statusCode).toEqual(404);
+    expect(res.body).toEqual({ error: 'Media item not found' });
+  });
+
+  it('should return 404 when Cloudinary client is not found', async () => {
+    const repo = mock<MediaItemsStore>();
+    repo.getMediaItemById.mockResolvedValue({
+      ...mockMediaItem,
+      gphotos_client_id: undefined,
+      gphotos_media_item_id: undefined,
+      cloudinary_client_id: 'missingCld',
+      cloudinary_media_item_id: 'image:pd_abc123'
+    });
+    const app = express();
+    app.use(
+      await getMediaItemImageRouter(
+        repo,
+        mock<GPhotosClientsRepository>(),
+        new CloudinaryClientsRepository()
+      )
+    );
+
+    const res = await request(app)
+      .get('/api/v1/media-items/mediaItemClientId1:mediaItem1/image')
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(res.statusCode).toEqual(404);
+    expect(res.body).toEqual({ error: 'No storage client found' });
   });
 
   it('should return 500 when there is an internal server error', async () => {

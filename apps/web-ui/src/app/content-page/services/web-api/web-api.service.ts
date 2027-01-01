@@ -89,7 +89,7 @@ export class WebApiService {
       .pipe(toResult());
   }
 
-  /** Fetches provider-agnostic storage media item URLs. */
+  /** Fetches provider-agnostic media URLs (Google Photos, Cloudinary, etc.). */
   getStorageMediaItem(
     accessToken: string,
     request: GetStorageMediaItemDetailsRequest,
@@ -330,7 +330,12 @@ export class WebApiService {
       id: rawDoc.id,
       fileName: rawDoc.fileName,
       hashCode: rawDoc.hashCode,
-      gPhotosMediaItemId: rawDoc.gPhotosMediaItemId,
+      ...(rawDoc.gPhotosMediaItemId !== undefined
+        ? { gPhotosMediaItemId: rawDoc.gPhotosMediaItemId }
+        : {}),
+      ...(rawDoc.cloudinaryMediaItemId !== undefined
+        ? { cloudinaryMediaItemId: rawDoc.cloudinaryMediaItemId }
+        : {}),
       location: rawDoc.location,
       width: rawDoc.width,
       height: rawDoc.height,

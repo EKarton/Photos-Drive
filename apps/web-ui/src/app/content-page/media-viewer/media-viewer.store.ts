@@ -7,6 +7,7 @@ import { authState } from '../../auth/store';
 import { Result, toPending } from '../../shared/results/results';
 import { switchMapResultToResultRxJs } from '../../shared/results/rxjs/switchMapResultToResultRxJs';
 import {
+  getStorageMediaItemId,
   MediaItem,
   MediaItemDetailsApiResponse,
 } from '../services/web-api/types/media-item';
@@ -61,7 +62,7 @@ export class MediaViewerStore extends ComponentStore<MediaViewerState> {
                 switchMapResultToResultRxJs((mediaItem) => {
                   return this.webApiService
                     .getStorageMediaItem(accessToken, {
-                      storageMediaItemId: mediaItem.gPhotosMediaItemId,
+                      storageMediaItemId: getStorageMediaItemId(mediaItem),
                     })
                     .pipe(
                       tap((storageMediaItemResult) =>

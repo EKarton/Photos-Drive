@@ -6,6 +6,7 @@ import { switchMap, tap } from 'rxjs/operators';
 import { authState } from '../../../../../auth/store';
 import { Result, toPending } from '../../../../../shared/results/results';
 import { switchMapResultToResultRxJs } from '../../../../../shared/results/rxjs/switchMapResultToResultRxJs';
+import { getStorageMediaItemId } from '../../../../services/web-api/types/media-item';
 import { StorageMediaItemDetails } from '../../../../services/web-api/types/storage-media-item';
 import { WebApiService } from '../../../../services/web-api/web-api.service';
 
@@ -47,7 +48,7 @@ export class ImageMapMarkerStore extends ComponentStore<ImageMapMarkerState> {
               .pipe(
                 switchMapResultToResultRxJs((mediaItem) => {
                   return this.webApiService.getStorageMediaItem(accessToken, {
-                    storageMediaItemId: mediaItem.gPhotosMediaItemId,
+                    storageMediaItemId: getStorageMediaItemId(mediaItem),
                   });
                 }),
               )

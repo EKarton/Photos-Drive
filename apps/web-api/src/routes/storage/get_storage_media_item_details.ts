@@ -5,6 +5,7 @@ import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { verifyAuthentication } from '../../middlewares/authentication';
 import { verifyAuthorization } from '../../middlewares/authorization';
+import { CloudinaryClientsRepository } from '../../services/core/storage/cloudinary/CloudinaryClientsRepository';
 import { MediaItem as GPhotosMediaItem } from '../../services/core/storage/gphotos/GMediaItems';
 import {
   GPhotosClientsRepository,
@@ -22,7 +23,10 @@ const StorageMediaItemParamsSchema = z.object({
   storageMediaItemId: z.string().regex(/^[\w-]+:[\w:-]+$/)
 });
 
-export default async function (gPhotoClientRepo: GPhotosClientsRepository) {
+export default async function (
+  gPhotoClientRepo: GPhotosClientsRepository,
+  cloudinaryClientRepo: CloudinaryClientsRepository
+) {
   const router: Router = Router();
 
   router.get(
@@ -48,7 +52,8 @@ export default async function (gPhotoClientRepo: GPhotosClientsRepository) {
         const details = await resolveStorageMediaItemDetails(
           clientId,
           remoteMediaItemId,
-          gPhotoClientRepo
+          gPhotoClientRepo,
+          cloudinaryClientRepo
         );
         if (!details) {
           return res.status(404).json({ error: 'Media item not found' });
@@ -77,8 +82,14 @@ function parseStorageMediaItemRef(storageMediaItemId: string): {
 async function resolveStorageMediaItemDetails(
   clientId: string,
   remoteMediaItemId: string,
-  gPhotoClientRepo: GPhotosClientsRepository
+  gPhotoClientRepo: GPhotosClientsRepository,
+  cloudinaryClientRepo: CloudinaryClientsRepository
 ): Promise<StorageMediaItemDetails | null> {
+  if (cloudinaryClientRepo.hasCloudinaryClient(clientId)) {
+    const client = cloudinaryClientRepo.getCloudinaryClientById(clientId);
+    return client.getStorageMediaItemDetails(remoteMediaItemId);
+  }
+
   const client = gPhotoClientRepo.getGPhotosClientById(clientId);
   const mediaItem = await client.getMediaItem(remoteMediaItemId);
   if (!mediaItem.baseUrl) {

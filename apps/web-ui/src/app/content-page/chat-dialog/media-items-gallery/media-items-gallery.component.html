@@ -2,7 +2,7 @@
   @for (mediaItem of mediaItemsToDisplay(); track mediaItem.id) {
     <app-image
       [mediaItemId]="mediaItem.id"
-      [gPhotosMediaItemId]="mediaItem.gPhotosMediaItemId"
+      [gPhotosMediaItemId]="getStorageMediaItemId(mediaItem)"
       [fileName]="mediaItem.fileName"
       [width]="(100 / mediaItem.height) * mediaItem.width"
       [height]="100"

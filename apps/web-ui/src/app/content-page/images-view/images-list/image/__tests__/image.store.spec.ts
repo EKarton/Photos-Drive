@@ -88,9 +88,9 @@ describe('ImageStore', () => {
 
   it('should reset state before each load', () => {
     const secondImage: StorageMediaItemDetails = {
-      thumbnailUrl: 'https://example.com/thumb.jpg',
-      fullUrl: 'https://example.com/full.mp4',
-      downloadUrl: 'https://example.com/dl.mp4',
+      thumbnailUrl: 'https://res.cloudinary.com/demo/thumb.jpg',
+      fullUrl: 'https://res.cloudinary.com/demo/full.mp4',
+      downloadUrl: 'https://res.cloudinary.com/demo/dl.mp4',
       mimeType: 'video/mp4',
     };
 

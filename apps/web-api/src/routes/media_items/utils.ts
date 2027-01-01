@@ -10,7 +10,16 @@ export function serializeMediaItem(mediaItem: MediaItem): object {
     id: mediaIdToString(mediaItem.id),
     fileName: mediaItem.file_name,
     location: mediaItem.location,
-    gPhotosMediaItemId: `${mediaItem.gphotos_client_id}:${mediaItem.gphotos_media_item_id}`,
+    ...(mediaItem.gphotos_client_id && mediaItem.gphotos_media_item_id
+      ? {
+          gPhotosMediaItemId: `${mediaItem.gphotos_client_id}:${mediaItem.gphotos_media_item_id}`
+        }
+      : {}),
+    ...(mediaItem.cloudinary_client_id && mediaItem.cloudinary_media_item_id
+      ? {
+          cloudinaryMediaItemId: `${mediaItem.cloudinary_client_id}:${mediaItem.cloudinary_media_item_id}`
+        }
+      : {}),
     albumId: albumIdToString(mediaItem.album_id),
     width: mediaItem.width,
     height: mediaItem.height,

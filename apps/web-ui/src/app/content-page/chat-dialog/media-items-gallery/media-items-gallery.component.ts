@@ -9,7 +9,10 @@ import {
 } from '@angular/core';
 
 import { ImageComponent } from '../../images-view/images-list/image/image.component';
-import { MediaItem } from '../../services/web-api/types/media-item';
+import {
+  getStorageMediaItemId,
+  MediaItem,
+} from '../../services/web-api/types/media-item';
 import { MediaItemsGalleryStore } from './media-items-gallery.store';
 
 @Component({
@@ -21,6 +24,7 @@ import { MediaItemsGalleryStore } from './media-items-gallery.store';
 export class MediaItemsGalleryComponent {
   readonly mediaItemIds = input.required<string[]>();
   readonly isExpanded = signal(false);
+  readonly getStorageMediaItemId = getStorageMediaItemId;
 
   private readonly componentStore = inject(MediaItemsGalleryStore);
 

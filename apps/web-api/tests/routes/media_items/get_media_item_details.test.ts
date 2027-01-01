@@ -79,6 +79,71 @@ describe('GET /api/v1/media-items/:id', () => {
     });
   });
 
+  it('should return 200 response with cloudinaryMediaItemId for a Cloudinary-only item', async () => {
+    const repo = mock<MediaItemsStore>();
+    repo.getMediaItemById.mockResolvedValue({
+      ...mockMediaItem,
+      gphotos_client_id: undefined,
+      gphotos_media_item_id: undefined,
+      cloudinary_client_id: 'cldClient1',
+      cloudinary_media_item_id: 'image:pd_abc123'
+    });
+    const app = express();
+    app.use(await getMediaItemDetails(repo));
+
+    const res = await request(app)
+      .get('/api/v1/media-items/mediaItemClientId1:mediaItem1')
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(res.statusCode).toEqual(200);
+    expect(res.body).toEqual({
+      id: 'mediaItemClientId1:mediaItem1',
+      fileName: 'dog.png',
+      location: {
+        latitude: 123,
+        longitude: 456
+      },
+      cloudinaryMediaItemId: 'cldClient1:image:pd_abc123',
+      albumId: '407f1f77bcf86cd799439001:407f1f77bcf86cd799439002',
+      width: 1000,
+      height: 2000,
+      dateTaken: '2025-06-07T17:00:00.000Z',
+      mimeType: 'image/jpeg'
+    });
+  });
+
+  it('should return 200 response with both provider IDs when stored in multiple providers', async () => {
+    const repo = mock<MediaItemsStore>();
+    repo.getMediaItemById.mockResolvedValue({
+      ...mockMediaItem,
+      cloudinary_client_id: 'cldClient1',
+      cloudinary_media_item_id: 'image:pd_abc123'
+    });
+    const app = express();
+    app.use(await getMediaItemDetails(repo));
+
+    const res = await request(app)
+      .get('/api/v1/media-items/mediaItemClientId1:mediaItem1')
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(res.statusCode).toEqual(200);
+    expect(res.body).toEqual({
+      id: 'mediaItemClientId1:mediaItem1',
+      fileName: 'dog.png',
+      location: {
+        latitude: 123,
+        longitude: 456
+      },
+      gPhotosMediaItemId: 'gPhotosClient1:gPhotosMediaItem1',
+      cloudinaryMediaItemId: 'cldClient1:image:pd_abc123',
+      albumId: '407f1f77bcf86cd799439001:407f1f77bcf86cd799439002',
+      width: 1000,
+      height: 2000,
+      dateTaken: '2025-06-07T17:00:00.000Z',
+      mimeType: 'image/jpeg'
+    });
+  });
+
   it('should return 400 response given invalid media item id', async () => {
     const repo = mock<MediaItemsStore>();
     const app = express();

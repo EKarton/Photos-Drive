@@ -3,6 +3,8 @@ import express from 'express';
 import { mock } from 'jest-mock-extended';
 import request from 'supertest';
 import getStorageMediaItemDetails from '../../../src/routes/storage/get_storage_media_item_details';
+import { CloudinaryClient } from '../../../src/services/core/storage/cloudinary/CloudinaryClient';
+import { CloudinaryClientsRepository } from '../../../src/services/core/storage/cloudinary/CloudinaryClientsRepository';
 import { GPhotosClient } from '../../../src/services/core/storage/gphotos/GPhotosClient';
 import {
   GPhotosClientsRepository,
@@ -29,6 +31,35 @@ describe('GET /api/v1/storage/media-items/:storageMediaItemId', () => {
 
   afterEach(() => {
     cleanupTestEnvFn();
+  });
+
+  it('returns 200 normalized details for Cloudinary image and video', async () => {
+    const gPhotosRepo = mock<GPhotosClientsRepository>();
+    const cldRepo = new CloudinaryClientsRepository();
+    cldRepo.addCloudinaryClient(
+      'cld1',
+      new CloudinaryClient('Cloud 1', 'demo_cloud', 'k1', 's1')
+    );
+
+    const app = express();
+    app.use(await getStorageMediaItemDetails(gPhotosRepo, cldRepo));
+
+    const imgRes = await request(app)
+      .get('/api/v1/storage/media-items/cld1:image:pd_abc')
+      .set('Authorization', `Bearer ${token}`);
+    expect(imgRes.statusCode).toEqual(200);
+    expect(imgRes.body.mimeType).toEqual('image/jpeg');
+    expect(imgRes.body.thumbnailUrl).toContain('res.cloudinary.com/demo_cloud');
+    expect(imgRes.body.fullUrl).toContain('/f_auto,q_auto/pd_abc.jpg');
+    expect(imgRes.body.downloadUrl).toContain('/fl_attachment/pd_abc.jpg');
+
+    const vidRes = await request(app)
+      .get('/api/v1/storage/media-items/cld1:video:pd_vid')
+      .set('Authorization', `Bearer ${token}`);
+    expect(vidRes.statusCode).toEqual(200);
+    expect(vidRes.body.mimeType).toEqual('video/mp4');
+    expect(vidRes.body.thumbnailUrl).toContain('so_auto');
+    expect(vidRes.body.fullUrl).toContain('/f_mp4,q_auto/pd_vid.mp4');
   });
 
   it('returns 200 normalized details for GPhotos image and video', async () => {
@@ -60,9 +91,10 @@ describe('GET /api/v1/storage/media-items/:storageMediaItemId', () => {
 
     const gPhotosRepo = mock<GPhotosClientsRepository>();
     gPhotosRepo.getGPhotosClientById.mockReturnValue(gClient);
+    const cldRepo = new CloudinaryClientsRepository();
 
     const app = express();
-    app.use(await getStorageMediaItemDetails(gPhotosRepo));
+    app.use(await getStorageMediaItemDetails(gPhotosRepo, cldRepo));
 
     const imgRes = await request(app)
       .get('/api/v1/storage/media-items/gpClient1:gp1')
@@ -99,7 +131,12 @@ describe('GET /api/v1/storage/media-items/:storageMediaItemId', () => {
 
   it('returns 400 on invalid storage media item ID format', async () => {
     const app = express();
-    app.use(await getStorageMediaItemDetails(mock<GPhotosClientsRepository>()));
+    app.use(
+      await getStorageMediaItemDetails(
+        mock<GPhotosClientsRepository>(),
+        new CloudinaryClientsRepository()
+      )
+    );
 
     const res = await request(app)
       .get('/api/v1/storage/media-items/badid')
@@ -124,7 +161,12 @@ describe('GET /api/v1/storage/media-items/:storageMediaItemId', () => {
       });
 
     const app = express();
-    app.use(await getStorageMediaItemDetails(gPhotosRepo));
+    app.use(
+      await getStorageMediaItemDetails(
+        gPhotosRepo,
+        new CloudinaryClientsRepository()
+      )
+    );
 
     const noBaseUrl = await request(app)
       .get('/api/v1/storage/media-items/gp1:item1')
@@ -161,7 +203,12 @@ describe('GET /api/v1/storage/media-items/:storageMediaItemId', () => {
     gPhotosRepo.getGPhotosClientById.mockReturnValue(gClient);
 
     const app = express();
-    app.use(await getStorageMediaItemDetails(gPhotosRepo));
+    app.use(
+      await getStorageMediaItemDetails(
+        gPhotosRepo,
+        new CloudinaryClientsRepository()
+      )
+    );
 
     expect(
       (
