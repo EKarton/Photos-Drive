@@ -15,10 +15,12 @@ from typing_extensions import override
 
 from photos_drive.shared.core.albums.album_id import AlbumId
 from photos_drive.shared.core.config.config import (
+    AddCloudinaryConfigRequest,
     AddGPhotosConfigRequest,
     AddMongoDbConfigRequest,
     AddMongoDbVectorStoreConfigRequest,
     AddVectorStoreConfigRequest,
+    CloudinaryConfig,
     CommitRefreshedCredentialsRequest,
     Config,
     GPhotosAuthStatus,
@@ -26,6 +28,7 @@ from photos_drive.shared.core.config.config import (
     MarkGPhotosReauthRequiredRequest,
     MongoDbConfig,
     MongoDbVectorStoreConfig,
+    UpdateCloudinaryConfigRequest,
     UpdateGPhotosConfigRequest,
     UpdateMongoDbConfigRequest,
     UpdateMongoDbVectorStoreConfigRequest,
@@ -37,6 +40,7 @@ from photos_drive.shared.core.locks.distributed_lock_from_file import (
 )
 
 GPHOTOS_CONFIG_TYPE = "gphotos_config"
+CLOUDINARY_CONFIG_TYPE = "cloudinary_config"
 MONGODB_CONFIG_TYPE = "mongodb_config"
 ROOT_ALBUM_TYPE = "root_album"
 
@@ -339,6 +343,118 @@ class ConfigFromFile(Config):
             return True
 
         self.__with_atomic_write(mutate)
+
+    @override
+    def get_cloudinary_configs(self) -> list[CloudinaryConfig]:
+        with self._thread_lock:
+            parser = self.__reload_from_disk()
+            configs: list[CloudinaryConfig] = []
+            for section_id in parser.sections():
+                if (
+                    self.__get_option(parser, section_id, "type")
+                    != CLOUDINARY_CONFIG_TYPE
+                ):
+                    continue
+                configs.append(self.__parse_cloudinary_section(parser, section_id))
+            return configs
+
+    @override
+    def get_cloudinary_config_by_id(self, id: ObjectId) -> CloudinaryConfig:
+        with self._thread_lock:
+            parser = self.__reload_from_disk()
+            id_str = str(id)
+            self.__require_cloudinary_section(parser, id_str)
+            return self.__parse_cloudinary_section(parser, id_str)
+
+    @override
+    def add_cloudinary_config(
+        self, request: AddCloudinaryConfigRequest
+    ) -> CloudinaryConfig:
+        created_id: Optional[ObjectId] = None
+
+        def mutate(parser: configparser.ConfigParser) -> bool:
+            nonlocal created_id
+            created_id = self.__generate_unique_object_id(parser)
+            id_str = str(created_id)
+            parser.add_section(id_str)
+            self.__set_option(parser, id_str, "type", CLOUDINARY_CONFIG_TYPE)
+            self.__set_option(parser, id_str, "name", str(request.name))
+            self.__set_option(parser, id_str, "cloud_name", str(request.cloud_name))
+            self.__set_option(parser, id_str, "api_key", str(request.api_key))
+            self.__set_option(parser, id_str, "api_secret", str(request.api_secret))
+            self.__set_option(
+                parser, id_str, "reserved_credits", str(float(request.reserved_credits))
+            )
+            return True
+
+        self.__with_atomic_write(mutate)
+        assert created_id is not None
+        return CloudinaryConfig(
+            id=created_id,
+            name=request.name,
+            cloud_name=request.cloud_name,
+            api_key=request.api_key,
+            api_secret=request.api_secret,
+            reserved_credits=float(request.reserved_credits),
+        )
+
+    @override
+    def update_cloudinary_config(self, request: UpdateCloudinaryConfigRequest):
+        def mutate(parser: configparser.ConfigParser) -> bool:
+            id_str = str(request.id)
+            self.__require_cloudinary_section(parser, id_str)
+
+            if request.new_name is not None:
+                self.__set_option(parser, id_str, "name", str(request.new_name))
+            if request.new_cloud_name is not None:
+                self.__set_option(
+                    parser, id_str, "cloud_name", str(request.new_cloud_name)
+                )
+            if request.new_api_key is not None:
+                self.__set_option(parser, id_str, "api_key", str(request.new_api_key))
+            if request.new_api_secret is not None:
+                self.__set_option(
+                    parser, id_str, "api_secret", str(request.new_api_secret)
+                )
+            if request.new_reserved_credits is not None:
+                self.__set_option(
+                    parser,
+                    id_str,
+                    "reserved_credits",
+                    str(float(request.new_reserved_credits)),
+                )
+            return True
+
+        self.__with_atomic_write(mutate)
+
+    def __require_cloudinary_section(
+        self, parser: configparser.ConfigParser, id_str: str
+    ) -> None:
+        if not parser.has_section(id_str):
+            raise ValueError(f"Cannot find Cloudinary config {id_str}")
+        if self.__get_option(parser, id_str, "type") != CLOUDINARY_CONFIG_TYPE:
+            raise ValueError(f"ID {id_str} is not a Cloudinary config")
+
+    def __parse_cloudinary_section(
+        self, parser: configparser.ConfigParser, section_id: str
+    ) -> CloudinaryConfig:
+        reserved_credits = 5.0
+        if parser.has_option(section_id, "reserved_credits"):
+            try:
+                reserved_credits = float(
+                    self.__get_option(parser, section_id, "reserved_credits").strip()
+                )
+            except ValueError:
+                reserved_credits = 5.0
+
+        return CloudinaryConfig(
+            id=ObjectId(section_id.strip()),
+            name=self.__get_option(parser, section_id, "name"),
+            cloud_name=self.__get_option(parser, section_id, "cloud_name"),
+            api_key=self.__get_option(parser, section_id, "api_key"),
+            api_secret=self.__get_option(parser, section_id, "api_secret"),
+            reserved_credits=reserved_credits,
+        )
 
     def __require_gphotos_section(
         self, parser: configparser.ConfigParser, id_str: str
