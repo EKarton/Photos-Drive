@@ -17,13 +17,11 @@ from photos_drive.shared.core.media_items.media_item_id import MediaItemId
 from photos_drive.shared.core.media_items.repository.base import (
     MediaItemsRepository,
 )
-from photos_drive.shared.core.storage.gphotos.storage_client_adapter import (
-    TRASH_ALBUM_TITLE,
-)
 from photos_drive.shared.core.storage.repository.base import (
     StorageMediaItemKey,
     StorageRepository,
 )
+from photos_drive.shared.core.storage.repository.gphotos import TRASH_ALBUM_TITLE
 from photos_drive.shared.core.storage.types import GPHOTOS_STORAGE_PROVIDER
 from photos_drive.shared.features.llm.vector_stores.base_vector_store import (
     BaseVectorStore,
