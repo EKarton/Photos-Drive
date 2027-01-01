@@ -5,6 +5,11 @@ from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from pymongo.mongo_client import MongoClient
 
+from photos_drive.shared.core.storage.cloudinary.client import (
+    DEFAULT_RESERVED_CREDITS,
+    CloudinaryClient,
+)
+
 '''
 Scopes for read+write access.
 Refer to https://developers.google.com/photos/overview/authorization#library-api-scopes
@@ -117,6 +122,72 @@ def prompt_user_for_gphotos_credentials(
         raise ValueError("Credentials is empty!")
 
     return credentials
+
+
+def prompt_user_for_cloudinary_credentials(
+    existing_cloud_name: Optional[str] = None,
+    existing_api_key: Optional[str] = None,
+) -> tuple[str, str, str, float]:
+    """
+    Prompts the user for Cloudinary credentials (cloud name, API key, API secret,
+    and optional reserved monthly credits) and verifies connectivity via `/usage`.
+
+    Returns:
+        tuple[str, str, str, float]: (cloud_name, api_key, api_secret, reserved_credits)
+    """
+    while True:
+        cloud_name = (
+            existing_cloud_name
+            if existing_cloud_name
+            else prompt_user_for_non_empty_input_string("Enter Cloudinary Cloud Name: ")
+        )
+        api_key = (
+            existing_api_key
+            if existing_api_key
+            else prompt_user_for_non_empty_password("Enter Cloudinary API Key: ")
+        )
+        api_secret = prompt_user_for_non_empty_password("Enter Cloudinary API Secret: ")
+        reserved_credits = prompt_user_for_reserved_credits()
+
+        try:
+            client = CloudinaryClient(
+                name=cloud_name,
+                cloud_name=cloud_name,
+                api_key=api_key,
+                api_secret=api_secret,
+                reserved_credits=reserved_credits,
+            )
+            client.get_usage()
+            return cloud_name, api_key, api_secret, reserved_credits
+        except Exception as e:
+            print(f'Error: {e}')
+            print(
+                "Failed to connect to Cloudinary with provided credentials. Try again."
+            )
+
+
+def prompt_user_for_reserved_credits(
+    default: float = DEFAULT_RESERVED_CREDITS,
+) -> float:
+    """
+    Prompts the user for monthly Cloudinary credits to reserve for viewing
+    bandwidth and transformations (defaults to 5.0).
+    """
+    while True:
+        raw_input = input(
+            f"Enter monthly credits to reserve for bandwidth/transforms "
+            f"(default {default}): "
+        ).strip()
+        if not raw_input:
+            return default
+        try:
+            value = float(raw_input)
+            if value < 0:
+                print("Reserved credits must be >= 0. Please try again.")
+                continue
+            return value
+        except ValueError:
+            print("Invalid number. Please enter a non-negative number.")
 
 
 def prompt_user_for_non_empty_password(prompt_text: str) -> str:

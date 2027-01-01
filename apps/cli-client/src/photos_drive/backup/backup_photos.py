@@ -295,14 +295,16 @@ class PhotosBackup:
                     file_name=add_diff.file_name,
                     file_hash=add_diff.file_hash,
                     location=add_diff.location,
-                    gphotos_client_id=uploaded_item.storage_client_id,
-                    gphotos_media_item_id=uploaded_item.storage_media_item_id,
+                    gphotos_client_id=uploaded_item.gphotos_client_id,
+                    gphotos_media_item_id=uploaded_item.gphotos_media_item_id,
                     album_id=cur_album.id,
                     width=add_diff.width,
                     height=add_diff.height,
                     date_taken=add_diff.date_taken,
                     embedding_id=None,
                     mime_type=add_diff.mime_type,
+                    cloudinary_client_id=uploaded_item.cloudinary_client_id,
+                    cloudinary_media_item_id=uploaded_item.cloudinary_media_item_id,
                 )
                 media_item = self.__media_items_repo.create_media_item(
                     create_media_item_request

@@ -12,6 +12,9 @@ from photos_drive.cli.shared.typer import (
     createMutuallyExclusiveGroup,
 )
 from photos_drive.shared.core.config.config import Config
+from photos_drive.shared.core.storage.cloudinary.clients_repository import (
+    CloudinaryClientsRepository,
+)
 from photos_drive.shared.core.storage.gphotos.clients_repository import (
     GPhotosClientsRepository,
 )
@@ -69,6 +72,11 @@ def usage(
 
     gphotos_repo = GPhotosClientsRepository.build_from_config(config)
     print(__get_gphoto_clients_table(gphotos_repo))
+
+    cloudinary_repo = CloudinaryClientsRepository.build_from_config(config)
+    if cloudinary_repo.get_all_clients():
+        print("")
+        print(__get_cloudinary_clients_table(cloudinary_repo))
 
 
 def __get_mongodb_accounts_table(config: Config) -> PrettyTable:
@@ -178,5 +186,48 @@ def __get_gphoto_clients_table(gphotos_repo: GPhotosClientsRepository) -> Pretty
 
     table.align["Used / Limit (in bytes)"] = "r"
     table.align["Amount in trash (in bytes)"] = 'r'
+
+    return table
+
+
+def __get_cloudinary_clients_table(
+    cloudinary_repo: CloudinaryClientsRepository,
+) -> PrettyTable:
+    table = PrettyTable(title="Cloudinary clients")
+    table.field_names = [
+        "ID",
+        "Name",
+        "Cloud Name",
+        "Storage Used / Safe Limit (bytes)",
+        "Credits Used / Limit",
+    ]
+
+    for client_id, client in cloudinary_repo.get_all_clients():
+        storage_str, credits_str = '', ''
+        try:
+            usage = client.get_usage()
+            quota = client.get_storage_quota()
+            storage_str = f'{quota.usage} / {quota.limit}'
+            credits_str = f'{usage.credits_usage:.2f} / {usage.credits_limit:.2f}'
+        except Exception as error:
+            logger.error(
+                f'Error occurred to get details of cloudinary client {client_id}'
+            )
+            logger.error(error)
+            storage_str = 'ERROR'
+            credits_str = 'ERROR'
+
+        table.add_row(
+            [
+                client_id,
+                client.name(),
+                client.cloud_name(),
+                storage_str,
+                credits_str,
+            ]
+        )
+
+    for col in table.align:
+        table.align[col] = "l"
 
     return table

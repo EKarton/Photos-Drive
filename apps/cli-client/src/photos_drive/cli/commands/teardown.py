@@ -18,11 +18,14 @@ from photos_drive.shared.core.databases.mongodb import (
     MongoDBClientsRepository,
 )
 from photos_drive.shared.core.locks.cli_write_lock import acquire_cli_write_lock
+from photos_drive.shared.core.storage.cloudinary.clients_repository import (
+    CloudinaryClientsRepository,
+)
 from photos_drive.shared.core.storage.gphotos.clients_repository import (
     GPhotosClientsRepository,
 )
 from photos_drive.shared.core.storage.repository.union import (
-    create_union_storage_repository_from_gphotos_clients,
+    create_union_storage_repository_from_clients,
 )
 
 logger = logging.getLogger(__name__)
@@ -76,9 +79,10 @@ def teardown(
     lock_store = build_lock_store_from_config(config)
     with acquire_cli_write_lock(lock_store, "teardown"):
         mongodb_clients_repo = MongoDBClientsRepository.build_from_config(config)
-        gphoto_clients_repo = GPhotosClientsRepository.build_from_config(config)
-        storage_repo = create_union_storage_repository_from_gphotos_clients(
-            gphoto_clients_repo
+        gphotos_clients_repo = GPhotosClientsRepository.build_from_config(config)
+        cloudinary_clients_repo = CloudinaryClientsRepository.build_from_config(config)
+        storage_repo = create_union_storage_repository_from_clients(
+            gphotos_clients_repo, cloudinary_clients_repo
         )
         root_album_id = config.get_root_album_id()
 
@@ -96,6 +100,7 @@ def teardown(
             client["photos_drive"]["media_items"].delete_many({})
 
         # Remove or trash all remote media items across every storage repository
+        # (Google Photos moves to 'To delete'; Cloudinary permanently deletes)
         all_keys, trashed_keys = storage_repo.list_all_media_item_keys()
         keys_to_remove = list(all_keys - trashed_keys)
         if keys_to_remove:

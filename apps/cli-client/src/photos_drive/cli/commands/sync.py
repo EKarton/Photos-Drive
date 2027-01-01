@@ -42,11 +42,14 @@ from photos_drive.shared.core.locks.cli_write_lock import (
 from photos_drive.shared.core.media_items.repository.union import (
     create_union_media_items_repository_from_db_clients,
 )
+from photos_drive.shared.core.storage.cloudinary.clients_repository import (
+    CloudinaryClientsRepository,
+)
 from photos_drive.shared.core.storage.gphotos.clients_repository import (
     GPhotosClientsRepository,
 )
 from photos_drive.shared.core.storage.repository.union import (
-    create_union_storage_repository_from_gphotos_clients,
+    create_union_storage_repository_from_clients,
 )
 from photos_drive.shared.features.llm.models.blip_image_captions import (
     BlipImageCaptions,
@@ -152,9 +155,10 @@ def sync(
         diff_processor = DiffsProcessor(OpenCLIPImageEmbeddings(), BlipImageCaptions())
         processed_diffs = diff_processor.process_raw_diffs(backup_diffs)
 
-        gphoto_clients_repo = GPhotosClientsRepository.build_from_config(config)
-        storage_repo = create_union_storage_repository_from_gphotos_clients(
-            gphoto_clients_repo
+        gphotos_clients_repo = GPhotosClientsRepository.build_from_config(config)
+        cloudinary_clients_repo = CloudinaryClientsRepository.build_from_config(config)
+        storage_repo = create_union_storage_repository_from_clients(
+            gphotos_clients_repo, cloudinary_clients_repo
         )
         map_cells_repository = create_union_map_cells_repository_from_db_clients(
             mongodb_clients_repo

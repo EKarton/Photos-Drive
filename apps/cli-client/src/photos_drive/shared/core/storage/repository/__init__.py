@@ -4,11 +4,15 @@ from photos_drive.shared.core.storage.repository.base import (
     StorageUploadRequest,
     UploadedStorageMediaItem,
 )
+from photos_drive.shared.core.storage.repository.cloudinary import (
+    CloudinaryStorageRepository,
+)
 from photos_drive.shared.core.storage.repository.gphotos import (
     GPhotosStorageRepository,
 )
 from photos_drive.shared.core.storage.repository.union import (
     UnionStorageRepository,
+    create_union_storage_repository_from_clients,
     create_union_storage_repository_from_gphotos_clients,
 )
 
@@ -18,6 +22,8 @@ __all__ = [
     "StorageMediaItemKey",
     "StorageRepository",
     "GPhotosStorageRepository",
+    "CloudinaryStorageRepository",
     "UnionStorageRepository",
+    "create_union_storage_repository_from_clients",
     "create_union_storage_repository_from_gphotos_clients",
 ]
