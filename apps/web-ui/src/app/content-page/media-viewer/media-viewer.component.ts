@@ -18,7 +18,6 @@ import { HasSucceededPipe } from '../../shared/results/pipes/has-succeeded.pipe'
 import { IsPendingPipe } from '../../shared/results/pipes/is-pending.pipe';
 import { Result } from '../../shared/results/results';
 import { combineResults2 } from '../../shared/results/utils/combineResults2';
-import { GPhotosMediaItem } from '../services/web-api/types/gphotos-media-item';
 import { dialogsActions, dialogsState } from '../store/dialogs';
 import { MediaViewerRequest } from './media-viewer.request';
 import { MediaViewerStore } from './media-viewer.store';
@@ -58,12 +57,12 @@ export class MediaViewerComponent implements AfterViewInit, OnDestroy {
   readonly mediaDetailsResult: Signal<Result<MediaDetails>> = computed(() => {
     return combineResults2(
       this.mediaViewerStore.mediaItemResult(),
-      this.mediaViewerStore.gMediaItemResult(),
-      (mediaItem, gMediaItem) => {
+      this.mediaViewerStore.storageMediaItemResult(),
+      (mediaItem, storageMediaItem) => {
         return {
-          url: getUrl(gMediaItem),
-          downloadUrl: getDownloadUrl(gMediaItem),
-          mimeType: gMediaItem.mimeType,
+          url: storageMediaItem.fullUrl,
+          downloadUrl: storageMediaItem.downloadUrl,
+          mimeType: storageMediaItem.mimeType,
           imageAlt: `Image of ${mediaItem.fileName}`,
           fileName: mediaItem.fileName,
           formattedDate: mediaItem.dateTaken.toLocaleString(undefined, {
@@ -127,20 +126,4 @@ export class MediaViewerComponent implements AfterViewInit, OnDestroy {
   ngOnDestroy(): void {
     this.subscription.unsubscribe();
   }
-}
-
-function getUrl(gMediaItem: GPhotosMediaItem): string {
-  if (gMediaItem.mimeType.startsWith('image')) {
-    return `${gMediaItem.baseUrl}=w${gMediaItem.mediaMetadata.width}-h${gMediaItem.mediaMetadata.height}`;
-  }
-
-  return `${gMediaItem.baseUrl}=dv`;
-}
-
-function getDownloadUrl(gMediaItem: GPhotosMediaItem): string {
-  if (gMediaItem.mimeType.startsWith('image')) {
-    return `${gMediaItem.baseUrl}=d`;
-  }
-
-  return `${gMediaItem.baseUrl}=dv`;
 }

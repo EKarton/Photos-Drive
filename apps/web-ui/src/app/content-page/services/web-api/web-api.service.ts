@@ -35,6 +35,10 @@ import {
   VectorSearchMediaItemsRequest,
   VectorSearchMediaItemsResponse,
 } from './types/search-media-items-by-text';
+import {
+  GetStorageMediaItemDetailsRequest,
+  GetStorageMediaItemDetailsResponse,
+} from './types/storage-media-item';
 
 @Injectable({ providedIn: 'root' })
 export class WebApiService {
@@ -78,6 +82,21 @@ export class WebApiService {
     const url = `${environment.webApiEndpoint}/api/v1/storage/gphotos/media-items/${request.gPhotosMediaItemId}`;
     return this.httpClient
       .get<GetGPhotosMediaItemDetailsResponse>(url, {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      })
+      .pipe(toResult());
+  }
+
+  /** Fetches provider-agnostic storage media item URLs. */
+  getStorageMediaItem(
+    accessToken: string,
+    request: GetStorageMediaItemDetailsRequest,
+  ): Observable<Result<GetStorageMediaItemDetailsResponse>> {
+    const url = `${environment.webApiEndpoint}/api/v1/storage/media-items/${request.storageMediaItemId}`;
+    return this.httpClient
+      .get<GetStorageMediaItemDetailsResponse>(url, {
         headers: {
           Authorization: `Bearer ${accessToken}`,
         },

@@ -6,20 +6,20 @@ import { switchMap, tap } from 'rxjs/operators';
 import { authState } from '../../../../../auth/store';
 import { Result, toPending } from '../../../../../shared/results/results';
 import { switchMapResultToResultRxJs } from '../../../../../shared/results/rxjs/switchMapResultToResultRxJs';
-import { GPhotosMediaItem } from '../../../../services/web-api/types/gphotos-media-item';
+import { StorageMediaItemDetails } from '../../../../services/web-api/types/storage-media-item';
 import { WebApiService } from '../../../../services/web-api/web-api.service';
 
 /** State definition for {@code ImageMapMarkerStore}. */
 export interface ImageMapMarkerState {
-  gPhotosMediaItem: Result<GPhotosMediaItem>;
+  storageMediaItem: Result<StorageMediaItemDetails>;
 }
 
 /** Initial state for {@code ImageMarkerStore}. */
 export const INITIAL_STATE: ImageMapMarkerState = {
-  gPhotosMediaItem: toPending(),
+  storageMediaItem: toPending(),
 };
 
-/** Component store for {@code ImageComponent}. */
+/** Component store for {@code ImageMapMarkerComponent}. */
 @Injectable()
 export class ImageMapMarkerStore extends ComponentStore<ImageMapMarkerState> {
   private webApiService = inject(WebApiService);
@@ -29,11 +29,11 @@ export class ImageMapMarkerStore extends ComponentStore<ImageMapMarkerState> {
     super(INITIAL_STATE);
   }
 
-  readonly gPhotosMediaItem = this.selectSignal(
-    (state) => state.gPhotosMediaItem,
+  readonly storageMediaItem = this.selectSignal(
+    (state) => state.storageMediaItem,
   );
 
-  readonly loadGPhotosMediaItem = this.effect<string>((mediaItemId$) =>
+  readonly loadStorageMediaItem = this.effect<string>((mediaItemId$) =>
     mediaItemId$.pipe(
       switchMap((mediaItemId) => {
         this.patchState({
@@ -46,15 +46,15 @@ export class ImageMapMarkerStore extends ComponentStore<ImageMapMarkerState> {
               .getMediaItem(accessToken, mediaItemId)
               .pipe(
                 switchMapResultToResultRxJs((mediaItem) => {
-                  return this.webApiService.getGPhotosMediaItem(accessToken, {
-                    gPhotosMediaItemId: mediaItem.gPhotosMediaItemId,
+                  return this.webApiService.getStorageMediaItem(accessToken, {
+                    storageMediaItemId: mediaItem.gPhotosMediaItemId,
                   });
                 }),
               )
               .pipe(
                 tap((response) => {
                   this.patchState({
-                    gPhotosMediaItem: response,
+                    storageMediaItem: response,
                   });
                 }),
               );

@@ -8,9 +8,9 @@ import { authState } from '../../../../auth/store';
 import { MockMapboxFactory } from '../../../../shared/mapbox-factory/__mocks__/MockMapboxFactory';
 import { Result, toSuccess } from '../../../../shared/results/results';
 import { themeState } from '../../../../themes/store';
-import { GPhotosMediaItem } from '../../../services/web-api/types/gphotos-media-item';
 import { Heatmap } from '../../../services/web-api/types/heatmap';
 import { MediaItem } from '../../../services/web-api/types/media-item';
+import { StorageMediaItemDetails } from '../../../services/web-api/types/storage-media-item';
 import { WebApiService } from '../../../services/web-api/web-api.service';
 import { albumsState } from '../../../store/albums';
 import { ImagesMapComponent } from '../images-map.component';
@@ -67,14 +67,13 @@ const MEDIA_ITEM_2: MediaItem = {
   mimeType: 'image/png',
 };
 
-const G_MEDIA_ITEM: GPhotosMediaItem = {
-  baseUrl: 'http://www.google.com/photos/1',
+const STORAGE_MEDIA_ITEM: StorageMediaItemDetails = {
+  thumbnailUrl: 'http://www.google.com/photos/1',
+  fullUrl: 'http://www.google.com/photos/1=w4032-h3024',
+  downloadUrl: 'http://www.google.com/photos/1=d',
   mimeType: 'image/png',
-  mediaMetadata: {
-    creationTime: '',
-    width: '4032',
-    height: '3024',
-  },
+  width: 4032,
+  height: 3024,
 };
 
 describe('ImagesMapComponent', () => {
@@ -85,7 +84,7 @@ describe('ImagesMapComponent', () => {
   beforeEach(async () => {
     mockWebApiService = jasmine.createSpyObj('WebApiService', [
       'getHeatmap',
-      'getGPhotosMediaItem',
+      'getStorageMediaItem',
       'getMediaItem',
     ]);
     mockMapboxFactory = new MockMapboxFactory();
@@ -130,8 +129,8 @@ describe('ImagesMapComponent', () => {
           : of(toSuccess(MEDIA_ITEM_2));
       },
     );
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
-      of(toSuccess(G_MEDIA_ITEM)),
+    mockWebApiService.getStorageMediaItem.and.returnValue(
+      of(toSuccess(STORAGE_MEDIA_ITEM)),
     );
   });
 

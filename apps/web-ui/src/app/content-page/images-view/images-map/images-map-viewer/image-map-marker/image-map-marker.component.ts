@@ -40,15 +40,15 @@ export class ImageMapMarkerComponent {
 
   readonly imageUrl = computed(() => {
     return mapResult(
-      this.imageMarkerStore.gPhotosMediaItem(),
-      (gPhotosMediaItem) => gPhotosMediaItem.baseUrl,
+      this.imageMarkerStore.storageMediaItem(),
+      (storageMediaItem) => storageMediaItem.thumbnailUrl,
     );
   });
 
   constructor() {
     effect(() => {
       if (this.isInViewport()) {
-        this.imageMarkerStore.loadGPhotosMediaItem(this.mediaItemId());
+        this.imageMarkerStore.loadStorageMediaItem(this.mediaItemId());
       }
     });
   }

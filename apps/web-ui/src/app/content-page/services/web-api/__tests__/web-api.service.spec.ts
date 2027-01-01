@@ -22,6 +22,7 @@ import { ListMediaItemsSortDirection } from '../types/list-media-items';
 import { ListMediaItemsSortByFields } from '../types/list-media-items';
 import { SampleMediaItemsResponse } from '../types/sample-media-items';
 import { SampleMediaItemsRequest } from '../types/sample-media-items';
+import { GetStorageMediaItemDetailsResponse } from '../types/storage-media-item';
 import { WebApiService } from '../web-api.service';
 
 describe('WebApiService', () => {
@@ -142,6 +143,34 @@ describe('WebApiService', () => {
 
       const req = httpMock.expectOne(
         `${environment.webApiEndpoint}/api/v1/storage/gphotos/media-items/${gPhotosMediaItemId}`,
+      );
+      expect(req.request.method).toBe('GET');
+      expect(req.request.headers.get('Authorization')).toEqual(
+        'Bearer authToken123',
+      );
+      req.flush(mockResponse);
+    });
+  });
+
+  describe('getStorageMediaItem', () => {
+    it('should fetch provider-agnostic storage media item details', () => {
+      const mockResponse: GetStorageMediaItemDetailsResponse = {
+        thumbnailUrl: 'https://example.com/thumb.jpg',
+        fullUrl: 'https://example.com/full.jpg',
+        downloadUrl: 'https://example.com/download.jpg',
+        mimeType: 'image/jpeg',
+      };
+
+      service
+        .getStorageMediaItem('authToken123', {
+          storageMediaItemId: 'client1:gphoto123',
+        })
+        .subscribe((response) => {
+          expect(response).toEqual(toSuccess(mockResponse));
+        });
+
+      const req = httpMock.expectOne(
+        `${environment.webApiEndpoint}/api/v1/storage/media-items/client1:gphoto123`,
       );
       expect(req.request.method).toBe('GET');
       expect(req.request.headers.get('Authorization')).toEqual(

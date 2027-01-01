@@ -400,7 +400,34 @@ export async function installAppMocks(page: Page): Promise<void> {
     return route.fulfill({ status: 404, body: 'Not found' });
   });
 
-  // 4. Mock Google Photos storage item details
+  // 4. Mock storage item details (provider-agnostic + legacy Google Photos route)
+  await page.route(
+    `${WEB_API_ORIGIN}/api/v1/storage/media-items/**`,
+    (route) => {
+      const url = new URL(route.request().url());
+      const storageId = decodeURIComponent(
+        url.pathname.split('/').pop() ?? 'gp-1',
+      );
+      const item =
+        MOCK_MEDIA_ITEMS.find((m) => m.gPhotosMediaItemId === storageId) ??
+        MOCK_MEDIA_ITEMS[0];
+      const baseUrl = `${MOCK_PHOTOS_ORIGIN}/${item.id}.svg`;
+
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          thumbnailUrl: baseUrl,
+          fullUrl: `${baseUrl}=w${item.width}-h${item.height}`,
+          downloadUrl: `${baseUrl}=d`,
+          mimeType: item.mimeType,
+          width: item.width,
+          height: item.height,
+        }),
+      });
+    },
+  );
+
   await page.route(
     `${WEB_API_ORIGIN}/api/v1/storage/gphotos/media-items/**`,
     (route) => {
