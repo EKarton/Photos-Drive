@@ -92,6 +92,7 @@ class TestAddCli(unittest.TestCase):
             'Enter name of your Photos account: '
             + 'Which type of account do you want to add?: \n'
             + ' 1 - GooglePhotos\n'
+            + ' 2 - Cloudinary\n'
             + 'Enter option: '
             + 'Now, time to log into your Google account for read+write access\n\n'
             + 'Successfully added your Google Photos account to Photos store!\n',
@@ -108,6 +109,40 @@ class TestAddCli(unittest.TestCase):
             self.assertIn('read_write_client_id = clientId1', content)
             self.assertIn('read_write_client_secret = clientSecret1', content)
             self.assertIn('read_write_token_uri = google.com', content)
+
+    def test_add_cloudinary_account(self):
+        mock_get_pass = patch('getpass.getpass').start()
+        mock_get_pass.side_effect = [
+            'api_key_123',
+            'api_secret_456',
+        ]
+        patch(
+            'photos_drive.cli.shared.inputs.CloudinaryClient.get_usage',
+            return_value=MagicMock(),
+        ).start()
+
+        runner = CliRunner()
+        app = build_app()
+        result = runner.invoke(
+            app,
+            ["config", "add", "photos-account", "--config-file", self.temp_file_path],
+            input="My Cloudinary\nCloudinary\ndemo_cloud\n6.0\n",
+        )
+
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertIn(
+            'Successfully added your Cloudinary account to Photos store!',
+            result.output,
+        )
+
+        with open(self.temp_file_path, 'r') as f:
+            content = f.read()
+            self.assertIn('type = cloudinary_config', content)
+            self.assertIn('name = My Cloudinary', content)
+            self.assertIn('cloud_name = demo_cloud', content)
+            self.assertIn('api_key = api_key_123', content)
+            self.assertIn('api_secret = api_secret_456', content)
+            self.assertIn('reserved_credits = 6.0', content)
 
     def test_add_mongodb(self):
         # Test setup: mock MongoClient

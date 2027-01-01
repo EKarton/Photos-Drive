@@ -5,6 +5,9 @@ from typing import Mapping
 from bson.objectid import ObjectId
 from typing_extensions import override
 
+from photos_drive.shared.core.storage.cloudinary.clients_repository import (
+    CloudinaryClientsRepository,
+)
 from photos_drive.shared.core.storage.gphotos.clients_repository import (
     GPhotosClientsRepository,
 )
@@ -14,6 +17,9 @@ from photos_drive.shared.core.storage.repository.base import (
     StorageUploadRequest,
     UploadedStorageMediaItem,
 )
+from photos_drive.shared.core.storage.repository.cloudinary import (
+    CloudinaryStorageRepository,
+)
 from photos_drive.shared.core.storage.repository.gphotos import (
     GPhotosStorageRepository,
 )
@@ -21,8 +27,8 @@ from photos_drive.shared.core.storage.repository.gphotos import (
 
 class UnionStorageRepository(StorageRepository):
     """
-    Federates multiple StorageRepository instances and load-balances uploads
-    across them by available free space.
+    Federates multiple provider-specific StorageRepository instances (Google Photos,
+    Cloudinary, etc.) and load-balances uploads across them by available free space.
     """
 
     def __init__(self, repositories: list[StorageRepository]):
@@ -143,13 +149,21 @@ class UnionStorageRepository(StorageRepository):
         return best_idx
 
 
-def create_union_storage_repository_from_gphotos_clients(
+def create_union_storage_repository_from_clients(
     gphotos_clients_repo: GPhotosClientsRepository,
+    cloudinary_clients_repo: CloudinaryClientsRepository | None = None,
 ) -> UnionStorageRepository:
-    """Builds a UnionStorageRepository from a GPhotosClientsRepository."""
-    return UnionStorageRepository(
-        [
-            GPhotosStorageRepository(client_id, client)
-            for client_id, client in gphotos_clients_repo.get_all_clients()
-        ]
-    )
+    """
+    Builds a UnionStorageRepository from configured Google Photos and Cloudinary
+    client repositories.
+    """
+    repositories: list[StorageRepository] = [
+        GPhotosStorageRepository(client_id, client)
+        for client_id, client in gphotos_clients_repo.get_all_clients()
+    ]
+    if cloudinary_clients_repo is not None:
+        repositories.extend(
+            CloudinaryStorageRepository(client_id, client)
+            for client_id, client in cloudinary_clients_repo.get_all_clients()
+        )
+    return UnionStorageRepository(repositories)

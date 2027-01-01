@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from typing import Optional
 
 from bson.objectid import ObjectId
 
@@ -16,10 +17,15 @@ class StorageUploadRequest:
 
 @dataclass(frozen=True)
 class UploadedStorageMediaItem:
-    """Reference to a newly uploaded media item stored in a remote storage account."""
+    """
+    Reference to a newly uploaded media item stored in one or more remote
+    storage accounts (Google Photos, Cloudinary, etc.).
+    """
 
-    storage_client_id: ObjectId
-    storage_media_item_id: str
+    gphotos_client_id: Optional[ObjectId] = None
+    gphotos_media_item_id: Optional[str] = None
+    cloudinary_client_id: Optional[ObjectId] = None
+    cloudinary_media_item_id: Optional[str] = None
 
 
 @dataclass(frozen=True)

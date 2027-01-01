@@ -23,6 +23,9 @@ from photos_drive.shared.core.media_items.repository.mongodb import (
 from photos_drive.shared.core.media_items.repository.union import (
     UnionMediaItemsRepository,
 )
+from photos_drive.shared.core.storage.cloudinary.testing import (
+    FakeCloudinaryClient,
+)
 from photos_drive.shared.core.storage.gphotos.clients_repository import (
     GPhotosClientsRepository,
 )
@@ -30,8 +33,15 @@ from photos_drive.shared.core.storage.gphotos.testing import (
     FakeGPhotosClient,
     FakeItemsRepository,
 )
+from photos_drive.shared.core.storage.repository.cloudinary import (
+    CloudinaryStorageRepository,
+)
+from photos_drive.shared.core.storage.repository.gphotos import (
+    GPhotosStorageRepository,
+)
 from photos_drive.shared.core.storage.repository.union import (
-    create_union_storage_repository_from_gphotos_clients,
+    UnionStorageRepository,
+    create_union_storage_repository_from_clients,
 )
 from photos_drive.shared.core.testing import (
     create_mock_mongo_client,
@@ -180,7 +190,7 @@ class TestPhotosBackup(unittest.TestCase):
             media_items_repo,
             map_cells_repo,
             vector_store,
-            create_union_storage_repository_from_gphotos_clients(gphotos_client_repo),
+            create_union_storage_repository_from_clients(gphotos_client_repo),
             mongodb_clients_repo,
         )
         backup_results = backup.backup(diffs)
@@ -408,7 +418,7 @@ class TestPhotosBackup(unittest.TestCase):
             media_items_repo,
             map_cells_repo,
             vector_store,
-            create_union_storage_repository_from_gphotos_clients(gphotos_client_repo),
+            create_union_storage_repository_from_clients(gphotos_client_repo),
             mongodb_clients_repo,
         )
         backup_results = backup.backup(diffs)
@@ -589,7 +599,7 @@ class TestPhotosBackup(unittest.TestCase):
             media_items_repo,
             map_cells_repo,
             vector_store,
-            create_union_storage_repository_from_gphotos_clients(gphotos_client_repo),
+            create_union_storage_repository_from_clients(gphotos_client_repo),
             mongodb_clients_repo,
         )
         backup_results = backup.backup(diffs)
@@ -724,7 +734,7 @@ class TestPhotosBackup(unittest.TestCase):
             media_items_repo,
             map_cells_repo,
             vector_store,
-            create_union_storage_repository_from_gphotos_clients(gphotos_client_repo),
+            create_union_storage_repository_from_clients(gphotos_client_repo),
             mongodb_clients_repo,
         )
         backup_results = backup.backup(diffs)
@@ -872,7 +882,7 @@ class TestPhotosBackup(unittest.TestCase):
             media_items_repo,
             map_cells_repo,
             vector_store,
-            create_union_storage_repository_from_gphotos_clients(gphotos_client_repo),
+            create_union_storage_repository_from_clients(gphotos_client_repo),
             mongodb_clients_repo,
         )
         backup_results = backup.backup(diffs)
@@ -1026,7 +1036,7 @@ class TestPhotosBackup(unittest.TestCase):
             media_items_repo,
             map_cells_repo,
             vector_store,
-            create_union_storage_repository_from_gphotos_clients(gphotos_client_repo),
+            create_union_storage_repository_from_clients(gphotos_client_repo),
             mongodb_clients_repo,
         )
         backup_results = backup.backup(diffs)
@@ -1054,3 +1064,93 @@ class TestPhotosBackup(unittest.TestCase):
         # Test assert: Check that archives album is updated correctly
         self.assertEqual(albums[1].id, public_album.id)
         self.assertEqual(albums[1].parent_album_id, root_album.id)
+
+    def test_backup_stores_mixed_provider_metadata_via_union_storage_repo(self):
+        config = InMemoryConfig()
+        mongo_client_id = ObjectId()
+        mongo_client = create_mock_mongo_client(1000)
+        mongo_clients_repo = MongoDBClientsRepository()
+        mongo_clients_repo.add_mongodb_client(mongo_client_id, mongo_client)
+
+        albums_repo = MongoDBAlbumsRepository(
+            mongo_client_id, mongo_client, mongo_clients_repo
+        )
+        media_items_repo = MongoDBMediaItemsRepository(
+            mongo_client_id, mongo_client, mongo_clients_repo
+        )
+        map_cells_repo = MongoDBMapCellsRepository(
+            mongo_client_id, mongo_client, mongo_clients_repo
+        )
+        root_album = albums_repo.create_album("", None)
+        config.set_root_album_id(root_album.id)
+
+        gphotos_id = ObjectId()
+        cloudinary_id = ObjectId()
+        storage_repo = UnionStorageRepository(
+            [
+                GPhotosStorageRepository(
+                    gphotos_id,
+                    FakeGPhotosClient(FakeItemsRepository(), "gp@gmail.com", 500),
+                ),
+                CloudinaryStorageRepository(
+                    cloudinary_id,
+                    FakeCloudinaryClient("cld", limit=1000),
+                ),
+            ]
+        )
+
+        diffs = [
+            ProcessedDiff(
+                modifier="+",
+                file_path="./2025/cloud.jpg",
+                album_name="2025",
+                file_name="cloud.jpg",
+                file_size=600,
+                file_hash=b"hash1",
+                location=None,
+                width=100,
+                height=100,
+                date_taken=datetime(2025, 1, 1, tzinfo=timezone.utc),
+                mime_type="image/jpeg",
+                captions=FAKE_CAPTIONS,
+                embedding=FAKE_EMBEDDING,
+            ),
+            ProcessedDiff(
+                modifier="+",
+                file_path="./2025/gphoto.jpg",
+                album_name="2025",
+                file_name="gphoto.jpg",
+                file_size=300,
+                file_hash=b"hash2",
+                location=None,
+                width=100,
+                height=100,
+                date_taken=datetime(2025, 1, 2, tzinfo=timezone.utc),
+                mime_type="image/jpeg",
+                captions=FAKE_CAPTIONS,
+                embedding=FAKE_EMBEDDING,
+            ),
+        ]
+
+        backup = PhotosBackup(
+            config,
+            albums_repo,
+            media_items_repo,
+            map_cells_repo,
+            FakeVectorStore(),
+            storage_repo,
+            mongo_clients_repo,
+        )
+        results = backup.backup(diffs)
+
+        self.assertEqual(results.num_media_items_added, 2)
+        items_by_name = {
+            item.file_name: item for item in media_items_repo.get_all_media_items()
+        }
+        self.assertIsNone(items_by_name["cloud.jpg"].gphotos_client_id)
+        self.assertEqual(items_by_name["cloud.jpg"].cloudinary_client_id, cloudinary_id)
+        self.assertEqual(
+            items_by_name["cloud.jpg"].cloudinary_media_item_id, "image:pd_cloud.jpg"
+        )
+        self.assertEqual(items_by_name["gphoto.jpg"].gphotos_client_id, gphotos_id)
+        self.assertIsNone(items_by_name["gphoto.jpg"].cloudinary_client_id)

@@ -40,14 +40,16 @@ class CreateMediaItemRequest:
     file_name: str
     file_hash: bytes
     location: Optional[GpsLocation]
-    gphotos_client_id: ObjectId
-    gphotos_media_item_id: str
+    gphotos_client_id: Optional[ObjectId]
+    gphotos_media_item_id: Optional[str]
     album_id: AlbumId
     width: int
     height: int
     date_taken: datetime
     embedding_id: Optional[MediaItemEmbeddingId]
     mime_type: str
+    cloudinary_client_id: Optional[ObjectId] = None
+    cloudinary_media_item_id: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -85,6 +87,8 @@ class UpdateMediaItemRequest:
     new_location: Optional[GpsLocation] = None
     new_gphotos_client_id: Optional[ObjectId] = None
     new_gphotos_media_item_id: Optional[str] = None
+    new_cloudinary_client_id: Optional[ObjectId] = None
+    new_cloudinary_media_item_id: Optional[str] = None
     new_album_id: Optional[AlbumId] = None
     new_width: Optional[int] = None
     new_height: Optional[int] = None

@@ -5,6 +5,7 @@ from typing_extensions import Annotated
 
 from photos_drive.cli.shared.config import build_config_from_options
 from photos_drive.cli.shared.inputs import (
+    prompt_user_for_cloudinary_credentials,
     prompt_user_for_gphotos_credentials,
     prompt_user_for_mongodb_connection_string,
     prompt_user_for_non_empty_input_string,
@@ -15,9 +16,11 @@ from photos_drive.cli.shared.typer import (
     createMutuallyExclusiveGroup,
 )
 from photos_drive.shared.core.config.config import (
+    AddCloudinaryConfigRequest,
     AddGPhotosConfigRequest,
     AddMongoDbConfigRequest,
     AddMongoDbVectorStoreConfigRequest,
+    Config,
 )
 
 logger = logging.getLogger(__name__)
@@ -65,18 +68,12 @@ def photos_account(
     config = build_config_from_options(config_file, config_mongodb)
     name = prompt_user_for_non_empty_input_string("Enter name of your Photos account: ")
     option = prompt_user_for_options(
-        "Which type of account do you want to add?", ['GooglePhotos']
+        "Which type of account do you want to add?", ['GooglePhotos', 'Cloudinary']
     )
     if option == 'GooglePhotos':
-        print("Now, time to log into your Google account for read+write access\n")
-        read_write_credentials = prompt_user_for_gphotos_credentials()
-        config.add_gphotos_config(
-            AddGPhotosConfigRequest(
-                name=name,
-                read_write_credentials=read_write_credentials,
-            )
-        )
-        print("Successfully added your Google Photos account to Photos store!")
+        __add_gphotos_account(config, name)
+    elif option == 'Cloudinary':
+        __add_cloudinary_account(config, name)
     else:
         raise NotImplementedError(f'Account type {option} not supported')
 
@@ -206,3 +203,31 @@ def vector_db(
         print("Successfully added your Mongo DB database to Vector Store!")
     else:
         raise NotImplementedError(f'Vector database type {option} not supported')
+
+
+def __add_gphotos_account(config: Config, name: str) -> None:
+    print("Now, time to log into your Google account for read+write access\n")
+    read_write_credentials = prompt_user_for_gphotos_credentials()
+    config.add_gphotos_config(
+        AddGPhotosConfigRequest(
+            name=name,
+            read_write_credentials=read_write_credentials,
+        )
+    )
+    print("Successfully added your Google Photos account to Photos store!")
+
+
+def __add_cloudinary_account(config: Config, name: str) -> None:
+    cloud_name, api_key, api_secret, reserved_credits = (
+        prompt_user_for_cloudinary_credentials()
+    )
+    config.add_cloudinary_config(
+        AddCloudinaryConfigRequest(
+            name=name,
+            cloud_name=cloud_name,
+            api_key=api_key,
+            api_secret=api_secret,
+            reserved_credits=reserved_credits,
+        )
+    )
+    print("Successfully added your Cloudinary account to Photos store!")
