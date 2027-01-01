@@ -12,12 +12,12 @@ import {
   toPending,
   toSuccess,
 } from '../../../../shared/results/results';
-import { GPhotosMediaItem } from '../../../services/web-api/types/gphotos-media-item';
 import {
   ListMediaItemsResponse,
   ListMediaItemsSortByFields,
   ListMediaItemsSortDirection,
 } from '../../../services/web-api/types/list-media-items';
+import { MediaItemUrls } from '../../../services/web-api/types/media-item';
 import { WebApiService } from '../../../services/web-api/web-api.service';
 import { ImagesListComponent } from '../images-list.component';
 
@@ -62,34 +62,22 @@ const PAGE_2: ListMediaItemsResponse = {
   ],
 };
 
-const GMEDIA_ITEM_DETAILS_PHOTO_1: GPhotosMediaItem = {
-  baseUrl: 'https://www.google.com/photos/1',
-  mimeType: 'image/jpeg',
-  mediaMetadata: {
-    creationTime: '',
-    width: '4032',
-    height: '3024',
-  },
+const MEDIA_URLS_PHOTO_1: MediaItemUrls = {
+  thumbnailUrl: 'https://www.google.com/photos/1',
+  fullUrl: 'https://www.google.com/photos/1=w4032-h3024',
+  downloadUrl: 'https://www.google.com/photos/1=d',
 };
 
-const GMEDIA_ITEM_DETAILS_PHOTO_2: GPhotosMediaItem = {
-  baseUrl: 'https://www.google.com/photos/2',
-  mimeType: 'image/jpeg',
-  mediaMetadata: {
-    creationTime: '',
-    width: '4032',
-    height: '3024',
-  },
+const MEDIA_URLS_PHOTO_2: MediaItemUrls = {
+  thumbnailUrl: 'https://www.google.com/photos/2',
+  fullUrl: 'https://www.google.com/photos/2=w4032-h3024',
+  downloadUrl: 'https://www.google.com/photos/2=d',
 };
 
-const GMEDIA_ITEM_DETAILS_PHOTO_3: GPhotosMediaItem = {
-  baseUrl: 'https://www.google.com/photos/3',
-  mimeType: 'image/jpeg',
-  mediaMetadata: {
-    creationTime: '',
-    width: '4032',
-    height: '3024',
-  },
+const MEDIA_URLS_PHOTO_3: MediaItemUrls = {
+  thumbnailUrl: 'https://www.google.com/photos/3',
+  fullUrl: 'https://www.google.com/photos/3=w4032-h3024',
+  downloadUrl: 'https://www.google.com/photos/3=d',
 };
 
 describe('ImagesListComponent', () => {
@@ -100,7 +88,7 @@ describe('ImagesListComponent', () => {
     mockWebApiService = jasmine.createSpyObj('WebApiService', [
       'listMediaItems',
       'getMediaItem',
-      'getGPhotosMediaItem',
+      'getMediaItemUrls',
     ]);
     mockWebApiService.listMediaItems.and.returnValues(
       of(toSuccess(PAGE_1)),
@@ -110,13 +98,13 @@ describe('ImagesListComponent', () => {
       const allItems = [...PAGE_1.mediaItems, ...PAGE_2.mediaItems];
       return of(toSuccess(allItems.find((item) => item.id === id)!));
     });
-    mockWebApiService.getGPhotosMediaItem.and.callFake((_, req) => {
-      const map: Record<string, GPhotosMediaItem> = {
-        'gPhotosClient1:gPhotosMediaItem1': GMEDIA_ITEM_DETAILS_PHOTO_1,
-        'gPhotosClient1:gPhotosMediaItem2': GMEDIA_ITEM_DETAILS_PHOTO_2,
-        'gPhotosClient1:gPhotosMediaItem3': GMEDIA_ITEM_DETAILS_PHOTO_3,
+    mockWebApiService.getMediaItemUrls.and.callFake((_, id) => {
+      const map: Record<string, MediaItemUrls> = {
+        photos1: MEDIA_URLS_PHOTO_1,
+        photos2: MEDIA_URLS_PHOTO_2,
+        photos3: MEDIA_URLS_PHOTO_3,
       };
-      return of(toSuccess(map[req.gPhotosMediaItemId]));
+      return of(toSuccess(map[id]));
     });
 
     await TestBed.configureTestingModule({

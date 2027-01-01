@@ -10,12 +10,10 @@ import {
   toSuccess,
 } from '../../../shared/results/results';
 import {
-  GetGPhotosMediaItemDetailsResponse,
-  GPhotosMediaItem,
-} from '../../services/web-api/types/gphotos-media-item';
-import {
+  GetMediaItemUrlsResponse,
   MediaItem,
   MediaItemDetailsApiResponse,
+  MediaItemUrls,
 } from '../../services/web-api/types/media-item';
 import { WebApiService } from '../../services/web-api/web-api.service';
 import { MediaViewerComponent } from '../media-viewer.component';
@@ -35,14 +33,10 @@ const MEDIA_ITEM_IMAGE: MediaItem = {
   mimeType: 'image/png',
 };
 
-const GPHOTOS_MEDIA_ITEM_IMAGE: GPhotosMediaItem = {
-  baseUrl: 'http://www.google.com/photos/1',
-  mimeType: 'image/png',
-  mediaMetadata: {
-    creationTime: '',
-    width: '200',
-    height: '300',
-  },
+const GPHOTOS_MEDIA_ITEM_IMAGE: MediaItemUrls = {
+  thumbnailUrl: 'http://www.google.com/photos/1',
+  fullUrl: 'http://www.google.com/photos/1=w200-h300',
+  downloadUrl: 'http://www.google.com/photos/1=d',
 };
 
 const MEDIA_ITEM_VIDEO: MediaItem = {
@@ -60,14 +54,10 @@ const MEDIA_ITEM_VIDEO: MediaItem = {
   mimeType: 'video/mp4',
 };
 
-const GPHOTOS_MEDIA_ITEM_VIDEO: GPhotosMediaItem = {
-  baseUrl: 'http://www.google.com/videos/1',
-  mimeType: 'video/mp4',
-  mediaMetadata: {
-    creationTime: '',
-    width: '200',
-    height: '300',
-  },
+const GPHOTOS_MEDIA_ITEM_VIDEO: MediaItemUrls = {
+  thumbnailUrl: 'http://www.google.com/videos/1',
+  fullUrl: 'http://www.google.com/videos/1=dv',
+  downloadUrl: 'http://www.google.com/videos/1=dv',
 };
 
 const MEDIA_ITEM_AUDIO: MediaItem = {
@@ -81,12 +71,10 @@ const MEDIA_ITEM_AUDIO: MediaItem = {
   mimeType: 'audio/mp3',
 };
 
-const GPHOTOS_MEDIA_ITEM_AUDIO: GPhotosMediaItem = {
-  baseUrl: 'http://www.google.com/audio/1',
-  mimeType: 'audio/mp3',
-  mediaMetadata: {
-    creationTime: '',
-  },
+const GPHOTOS_MEDIA_ITEM_AUDIO: MediaItemUrls = {
+  thumbnailUrl: 'http://www.google.com/audio/1',
+  fullUrl: 'http://www.google.com/audio/1=dv',
+  downloadUrl: 'http://www.google.com/audio/1=dv',
 };
 
 const MEDIA_ITEM_IMAGE_4: MediaItem = {
@@ -104,14 +92,10 @@ const MEDIA_ITEM_IMAGE_4: MediaItem = {
   mimeType: 'image/png',
 };
 
-const GPHOTOS_MEDIA_ITEM_IMAGE_4: GPhotosMediaItem = {
-  baseUrl: 'http://www.google.com/photos/4',
-  mimeType: 'image/png',
-  mediaMetadata: {
-    creationTime: '',
-    width: '400',
-    height: '300',
-  },
+const GPHOTOS_MEDIA_ITEM_IMAGE_4: MediaItemUrls = {
+  thumbnailUrl: 'http://www.google.com/photos/4',
+  fullUrl: 'http://www.google.com/photos/4=w400-h300',
+  downloadUrl: 'http://www.google.com/photos/4=d',
 };
 
 describe('MediaViewerComponent', () => {
@@ -125,18 +109,18 @@ describe('MediaViewerComponent', () => {
       mediaItem3: MEDIA_ITEM_AUDIO,
       mediaItem4: MEDIA_ITEM_IMAGE_4,
     };
-    const gPhotosMap: Record<string, GPhotosMediaItem> = {
-      [MEDIA_ITEM_IMAGE.gPhotosMediaItemId]: GPHOTOS_MEDIA_ITEM_IMAGE,
-      [MEDIA_ITEM_VIDEO.gPhotosMediaItemId]: GPHOTOS_MEDIA_ITEM_VIDEO,
-      [MEDIA_ITEM_AUDIO.gPhotosMediaItemId]: GPHOTOS_MEDIA_ITEM_AUDIO,
-      [MEDIA_ITEM_IMAGE_4.gPhotosMediaItemId]: GPHOTOS_MEDIA_ITEM_IMAGE_4,
+    const urlsMap: Record<string, MediaItemUrls> = {
+      mediaItem1: GPHOTOS_MEDIA_ITEM_IMAGE,
+      mediaItem2: GPHOTOS_MEDIA_ITEM_VIDEO,
+      mediaItem3: GPHOTOS_MEDIA_ITEM_AUDIO,
+      mediaItem4: GPHOTOS_MEDIA_ITEM_IMAGE_4,
     };
 
     mockWebApiService.getMediaItem.and.callFake((_, id) =>
       of(toSuccess(mediaMap[id])),
     );
-    mockWebApiService.getGPhotosMediaItem.and.callFake((_, req) =>
-      of(toSuccess(gPhotosMap[req.gPhotosMediaItemId])),
+    mockWebApiService.getMediaItemUrls.and.callFake((_, id) =>
+      of(toSuccess(urlsMap[id])),
     );
   };
 
@@ -169,7 +153,7 @@ describe('MediaViewerComponent', () => {
     mockNavigator = jasmine.createSpyObj(Navigator, ['canShare', 'share']);
     mockWebApiService = jasmine.createSpyObj('WebApiService', [
       'getMediaItem',
-      'getGPhotosMediaItem',
+      'getMediaItemUrls',
     ]);
 
     await TestBed.configureTestingModule({
@@ -190,8 +174,8 @@ describe('MediaViewerComponent', () => {
     mockWebApiService.getMediaItem.and.returnValue(
       of(toPending<MediaItemDetailsApiResponse>()),
     );
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
-      of(toPending<GetGPhotosMediaItemDetailsResponse>()),
+    mockWebApiService.getMediaItemUrls.and.returnValue(
+      of(toPending<GetMediaItemUrlsResponse>()),
     );
 
     const fixture = createViewer(['mediaItem1'], 'mediaItem1');
@@ -208,6 +192,9 @@ describe('MediaViewerComponent', () => {
     mockWebApiService.getMediaItem.and.returnValue(
       of(toFailure<MediaItemDetailsApiResponse>(new Error('Network error'))),
     );
+    mockWebApiService.getMediaItemUrls.and.returnValue(
+      of(toSuccess(GPHOTOS_MEDIA_ITEM_IMAGE)),
+    );
 
     const fixture = createViewer(['mediaItem1'], 'mediaItem1');
 
@@ -221,7 +208,7 @@ describe('MediaViewerComponent', () => {
     mockWebApiService.getMediaItem.and.returnValue(
       of(toSuccess(MEDIA_ITEM_AUDIO)),
     );
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
+    mockWebApiService.getMediaItemUrls.and.returnValue(
       of(toSuccess(GPHOTOS_MEDIA_ITEM_AUDIO)),
     );
 
@@ -243,7 +230,7 @@ describe('MediaViewerComponent', () => {
     mockWebApiService.getMediaItem.and.returnValue(
       of(toSuccess(MEDIA_ITEM_IMAGE)),
     );
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
+    mockWebApiService.getMediaItemUrls.and.returnValue(
       of(toSuccess(GPHOTOS_MEDIA_ITEM_IMAGE)),
     );
 
@@ -311,7 +298,7 @@ describe('MediaViewerComponent', () => {
     mockWebApiService.getMediaItem.and.returnValue(
       of(toSuccess(MEDIA_ITEM_VIDEO)),
     );
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
+    mockWebApiService.getMediaItemUrls.and.returnValue(
       of(toSuccess(GPHOTOS_MEDIA_ITEM_VIDEO)),
     );
 
@@ -356,7 +343,7 @@ describe('MediaViewerComponent', () => {
         }),
       ),
     );
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
+    mockWebApiService.getMediaItemUrls.and.returnValue(
       of(toSuccess(GPHOTOS_MEDIA_ITEM_IMAGE)),
     );
 
@@ -372,7 +359,7 @@ describe('MediaViewerComponent', () => {
     mockWebApiService.getMediaItem.and.returnValue(
       of(toSuccess(MEDIA_ITEM_IMAGE)),
     );
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
+    mockWebApiService.getMediaItemUrls.and.returnValue(
       of(toSuccess(GPHOTOS_MEDIA_ITEM_IMAGE)),
     );
 
@@ -620,7 +607,7 @@ describe('MediaViewerComponent', () => {
     mockWebApiService.getMediaItem.and.returnValue(
       of(toSuccess(MEDIA_ITEM_IMAGE)),
     );
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
+    mockWebApiService.getMediaItemUrls.and.returnValue(
       of(toSuccess(GPHOTOS_MEDIA_ITEM_IMAGE)),
     );
 
@@ -643,7 +630,7 @@ describe('MediaViewerComponent', () => {
     mockWebApiService.getMediaItem.and.returnValue(
       of(toSuccess(MEDIA_ITEM_VIDEO)),
     );
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
+    mockWebApiService.getMediaItemUrls.and.returnValue(
       of(toSuccess(GPHOTOS_MEDIA_ITEM_VIDEO)),
     );
 
@@ -666,7 +653,7 @@ describe('MediaViewerComponent', () => {
     mockWebApiService.getMediaItem.and.returnValue(
       of(toSuccess(MEDIA_ITEM_IMAGE)),
     );
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
+    mockWebApiService.getMediaItemUrls.and.returnValue(
       of(toSuccess(GPHOTOS_MEDIA_ITEM_IMAGE)),
     );
 
@@ -683,7 +670,7 @@ describe('MediaViewerComponent', () => {
     mockWebApiService.getMediaItem.and.returnValue(
       of(toSuccess(MEDIA_ITEM_IMAGE)),
     );
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
+    mockWebApiService.getMediaItemUrls.and.returnValue(
       of(toSuccess(GPHOTOS_MEDIA_ITEM_IMAGE)),
     );
 

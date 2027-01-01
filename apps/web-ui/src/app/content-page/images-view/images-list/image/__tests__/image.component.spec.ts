@@ -8,20 +8,16 @@ import { WINDOW } from '../../../../../app.tokens';
 import { authState } from '../../../../../auth/store';
 import { toPending, toSuccess } from '../../../../../shared/results/results';
 import {
-  GetGPhotosMediaItemDetailsResponse,
-  GPhotosMediaItem,
-} from '../../../../services/web-api/types/gphotos-media-item';
+  GetMediaItemUrlsResponse,
+  MediaItemUrls,
+} from '../../../../services/web-api/types/media-item';
 import { WebApiService } from '../../../../services/web-api/web-api.service';
 import { ImageComponent } from '../image.component';
 
-const G_MEDIA_ITEM_DETAILS_PHOTO_1: GPhotosMediaItem = {
-  baseUrl: 'http://www.google.com/photos/1',
-  mimeType: 'image/jpeg',
-  mediaMetadata: {
-    creationTime: '',
-    width: '4032',
-    height: '3024',
-  },
+const MEDIA_URLS_PHOTO_1: MediaItemUrls = {
+  thumbnailUrl: 'http://www.google.com/photos/1',
+  fullUrl: 'http://www.google.com/photos/1=w4032-h3024',
+  downloadUrl: 'http://www.google.com/photos/1=d',
 };
 
 describe('ImageComponent', () => {
@@ -30,7 +26,7 @@ describe('ImageComponent', () => {
 
   beforeEach(async () => {
     mockWebApiService = jasmine.createSpyObj('WebApiService', [
-      'getGPhotosMediaItem',
+      'getMediaItemUrls',
     ]);
 
     await TestBed.configureTestingModule({
@@ -57,13 +53,12 @@ describe('ImageComponent', () => {
   });
 
   it('should render skeleton when media item is not loaded yet', () => {
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
-      of(toPending<GetGPhotosMediaItemDetailsResponse>()),
+    mockWebApiService.getMediaItemUrls.and.returnValue(
+      of(toPending<GetMediaItemUrlsResponse>()),
     );
 
     const fixture = TestBed.createComponent(ImageComponent);
     fixture.componentRef.setInput('mediaItemId', 'photos1');
-    fixture.componentRef.setInput('gPhotosMediaItemId', 'gPhotos1');
     fixture.componentRef.setInput('fileName', 'dog.png');
     fixture.componentRef.setInput('width', 250);
     fixture.componentRef.setInput('height', 300);
@@ -75,13 +70,12 @@ describe('ImageComponent', () => {
     expect(spinner).toBeTruthy();
   });
 
-  it('should fetch gphotos media item and render image when it is in viewport', () => {
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
-      of(toSuccess(G_MEDIA_ITEM_DETAILS_PHOTO_1)),
+  it('should fetch media item URLs and render image when it is in viewport', () => {
+    mockWebApiService.getMediaItemUrls.and.returnValue(
+      of(toSuccess(MEDIA_URLS_PHOTO_1)),
     );
     const fixture = TestBed.createComponent(ImageComponent);
     fixture.componentRef.setInput('mediaItemId', 'photos1');
-    fixture.componentRef.setInput('gPhotosMediaItemId', 'gPhotos1');
     fixture.componentRef.setInput('fileName', 'dog.png');
     fixture.componentRef.setInput('width', 250);
     fixture.componentRef.setInput('height', 300);
@@ -92,9 +86,9 @@ describe('ImageComponent', () => {
       .triggerEventHandler('inViewportAction', { visible: true });
     fixture.detectChanges();
 
-    expect(mockWebApiService.getGPhotosMediaItem).toHaveBeenCalledWith(
+    expect(mockWebApiService.getMediaItemUrls).toHaveBeenCalledWith(
       'mockAccessToken',
-      { gPhotosMediaItemId: 'gPhotos1' },
+      'photos1',
     );
 
     const image = fixture.nativeElement.querySelector(
@@ -102,6 +96,28 @@ describe('ImageComponent', () => {
     );
     expect(image.src).toEqual('http://www.google.com/photos/1');
     expect(image.width).toEqual(250);
+  });
+
+  it('should render immediately from inline urls without calling API', () => {
+    const fixture = TestBed.createComponent(ImageComponent);
+    fixture.componentRef.setInput('mediaItemId', 'photos1');
+    fixture.componentRef.setInput('fileName', 'dog.png');
+    fixture.componentRef.setInput('width', 250);
+    fixture.componentRef.setInput('height', 300);
+    fixture.componentRef.setInput('urls', MEDIA_URLS_PHOTO_1);
+    fixture.detectChanges();
+
+    fixture.debugElement
+      .query(By.css('[inViewport]'))
+      .triggerEventHandler('inViewportAction', { visible: true });
+    fixture.detectChanges();
+
+    expect(mockWebApiService.getMediaItemUrls).not.toHaveBeenCalled();
+
+    const image = fixture.nativeElement.querySelector(
+      '[data-testid="media-item-image"]',
+    );
+    expect(image.src).toEqual('http://www.google.com/photos/1');
   });
 
   [
@@ -117,12 +133,11 @@ describe('ImageComponent', () => {
     },
   ].forEach(({ event }) => {
     it(`should open image in new tab when user emits event ${event} on image`, () => {
-      mockWebApiService.getGPhotosMediaItem.and.returnValue(
-        of(toSuccess(G_MEDIA_ITEM_DETAILS_PHOTO_1)),
+      mockWebApiService.getMediaItemUrls.and.returnValue(
+        of(toSuccess(MEDIA_URLS_PHOTO_1)),
       );
       const fixture = TestBed.createComponent(ImageComponent);
       fixture.componentRef.setInput('mediaItemId', 'photos1');
-      fixture.componentRef.setInput('gPhotosMediaItemId', 'gPhotos1');
       fixture.componentRef.setInput('fileName', 'dog.png');
       fixture.componentRef.setInput('width', 250);
       fixture.componentRef.setInput('height', 300);
@@ -155,15 +170,14 @@ describe('ImageComponent', () => {
     },
   ].forEach(({ event }) => {
     it(`should emit selected with mediaItemId when user emits ${event} on image`, () => {
-      mockWebApiService.getGPhotosMediaItem.and.returnValue(
-        of(toSuccess(G_MEDIA_ITEM_DETAILS_PHOTO_1)),
+      mockWebApiService.getMediaItemUrls.and.returnValue(
+        of(toSuccess(MEDIA_URLS_PHOTO_1)),
       );
       const fixture = TestBed.createComponent(ImageComponent);
       const selectedSpy = jasmine.createSpy('selected');
       fixture.componentInstance.selected.subscribe(selectedSpy);
 
       fixture.componentRef.setInput('mediaItemId', 'photos1');
-      fixture.componentRef.setInput('gPhotosMediaItemId', 'gPhotos1');
       fixture.componentRef.setInput('fileName', 'dog.png');
       fixture.componentRef.setInput('width', 250);
       fixture.componentRef.setInput('height', 300);

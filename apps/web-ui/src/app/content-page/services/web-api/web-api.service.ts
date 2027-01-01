@@ -22,6 +22,7 @@ import {
   RawListMediaItemsResponse,
 } from './types/list-media-items';
 import {
+  GetMediaItemUrlsResponse,
   MediaItem,
   MediaItemDetailsApiResponse,
   RawMediaItemDetailsApiResponse,
@@ -78,6 +79,21 @@ export class WebApiService {
     const url = `${environment.webApiEndpoint}/api/v1/storage/gphotos/media-items/${request.gPhotosMediaItemId}`;
     return this.httpClient
       .get<GetGPhotosMediaItemDetailsResponse>(url, {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      })
+      .pipe(toResult());
+  }
+
+  /** Fetches direct media URLs (thumbnail, full, download) for a media item. */
+  getMediaItemUrls(
+    accessToken: string,
+    mediaItemId: string,
+  ): Observable<Result<GetMediaItemUrlsResponse>> {
+    const url = `${environment.webApiEndpoint}/api/v1/media-items/${mediaItemId}/urls`;
+    return this.httpClient
+      .get<GetMediaItemUrlsResponse>(url, {
         headers: {
           Authorization: `Bearer ${accessToken}`,
         },
@@ -312,6 +328,7 @@ export class WebApiService {
       fileName: rawDoc.fileName,
       hashCode: rawDoc.hashCode,
       gPhotosMediaItemId: rawDoc.gPhotosMediaItemId,
+      ...(rawDoc.urls ? { urls: rawDoc.urls } : {}),
       location: rawDoc.location,
       width: rawDoc.width,
       height: rawDoc.height,

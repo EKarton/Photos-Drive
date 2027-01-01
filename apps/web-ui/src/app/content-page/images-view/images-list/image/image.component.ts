@@ -12,8 +12,9 @@ import { InViewportModule } from 'ng-in-viewport';
 import { WINDOW } from '../../../../app.tokens';
 import { HasFailedPipe } from '../../../../shared/results/pipes/has-failed.pipe';
 import { IsPendingPipe } from '../../../../shared/results/pipes/is-pending.pipe';
+import { toSuccess } from '../../../../shared/results/results';
 import { mapResult } from '../../../../shared/results/utils/mapResult';
-import { GPhotosMediaItem } from '../../../services/web-api/types/gphotos-media-item';
+import { MediaItemUrls } from '../../../services/web-api/types/media-item';
 import { ImageStore } from './image.store';
 
 export interface ImageData {
@@ -32,10 +33,10 @@ export interface ImageData {
 })
 export class ImageComponent {
   readonly mediaItemId = input.required<string>();
-  readonly gPhotosMediaItemId = input.required<string>();
   readonly fileName = input.required<string>();
   readonly width = input.required<number>();
   readonly height = input.required<number>();
+  readonly urls = input<MediaItemUrls>();
 
   readonly selected = output<string>();
 
@@ -45,14 +46,17 @@ export class ImageComponent {
   private readonly isInViewport = signal(false);
 
   readonly imageDataResult = computed(() => {
-    const gMediaItemResult = this.imageStore.gPhotosMediaItem();
+    const inlineUrls = this.urls();
+    const urlsResult = inlineUrls
+      ? toSuccess(inlineUrls)
+      : this.imageStore.mediaItemUrls();
 
-    return mapResult(gMediaItemResult, (gMediaItem) => {
+    return mapResult(urlsResult, (mediaUrls) => {
       return {
-        baseUrl: gMediaItem.baseUrl!,
+        baseUrl: mediaUrls.thumbnailUrl,
         onClick: (event: MouseEvent) => {
           if (event.ctrlKey) {
-            this.openImageInNewTab(gMediaItem);
+            this.openImageInNewTab(mediaUrls);
           } else {
             this.selected.emit(this.mediaItemId());
           }
@@ -60,7 +64,7 @@ export class ImageComponent {
         onKeyDown: (event: KeyboardEvent) => {
           if (event.ctrlKey && event.key === 'Enter') {
             event.preventDefault();
-            this.openImageInNewTab(gMediaItem);
+            this.openImageInNewTab(mediaUrls);
           } else if (event.key === 'Enter') {
             event.preventDefault();
             this.selected.emit(this.mediaItemId());
@@ -72,8 +76,8 @@ export class ImageComponent {
 
   constructor() {
     effect(() => {
-      if (this.isInViewport()) {
-        this.imageStore.loadGPhotosMediaItemDetails(this.gPhotosMediaItemId());
+      if (this.isInViewport() && !this.urls()) {
+        this.imageStore.loadMediaItemUrls(this.mediaItemId());
       }
     });
   }
@@ -82,10 +86,7 @@ export class ImageComponent {
     this.isInViewport.set(visible);
   }
 
-  private openImageInNewTab(detail: GPhotosMediaItem) {
-    const width = detail.mediaMetadata.width;
-    const height = detail.mediaMetadata.height;
-    const fullPageUrl = `${detail.baseUrl}=w${width}-h${height}`;
-    this.window.open(fullPageUrl, '_blank');
+  private openImageInNewTab(mediaUrls: MediaItemUrls) {
+    this.window.open(mediaUrls.fullUrl, '_blank');
   }
 }

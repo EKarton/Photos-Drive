@@ -22,8 +22,7 @@ import { HasSucceededPipe } from '../../shared/results/pipes/has-succeeded.pipe'
 import { IsPendingPipe } from '../../shared/results/pipes/is-pending.pipe';
 import { Result, toPending } from '../../shared/results/results';
 import { combineResults2 } from '../../shared/results/utils/combineResults2';
-import { GPhotosMediaItem } from '../services/web-api/types/gphotos-media-item';
-import { MediaItem } from '../services/web-api/types/media-item';
+import { MediaItem, MediaItemUrls } from '../services/web-api/types/media-item';
 import { MediaViewerStore } from './media-viewer.store';
 
 /** The details to display to the UI. */
@@ -109,7 +108,7 @@ export class MediaViewerComponent implements OnInit, AfterViewInit {
         isWithinWindow && itemState
           ? combineResults2(
               itemState.mediaItemResult,
-              itemState.gMediaItemResult,
+              itemState.mediaItemUrlsResult,
               toMediaDetails,
             )
           : toPending<MediaDetails>();
@@ -293,12 +292,12 @@ export class MediaViewerComponent implements OnInit, AfterViewInit {
 
 function toMediaDetails(
   mediaItem: MediaItem,
-  gMediaItem: GPhotosMediaItem,
+  mediaItemUrls: MediaItemUrls,
 ): MediaDetails {
   return {
-    url: getUrl(gMediaItem),
-    downloadUrl: getDownloadUrl(gMediaItem),
-    mimeType: gMediaItem.mimeType,
+    url: mediaItemUrls.fullUrl,
+    downloadUrl: mediaItemUrls.downloadUrl,
+    mimeType: mediaItem.mimeType,
     imageAlt: `Image of ${mediaItem.fileName}`,
     fileName: mediaItem.fileName,
     formattedDate: mediaItem.dateTaken.toLocaleString(undefined, {
@@ -315,20 +314,4 @@ function toMediaDetails(
       ? `https://www.google.com/maps/place/${mediaItem.location.latitude},${mediaItem.location.longitude}`
       : undefined,
   };
-}
-
-function getUrl(gMediaItem: GPhotosMediaItem): string {
-  if (gMediaItem.mimeType.startsWith('image')) {
-    return `${gMediaItem.baseUrl}=w${gMediaItem.mediaMetadata.width}-h${gMediaItem.mediaMetadata.height}`;
-  }
-
-  return `${gMediaItem.baseUrl}=dv`;
-}
-
-function getDownloadUrl(gMediaItem: GPhotosMediaItem): string {
-  if (gMediaItem.mimeType.startsWith('image')) {
-    return `${gMediaItem.baseUrl}=d`;
-  }
-
-  return `${gMediaItem.baseUrl}=dv`;
 }
