@@ -10,13 +10,13 @@ import {
   toSuccess,
 } from '../../../../../../shared/results/results';
 import {
-  GetGPhotosMediaItemDetailsResponse,
-  GPhotosMediaItem,
-} from '../../../../../services/web-api/types/gphotos-media-item';
-import {
   MediaItem,
   MediaItemDetailsApiResponse,
 } from '../../../../../services/web-api/types/media-item';
+import {
+  GetStorageMediaItemDetailsResponse,
+  StorageMediaItemDetails,
+} from '../../../../../services/web-api/types/storage-media-item';
 import { WebApiService } from '../../../../../services/web-api/web-api.service';
 import { ImageMapMarkerComponent } from '../image-map-marker.component';
 
@@ -39,14 +39,13 @@ const MEDIA_ITEM: MediaItem = {
   mimeType: 'image/png',
 };
 
-const GPHOTOS_MEDIA_ITEM: GPhotosMediaItem = {
-  baseUrl: 'http://www.google.com/photos/1',
+const STORAGE_MEDIA_ITEM: StorageMediaItemDetails = {
+  thumbnailUrl: 'http://www.google.com/photos/1',
+  fullUrl: 'http://www.google.com/photos/1=w4032-h3024',
+  downloadUrl: 'http://www.google.com/photos/1=d',
   mimeType: 'image/png',
-  mediaMetadata: {
-    creationTime: '',
-    width: '4032',
-    height: '3024',
-  },
+  width: 4032,
+  height: 3024,
 };
 
 describe('ImageMapMarkerComponent', () => {
@@ -56,7 +55,7 @@ describe('ImageMapMarkerComponent', () => {
   beforeEach(async () => {
     mockWebApiService = jasmine.createSpyObj('WebApiService', [
       'getMediaItem',
-      'getGPhotosMediaItem',
+      'getStorageMediaItem',
     ]);
 
     await TestBed.configureTestingModule({
@@ -83,8 +82,8 @@ describe('ImageMapMarkerComponent', () => {
     mockWebApiService.getMediaItem.and.returnValue(
       of(toPending<MediaItemDetailsApiResponse>()),
     );
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
-      of(toPending<GetGPhotosMediaItemDetailsResponse>()),
+    mockWebApiService.getStorageMediaItem.and.returnValue(
+      of(toPending<GetStorageMediaItemDetailsResponse>()),
     );
 
     const fixture = TestBed.createComponent(ImageMapMarkerComponent);
@@ -101,8 +100,8 @@ describe('ImageMapMarkerComponent', () => {
     mockWebApiService.getMediaItem.and.returnValue(
       of(toFailure<MediaItemDetailsApiResponse>(new Error('Random error'))),
     );
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
-      of(toPending<GetGPhotosMediaItemDetailsResponse>()),
+    mockWebApiService.getStorageMediaItem.and.returnValue(
+      of(toPending<GetStorageMediaItemDetailsResponse>()),
     );
 
     const fixture = TestBed.createComponent(ImageMapMarkerComponent);
@@ -117,10 +116,10 @@ describe('ImageMapMarkerComponent', () => {
     expect(failedMessage).toBeTruthy();
   });
 
-  it('should fetch gphotos media item and render image when it is in viewport', () => {
+  it('should fetch storage media item and render image when it is in viewport', () => {
     mockWebApiService.getMediaItem.and.returnValue(of(toSuccess(MEDIA_ITEM)));
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
-      of(toSuccess(GPHOTOS_MEDIA_ITEM)),
+    mockWebApiService.getStorageMediaItem.and.returnValue(
+      of(toSuccess(STORAGE_MEDIA_ITEM)),
     );
 
     const fixture = TestBed.createComponent(ImageMapMarkerComponent);
@@ -137,9 +136,11 @@ describe('ImageMapMarkerComponent', () => {
       'mockAccessToken',
       MEDIA_ITEM_ID,
     );
-    expect(mockWebApiService.getGPhotosMediaItem).toHaveBeenCalledWith(
+    expect(mockWebApiService.getStorageMediaItem).toHaveBeenCalledWith(
       'mockAccessToken',
-      { gPhotosMediaItemId: GPHOTOS_MEDIA_ITEM_ID },
+      {
+        storageMediaItemId: GPHOTOS_MEDIA_ITEM_ID,
+      },
     );
   });
 
@@ -162,8 +163,8 @@ describe('ImageMapMarkerComponent', () => {
   ].forEach(({ event }) => {
     it(`should emit event when user emits event ${event} on image`, () => {
       mockWebApiService.getMediaItem.and.returnValue(of(toSuccess(MEDIA_ITEM)));
-      mockWebApiService.getGPhotosMediaItem.and.returnValue(
-        of(toSuccess(GPHOTOS_MEDIA_ITEM)),
+      mockWebApiService.getStorageMediaItem.and.returnValue(
+        of(toSuccess(STORAGE_MEDIA_ITEM)),
       );
       const fixture = TestBed.createComponent(ImageMapMarkerComponent);
       fixture.componentRef.setInput('mediaItemId', MEDIA_ITEM_ID);

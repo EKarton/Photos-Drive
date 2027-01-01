@@ -6,22 +6,27 @@ import { switchMap, tap } from 'rxjs/operators';
 import { authState } from '../../auth/store';
 import { Result, toPending } from '../../shared/results/results';
 import { switchMapResultToResultRxJs } from '../../shared/results/rxjs/switchMapResultToResultRxJs';
-import { GetGPhotosMediaItemDetailsResponse } from '../services/web-api/types/gphotos-media-item';
-import { GPhotosMediaItem } from '../services/web-api/types/gphotos-media-item';
-import { MediaItemDetailsApiResponse } from '../services/web-api/types/media-item';
-import { MediaItem } from '../services/web-api/types/media-item';
+import {
+  getStorageMediaItemId,
+  MediaItem,
+  MediaItemDetailsApiResponse,
+} from '../services/web-api/types/media-item';
+import {
+  GetStorageMediaItemDetailsResponse,
+  StorageMediaItemDetails,
+} from '../services/web-api/types/storage-media-item';
 import { WebApiService } from '../services/web-api/web-api.service';
 
 /** The state definition for {@code MediaViewerStore} */
 export interface MediaViewerState {
   mediaItemResult: Result<MediaItem>;
-  gMediaItemResult: Result<GPhotosMediaItem>;
+  storageMediaItemResult: Result<StorageMediaItemDetails>;
 }
 
 /** The initial state for the {@code MediaViewerStore} */
 export const INITIAL_STATE: MediaViewerState = {
   mediaItemResult: toPending(),
-  gMediaItemResult: toPending(),
+  storageMediaItemResult: toPending(),
 };
 
 /** A component store for the {@code MediaViewerComponent} */
@@ -37,32 +42,8 @@ export class MediaViewerStore extends ComponentStore<MediaViewerState> {
   readonly mediaItemResult = this.selectSignal(
     (state) => state.mediaItemResult,
   );
-  readonly gMediaItemResult = this.selectSignal(
-    (state) => state.gMediaItemResult,
-  );
-
-  private readonly clearStates = this.updater((): MediaViewerState => ({
-    ...INITIAL_STATE,
-  }));
-
-  private readonly setMediaItemResult = this.updater(
-    (
-      state: MediaViewerState,
-      response: Result<MediaItemDetailsApiResponse>,
-    ): MediaViewerState => ({
-      ...state,
-      mediaItemResult: response,
-    }),
-  );
-
-  private readonly setGMediaItemResult = this.updater(
-    (
-      state: MediaViewerState,
-      response: Result<GetGPhotosMediaItemDetailsResponse>,
-    ): MediaViewerState => ({
-      ...state,
-      gMediaItemResult: response,
-    }),
+  readonly storageMediaItemResult = this.selectSignal(
+    (state) => state.storageMediaItemResult,
   );
 
   readonly loadDetails = this.effect<string>((mediaItemId$) =>
@@ -80,12 +61,12 @@ export class MediaViewerStore extends ComponentStore<MediaViewerState> {
                 ),
                 switchMapResultToResultRxJs((mediaItem) => {
                   return this.webApiService
-                    .getGPhotosMediaItem(accessToken, {
-                      gPhotosMediaItemId: mediaItem.gPhotosMediaItemId,
+                    .getStorageMediaItem(accessToken, {
+                      storageMediaItemId: getStorageMediaItemId(mediaItem),
                     })
                     .pipe(
-                      tap((gMediaItemResult) =>
-                        this.setGMediaItemResult(gMediaItemResult),
+                      tap((storageMediaItemResult) =>
+                        this.setStorageMediaItemResult(storageMediaItemResult),
                       ),
                     );
                 }),
@@ -94,5 +75,29 @@ export class MediaViewerStore extends ComponentStore<MediaViewerState> {
         );
       }),
     ),
+  );
+
+  private readonly clearStates = this.updater((): MediaViewerState => ({
+    ...INITIAL_STATE,
+  }));
+
+  private readonly setMediaItemResult = this.updater(
+    (
+      state: MediaViewerState,
+      response: Result<MediaItemDetailsApiResponse>,
+    ): MediaViewerState => ({
+      ...state,
+      mediaItemResult: response,
+    }),
+  );
+
+  private readonly setStorageMediaItemResult = this.updater(
+    (
+      state: MediaViewerState,
+      response: Result<GetStorageMediaItemDetailsResponse>,
+    ): MediaViewerState => ({
+      ...state,
+      storageMediaItemResult: response,
+    }),
   );
 }

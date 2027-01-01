@@ -5,10 +5,14 @@ import { of } from 'rxjs';
 import { NAVIGATOR } from '../../../app.tokens';
 import { authState } from '../../../auth/store';
 import { toPending, toSuccess } from '../../../shared/results/results';
-import { GetGPhotosMediaItemDetailsResponse } from '../../services/web-api/types/gphotos-media-item';
-import { GPhotosMediaItem } from '../../services/web-api/types/gphotos-media-item';
-import { MediaItemDetailsApiResponse } from '../../services/web-api/types/media-item';
-import { MediaItem } from '../../services/web-api/types/media-item';
+import {
+  MediaItem,
+  MediaItemDetailsApiResponse,
+} from '../../services/web-api/types/media-item';
+import {
+  GetStorageMediaItemDetailsResponse,
+  StorageMediaItemDetails,
+} from '../../services/web-api/types/storage-media-item';
 import { WebApiService } from '../../services/web-api/web-api.service';
 import { dialogsActions, dialogsState } from '../../store/dialogs';
 import { MediaViewerComponent } from '../media-viewer.component';
@@ -29,14 +33,13 @@ const MEDIA_ITEM_IMAGE: MediaItem = {
   mimeType: 'image/png',
 };
 
-const GPHOTOS_MEDIA_ITEM_IMAGE: GPhotosMediaItem = {
-  baseUrl: 'http://www.google.com/photos/1',
+const STORAGE_MEDIA_ITEM_IMAGE: StorageMediaItemDetails = {
+  thumbnailUrl: 'http://www.google.com/photos/1',
+  fullUrl: 'http://www.google.com/photos/1=w200-h300',
+  downloadUrl: 'http://www.google.com/photos/1=d',
   mimeType: 'image/png',
-  mediaMetadata: {
-    creationTime: '',
-    width: '200',
-    height: '300',
-  },
+  width: 200,
+  height: 300,
 };
 
 const MEDIA_ITEM_VIDEO: MediaItem = {
@@ -54,14 +57,13 @@ const MEDIA_ITEM_VIDEO: MediaItem = {
   mimeType: 'video/mp4',
 };
 
-const GPHOTOS_MEDIA_ITEM_VIDEO: GPhotosMediaItem = {
-  baseUrl: 'http://www.google.com/videos/1',
+const STORAGE_MEDIA_ITEM_VIDEO: StorageMediaItemDetails = {
+  thumbnailUrl: 'http://www.google.com/videos/1',
+  fullUrl: 'http://www.google.com/videos/1=dv',
+  downloadUrl: 'http://www.google.com/videos/1=dv',
   mimeType: 'video/mp4',
-  mediaMetadata: {
-    creationTime: '',
-    width: '200',
-    height: '300',
-  },
+  width: 200,
+  height: 300,
 };
 
 const MEDIA_ITEM_AUDIO: MediaItem = {
@@ -75,12 +77,11 @@ const MEDIA_ITEM_AUDIO: MediaItem = {
   mimeType: 'audio/mp3',
 };
 
-const GPHOTOS_MEDIA_ITEM_AUDIO: GPhotosMediaItem = {
-  baseUrl: 'http://www.google.com/audio/1',
+const STORAGE_MEDIA_ITEM_AUDIO: StorageMediaItemDetails = {
+  thumbnailUrl: 'http://www.google.com/audio/1',
+  fullUrl: 'http://www.google.com/audio/1',
+  downloadUrl: 'http://www.google.com/audio/1',
   mimeType: 'audio/mp3',
-  mediaMetadata: {
-    creationTime: '',
-  },
 };
 
 describe('MediaViewerComponent', () => {
@@ -94,7 +95,7 @@ describe('MediaViewerComponent', () => {
     mockNavigator = jasmine.createSpyObj(Navigator, ['canShare', 'share']);
     mockWebApiService = jasmine.createSpyObj('WebApiService', [
       'getMediaItem',
-      'getGPhotosMediaItem',
+      'getStorageMediaItem',
     ]);
 
     await TestBed.configureTestingModule({
@@ -132,8 +133,8 @@ describe('MediaViewerComponent', () => {
     mockWebApiService.getMediaItem.and.returnValue(
       of(toPending<MediaItemDetailsApiResponse>()),
     );
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
-      of(toPending<GetGPhotosMediaItemDetailsResponse>()),
+    mockWebApiService.getStorageMediaItem.and.returnValue(
+      of(toPending<GetStorageMediaItemDetailsResponse>()),
     );
     store.setState({
       [dialogsState.FEATURE_KEY]: {
@@ -142,11 +143,9 @@ describe('MediaViewerComponent', () => {
     });
     store.refreshState();
 
-    // Assert dialog is open
     const dialog = fixture.nativeElement.querySelector('dialog');
     expect(dialog.open).toBeTrue();
 
-    // Assert spinner is present
     const spinner = fixture.nativeElement.querySelector('.loading-spinner');
     expect(spinner).toBeTruthy();
   });
@@ -155,8 +154,8 @@ describe('MediaViewerComponent', () => {
     mockWebApiService.getMediaItem.and.returnValue(
       of(toSuccess(MEDIA_ITEM_AUDIO)),
     );
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
-      of(toSuccess(GPHOTOS_MEDIA_ITEM_AUDIO)),
+    mockWebApiService.getStorageMediaItem.and.returnValue(
+      of(toSuccess(STORAGE_MEDIA_ITEM_AUDIO)),
     );
 
     store.setState({
@@ -167,11 +166,9 @@ describe('MediaViewerComponent', () => {
     store.refreshState();
     fixture.autoDetectChanges();
 
-    // Assert dialog is open
     const dialog = fixture.nativeElement.querySelector('dialog');
     expect(dialog.open).toBeTrue();
 
-    // Assert error message on content viewer is present
     const errorMessage = fixture.nativeElement.querySelector(
       '[data-testid="media-viewer-unknown"]',
     );
@@ -184,8 +181,8 @@ describe('MediaViewerComponent', () => {
     mockWebApiService.getMediaItem.and.returnValue(
       of(toSuccess(MEDIA_ITEM_IMAGE)),
     );
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
-      of(toSuccess(GPHOTOS_MEDIA_ITEM_IMAGE)),
+    mockWebApiService.getStorageMediaItem.and.returnValue(
+      of(toSuccess(STORAGE_MEDIA_ITEM_IMAGE)),
     );
 
     store.setState({
@@ -196,17 +193,14 @@ describe('MediaViewerComponent', () => {
     store.refreshState();
     fixture.autoDetectChanges();
 
-    // Assert dialog is open
     const dialog = fixture.nativeElement.querySelector('dialog');
     expect(dialog.open).toBeTrue();
 
-    // Assert formatted text is correct
     const formattedText = fixture.nativeElement.querySelector(
       '[data-testid="media-viewer-formatted-date-text"]',
     );
     expect(formattedText.textContent!.trim()).toBeTruthy();
 
-    // Assert the new window button is present
     const newWindowButton = fixture.nativeElement.querySelector(
       '[data-testid="media-viewer-new-window-button"]',
     );
@@ -215,13 +209,11 @@ describe('MediaViewerComponent', () => {
       'http://www.google.com/photos/1=w200-h300',
     );
 
-    // Assert the share button is present
     const shareButton = fixture.nativeElement.querySelector(
       '[data-testid="media-viewer-share-button"]',
     );
     expect(shareButton).toBeTruthy();
 
-    // Assert the download button is present
     const downloadButton = fixture.nativeElement.querySelector(
       '[data-testid="media-viewer-download-button"]',
     );
@@ -231,13 +223,11 @@ describe('MediaViewerComponent', () => {
     );
     expect(downloadButton.getAttribute('download')).toEqual('dog.png');
 
-    // Assert the close dialog button is present
     const closeDialogButton = fixture.nativeElement.querySelector(
       '[data-testid="media-viewer-close-button"]',
     );
     expect(closeDialogButton).toBeTruthy();
 
-    // Assert the image is present
     const image = fixture.nativeElement.querySelector(
       '[data-testid="media-viewer-image"]',
     );
@@ -245,7 +235,6 @@ describe('MediaViewerComponent', () => {
       'http://www.google.com/photos/1=w200-h300',
     );
 
-    // Assert the location text is present
     const locationText = fixture.nativeElement.querySelector(
       '[data-testid="media-viewer-location-text"]',
     );
@@ -256,8 +245,8 @@ describe('MediaViewerComponent', () => {
     mockWebApiService.getMediaItem.and.returnValue(
       of(toSuccess(MEDIA_ITEM_VIDEO)),
     );
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
-      of(toSuccess(GPHOTOS_MEDIA_ITEM_VIDEO)),
+    mockWebApiService.getStorageMediaItem.and.returnValue(
+      of(toSuccess(STORAGE_MEDIA_ITEM_VIDEO)),
     );
     store.setState({
       [dialogsState.FEATURE_KEY]: {
@@ -267,17 +256,14 @@ describe('MediaViewerComponent', () => {
     store.refreshState();
     fixture.autoDetectChanges();
 
-    // Assert dialog is open
     const dialog = fixture.nativeElement.querySelector('dialog');
     expect(dialog.open).toBeTrue();
 
-    // Assert formatted text is correct
     const formattedText = fixture.nativeElement.querySelector(
       '[data-testid="media-viewer-formatted-date-text"]',
     );
     expect(formattedText.textContent!.trim()).toBeTruthy();
 
-    // Assert the new window button is present
     const newWindowButton = fixture.nativeElement.querySelector(
       '[data-testid="media-viewer-new-window-button"]',
     );
@@ -286,13 +272,11 @@ describe('MediaViewerComponent', () => {
       'http://www.google.com/videos/1=dv',
     );
 
-    // Assert the share button is present
     const shareButton = fixture.nativeElement.querySelector(
       '[data-testid="media-viewer-share-button"]',
     );
     expect(shareButton).toBeTruthy();
 
-    // Assert the download button is present
     const downloadButton = fixture.nativeElement.querySelector(
       '[data-testid="media-viewer-download-button"]',
     );
@@ -302,19 +286,16 @@ describe('MediaViewerComponent', () => {
     );
     expect(downloadButton.getAttribute('download')).toEqual('dog.mp4');
 
-    // Assert the close dialog button is present
     const closeDialogButton = fixture.nativeElement.querySelector(
       '[data-testid="media-viewer-close-button"]',
     );
     expect(closeDialogButton).toBeTruthy();
 
-    // Assert the video is present
     const video = fixture.nativeElement.querySelector(
       '[data-testid="media-viewer-video"]',
     );
     expect(video).toBeTruthy();
 
-    // Assert the location text is present
     const locationText = fixture.nativeElement.querySelector(
       '[data-testid="media-viewer-location-text"]',
     );
@@ -330,8 +311,8 @@ describe('MediaViewerComponent', () => {
         }),
       ),
     );
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
-      of(toSuccess(GPHOTOS_MEDIA_ITEM_IMAGE)),
+    mockWebApiService.getStorageMediaItem.and.returnValue(
+      of(toSuccess(STORAGE_MEDIA_ITEM_IMAGE)),
     );
     store.setState({
       [dialogsState.FEATURE_KEY]: {
@@ -341,7 +322,6 @@ describe('MediaViewerComponent', () => {
     store.refreshState();
     fixture.autoDetectChanges();
 
-    // Assert the location text is not present
     const locationText = fixture.nativeElement.querySelector(
       '[data-testid="media-viewer-location-text"]',
     );
@@ -354,8 +334,8 @@ describe('MediaViewerComponent', () => {
     mockWebApiService.getMediaItem.and.returnValue(
       of(toSuccess(MEDIA_ITEM_IMAGE)),
     );
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
-      of(toSuccess(GPHOTOS_MEDIA_ITEM_IMAGE)),
+    mockWebApiService.getStorageMediaItem.and.returnValue(
+      of(toSuccess(STORAGE_MEDIA_ITEM_IMAGE)),
     );
     store.setState({
       [dialogsState.FEATURE_KEY]: {
@@ -383,8 +363,8 @@ describe('MediaViewerComponent', () => {
     mockWebApiService.getMediaItem.and.returnValue(
       of(toSuccess(MEDIA_ITEM_VIDEO)),
     );
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
-      of(toSuccess(GPHOTOS_MEDIA_ITEM_VIDEO)),
+    mockWebApiService.getStorageMediaItem.and.returnValue(
+      of(toSuccess(STORAGE_MEDIA_ITEM_VIDEO)),
     );
     store.setState({
       [dialogsState.FEATURE_KEY]: {
@@ -412,8 +392,8 @@ describe('MediaViewerComponent', () => {
     mockWebApiService.getMediaItem.and.returnValue(
       of(toSuccess(MEDIA_ITEM_IMAGE)),
     );
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
-      of(toSuccess(GPHOTOS_MEDIA_ITEM_IMAGE)),
+    mockWebApiService.getStorageMediaItem.and.returnValue(
+      of(toSuccess(STORAGE_MEDIA_ITEM_IMAGE)),
     );
     store.setState({
       [dialogsState.FEATURE_KEY]: {
@@ -435,8 +415,8 @@ describe('MediaViewerComponent', () => {
     mockWebApiService.getMediaItem.and.returnValue(
       of(toSuccess(MEDIA_ITEM_IMAGE)),
     );
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
-      of(toSuccess(GPHOTOS_MEDIA_ITEM_IMAGE)),
+    mockWebApiService.getStorageMediaItem.and.returnValue(
+      of(toSuccess(STORAGE_MEDIA_ITEM_IMAGE)),
     );
     store.setState({
       [dialogsState.FEATURE_KEY]: {

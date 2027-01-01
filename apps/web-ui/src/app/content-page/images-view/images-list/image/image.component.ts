@@ -14,7 +14,7 @@ import { HasFailedPipe } from '../../../../shared/results/pipes/has-failed.pipe'
 import { IsPendingPipe } from '../../../../shared/results/pipes/is-pending.pipe';
 import { mapResult } from '../../../../shared/results/utils/mapResult';
 import { MediaViewerRequest } from '../../../media-viewer/media-viewer.request';
-import { GPhotosMediaItem } from '../../../services/web-api/types/gphotos-media-item';
+import { StorageMediaItemDetails } from '../../../services/web-api/types/storage-media-item';
 import { dialogsActions } from '../../../store/dialogs';
 import { ImageStore } from './image.store';
 
@@ -46,14 +46,14 @@ export class ImageComponent {
   private readonly isInViewport = signal(false);
 
   readonly imageDataResult = computed(() => {
-    const gMediaItemResult = this.imageStore.gPhotosMediaItem();
+    const storageDetailsResult = this.imageStore.storageMediaItem();
 
-    return mapResult(gMediaItemResult, (gMediaItem) => {
+    return mapResult(storageDetailsResult, (storageDetails) => {
       return {
-        baseUrl: gMediaItem.baseUrl!,
+        baseUrl: storageDetails.thumbnailUrl,
         onClick: (event: MouseEvent) => {
           if (event.ctrlKey) {
-            this.openImageInNewTab(gMediaItem);
+            this.openImageInNewTab(storageDetails);
           } else {
             this.openImageInDialog(this.mediaItemId());
           }
@@ -61,7 +61,7 @@ export class ImageComponent {
         onKeyDown: (event: KeyboardEvent) => {
           if (event.ctrlKey && event.key === 'Enter') {
             event.preventDefault();
-            this.openImageInNewTab(gMediaItem);
+            this.openImageInNewTab(storageDetails);
           } else if (event.key === 'Enter') {
             event.preventDefault();
             this.openImageInDialog(this.mediaItemId());
@@ -74,7 +74,9 @@ export class ImageComponent {
   constructor() {
     effect(() => {
       if (this.isInViewport()) {
-        this.imageStore.loadGPhotosMediaItemDetails(this.gPhotosMediaItemId());
+        this.imageStore.loadStorageMediaItemDetails({
+          storageMediaItemId: this.gPhotosMediaItemId(),
+        });
       }
     });
   }
@@ -83,11 +85,8 @@ export class ImageComponent {
     this.isInViewport.set(visible);
   }
 
-  private openImageInNewTab(detail: GPhotosMediaItem) {
-    const width = detail.mediaMetadata.width;
-    const height = detail.mediaMetadata.height;
-    const fullPageUrl = `${detail.baseUrl}=w${width}-h${height}`;
-    this.window.open(fullPageUrl, '_blank');
+  private openImageInNewTab(detail: StorageMediaItemDetails) {
+    this.window.open(detail.fullUrl, '_blank');
   }
 
   private openImageInDialog(mediaItemId: string) {

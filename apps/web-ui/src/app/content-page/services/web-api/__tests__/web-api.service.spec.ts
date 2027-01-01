@@ -20,8 +20,10 @@ import { ListMediaItemsResponse } from '../types/list-media-items';
 import { ListMediaItemsRequest } from '../types/list-media-items';
 import { ListMediaItemsSortDirection } from '../types/list-media-items';
 import { ListMediaItemsSortByFields } from '../types/list-media-items';
+import { getStorageMediaItemId } from '../types/media-item';
 import { SampleMediaItemsResponse } from '../types/sample-media-items';
 import { SampleMediaItemsRequest } from '../types/sample-media-items';
+import { GetStorageMediaItemDetailsResponse } from '../types/storage-media-item';
 import { WebApiService } from '../web-api.service';
 
 describe('WebApiService', () => {
@@ -111,6 +113,65 @@ describe('WebApiService', () => {
       );
       req.flush(mockResponse);
     });
+
+    it('should fetch Cloudinary-backed media item details', () => {
+      const mediaItemId = 'media456';
+      const mockResponse = {
+        id: mediaItemId,
+        fileName: 'cloud.jpg',
+        hashCode: 'def456',
+        cloudinaryMediaItemId: 'cld1:image:pd_abc',
+        width: 400,
+        height: 600,
+        dateTaken: '2024-05-27T13:17:46.000Z',
+        mimeType: 'image/jpeg',
+      };
+
+      service
+        .getMediaItem('authToken123', mediaItemId)
+        .subscribe((response) => {
+          expect(response).toEqual(
+            toSuccess({
+              id: mediaItemId,
+              fileName: 'cloud.jpg',
+              hashCode: 'def456',
+              cloudinaryMediaItemId: 'cld1:image:pd_abc',
+              location: undefined,
+              width: 400,
+              height: 600,
+              dateTaken: new Date('2024-05-27T13:17:46.000Z'),
+              mimeType: 'image/jpeg',
+            }),
+          );
+        });
+
+      const req = httpMock.expectOne(
+        `${environment.webApiEndpoint}/api/v1/media-items/${mediaItemId}`,
+      );
+      expect(req.request.method).toBe('GET');
+      req.flush(mockResponse);
+    });
+  });
+
+  describe('getStorageMediaItemId()', () => {
+    it('prefers cloudinaryMediaItemId when both providers are present', () => {
+      expect(
+        getStorageMediaItemId({
+          gPhotosMediaItemId: 'gp1:m1',
+          cloudinaryMediaItemId: 'cld1:image:pd_1',
+        }),
+      ).toEqual('cld1:image:pd_1');
+    });
+
+    it('falls back to gPhotosMediaItemId when cloudinaryMediaItemId is absent', () => {
+      expect(getStorageMediaItemId({ gPhotosMediaItemId: 'gp1:m1' })).toEqual(
+        'gp1:m1',
+      );
+    });
+
+    it('returns empty string when no storage ID is set', () => {
+      expect(getStorageMediaItemId({})).toEqual('');
+    });
   });
 
   describe('getGPhotosMediaItem', () => {
@@ -142,6 +203,34 @@ describe('WebApiService', () => {
 
       const req = httpMock.expectOne(
         `${environment.webApiEndpoint}/api/v1/storage/gphotos/media-items/${gPhotosMediaItemId}`,
+      );
+      expect(req.request.method).toBe('GET');
+      expect(req.request.headers.get('Authorization')).toEqual(
+        'Bearer authToken123',
+      );
+      req.flush(mockResponse);
+    });
+  });
+
+  describe('getStorageMediaItem', () => {
+    it('should fetch provider-agnostic storage media item details', () => {
+      const mockResponse: GetStorageMediaItemDetailsResponse = {
+        thumbnailUrl: 'https://res.cloudinary.com/demo/thumb.jpg',
+        fullUrl: 'https://res.cloudinary.com/demo/full.jpg',
+        downloadUrl: 'https://res.cloudinary.com/demo/download.jpg',
+        mimeType: 'image/jpeg',
+      };
+
+      service
+        .getStorageMediaItem('authToken123', {
+          storageMediaItemId: 'cld1:image:pd_123',
+        })
+        .subscribe((response) => {
+          expect(response).toEqual(toSuccess(mockResponse));
+        });
+
+      const req = httpMock.expectOne(
+        `${environment.webApiEndpoint}/api/v1/storage/media-items/cld1:image:pd_123`,
       );
       expect(req.request.method).toBe('GET');
       expect(req.request.headers.get('Authorization')).toEqual(

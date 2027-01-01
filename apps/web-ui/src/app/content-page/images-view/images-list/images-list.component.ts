@@ -20,6 +20,7 @@ import {
   ListMediaItemsLocationRange,
   ListMediaItemsSortBy,
 } from '../../services/web-api/types/list-media-items';
+import { getStorageMediaItemId } from '../../services/web-api/types/media-item';
 import { ImageComponent } from './image/image.component';
 import { ImagesListStore } from './images-list.store';
 
@@ -104,7 +105,7 @@ export class ImagesListComponent implements AfterViewInit, OnDestroy {
   readonly images = computed(() => {
     return this.componentStore.mediaItems().map((mediaItem) => ({
       id: mediaItem.id,
-      gPhotosMediaItemId: mediaItem.gPhotosMediaItemId,
+      gPhotosMediaItemId: getStorageMediaItemId(mediaItem),
       fileName: mediaItem.fileName,
       width: this.columnWidth(),
       height: (mediaItem.height / mediaItem.width) * this.columnWidth(),

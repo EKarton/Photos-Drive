@@ -12,12 +12,12 @@ import {
   toPending,
   toSuccess,
 } from '../../../../shared/results/results';
-import { GPhotosMediaItem } from '../../../services/web-api/types/gphotos-media-item';
 import {
   ListMediaItemsResponse,
   ListMediaItemsSortByFields,
   ListMediaItemsSortDirection,
 } from '../../../services/web-api/types/list-media-items';
+import { StorageMediaItemDetails } from '../../../services/web-api/types/storage-media-item';
 import { WebApiService } from '../../../services/web-api/web-api.service';
 import { dialogsState } from '../../../store/dialogs';
 import { ImagesListComponent } from '../images-list.component';
@@ -63,34 +63,31 @@ const PAGE_2: ListMediaItemsResponse = {
   ],
 };
 
-const GMEDIA_ITEM_DETAILS_PHOTO_1: GPhotosMediaItem = {
-  baseUrl: 'https://www.google.com/photos/1',
+const STORAGE_DETAILS_PHOTO_1: StorageMediaItemDetails = {
+  thumbnailUrl: 'https://www.google.com/photos/1',
+  fullUrl: 'https://www.google.com/photos/1=w4032-h3024',
+  downloadUrl: 'https://www.google.com/photos/1=d',
   mimeType: 'image/jpeg',
-  mediaMetadata: {
-    creationTime: '',
-    width: '4032',
-    height: '3024',
-  },
+  width: 4032,
+  height: 3024,
 };
 
-const GMEDIA_ITEM_DETAILS_PHOTO_2: GPhotosMediaItem = {
-  baseUrl: 'https://www.google.com/photos/2',
+const STORAGE_DETAILS_PHOTO_2: StorageMediaItemDetails = {
+  thumbnailUrl: 'https://www.google.com/photos/2',
+  fullUrl: 'https://www.google.com/photos/2=w4032-h3024',
+  downloadUrl: 'https://www.google.com/photos/2=d',
   mimeType: 'image/jpeg',
-  mediaMetadata: {
-    creationTime: '',
-    width: '4032',
-    height: '3024',
-  },
+  width: 4032,
+  height: 3024,
 };
 
-const GMEDIA_ITEM_DETAILS_PHOTO_3: GPhotosMediaItem = {
-  baseUrl: 'https://www.google.com/photos/3',
+const STORAGE_DETAILS_PHOTO_3: StorageMediaItemDetails = {
+  thumbnailUrl: 'https://www.google.com/photos/3',
+  fullUrl: 'https://www.google.com/photos/3=w4032-h3024',
+  downloadUrl: 'https://www.google.com/photos/3=d',
   mimeType: 'image/jpeg',
-  mediaMetadata: {
-    creationTime: '',
-    width: '4032',
-    height: '3024',
-  },
+  width: 4032,
+  height: 3024,
 };
 
 describe('ImagesListComponent', () => {
@@ -100,16 +97,16 @@ describe('ImagesListComponent', () => {
   beforeEach(async () => {
     mockWebApiService = jasmine.createSpyObj('WebApiService', [
       'listMediaItems',
-      'getGPhotosMediaItem',
+      'getStorageMediaItem',
     ]);
     mockWebApiService.listMediaItems.and.returnValues(
       of(toSuccess(PAGE_1)),
       of(toSuccess(PAGE_2)),
     );
-    mockWebApiService.getGPhotosMediaItem.and.returnValues(
-      of(toSuccess(GMEDIA_ITEM_DETAILS_PHOTO_1)),
-      of(toSuccess(GMEDIA_ITEM_DETAILS_PHOTO_2)),
-      of(toSuccess(GMEDIA_ITEM_DETAILS_PHOTO_3)),
+    mockWebApiService.getStorageMediaItem.and.returnValues(
+      of(toSuccess(STORAGE_DETAILS_PHOTO_1)),
+      of(toSuccess(STORAGE_DETAILS_PHOTO_2)),
+      of(toSuccess(STORAGE_DETAILS_PHOTO_3)),
     );
 
     await TestBed.configureTestingModule({

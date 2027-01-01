@@ -7,20 +7,21 @@ import { WINDOW } from '../../../../../app.tokens';
 import { authState } from '../../../../../auth/store';
 import { toPending, toSuccess } from '../../../../../shared/results/results';
 import { MediaViewerRequest } from '../../../../media-viewer/media-viewer.request';
-import { GetGPhotosMediaItemDetailsResponse } from '../../../../services/web-api/types/gphotos-media-item';
-import { GPhotosMediaItem } from '../../../../services/web-api/types/gphotos-media-item';
+import {
+  GetStorageMediaItemDetailsResponse,
+  StorageMediaItemDetails,
+} from '../../../../services/web-api/types/storage-media-item';
 import { WebApiService } from '../../../../services/web-api/web-api.service';
 import { dialogsActions, dialogsState } from '../../../../store/dialogs';
 import { ImageComponent } from '../image.component';
 
-const G_MEDIA_ITEM_DETAILS_PHOTO_1: GPhotosMediaItem = {
-  baseUrl: 'http://www.google.com/photos/1',
+const STORAGE_DETAILS_PHOTO_1: StorageMediaItemDetails = {
+  thumbnailUrl: 'http://www.google.com/photos/1',
+  fullUrl: 'http://www.google.com/photos/1=w4032-h3024',
+  downloadUrl: 'http://www.google.com/photos/1=d',
   mimeType: 'image/jpeg',
-  mediaMetadata: {
-    creationTime: '',
-    width: '4032',
-    height: '3024',
-  },
+  width: 4032,
+  height: 3024,
 };
 
 describe('ImageComponent', () => {
@@ -30,7 +31,7 @@ describe('ImageComponent', () => {
 
   beforeEach(async () => {
     mockWebApiService = jasmine.createSpyObj('WebApiService', [
-      'getGPhotosMediaItem',
+      'getStorageMediaItem',
     ]);
 
     await TestBed.configureTestingModule({
@@ -62,8 +63,8 @@ describe('ImageComponent', () => {
   });
 
   it('should render skeleton when media item is not loaded yet', () => {
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
-      of(toPending<GetGPhotosMediaItemDetailsResponse>()),
+    mockWebApiService.getStorageMediaItem.and.returnValue(
+      of(toPending<GetStorageMediaItemDetailsResponse>()),
     );
 
     const fixture = TestBed.createComponent(ImageComponent);
@@ -80,9 +81,9 @@ describe('ImageComponent', () => {
     expect(spinner).toBeTruthy();
   });
 
-  it('should fetch gphotos media item and render image when it is in viewport', () => {
-    mockWebApiService.getGPhotosMediaItem.and.returnValue(
-      of(toSuccess(G_MEDIA_ITEM_DETAILS_PHOTO_1)),
+  it('should fetch storage media item and render image when it is in viewport', () => {
+    mockWebApiService.getStorageMediaItem.and.returnValue(
+      of(toSuccess(STORAGE_DETAILS_PHOTO_1)),
     );
     const fixture = TestBed.createComponent(ImageComponent);
     fixture.componentRef.setInput('mediaItemId', 'photos1');
@@ -95,16 +96,15 @@ describe('ImageComponent', () => {
     fixture.componentInstance.setIsInViewport(true);
     fixture.detectChanges();
 
-    expect(mockWebApiService.getGPhotosMediaItem).toHaveBeenCalledWith(
+    expect(mockWebApiService.getStorageMediaItem).toHaveBeenCalledWith(
       'mockAccessToken',
-      { gPhotosMediaItemId: 'gPhotos1' },
+      { storageMediaItemId: 'gPhotos1' },
     );
 
     const image = fixture.nativeElement.querySelector(
       '[data-testid="media-item-image"]',
     );
     expect(image.src).toEqual('http://www.google.com/photos/1');
-    expect(image.width).toEqual(250);
     expect(image.width).toEqual(250);
   });
 
@@ -121,8 +121,8 @@ describe('ImageComponent', () => {
     },
   ].forEach(({ event }) => {
     it(`should dispatch request to open image in new tab when user emits event ${event} on image`, () => {
-      mockWebApiService.getGPhotosMediaItem.and.returnValue(
-        of(toSuccess(G_MEDIA_ITEM_DETAILS_PHOTO_1)),
+      mockWebApiService.getStorageMediaItem.and.returnValue(
+        of(toSuccess(STORAGE_DETAILS_PHOTO_1)),
       );
       const fixture = TestBed.createComponent(ImageComponent);
       fixture.componentRef.setInput('mediaItemId', 'photos1');
@@ -157,8 +157,8 @@ describe('ImageComponent', () => {
     },
   ].forEach(({ event }) => {
     it(`should dispatch request to open media viewer when user emits ${event} on image`, () => {
-      mockWebApiService.getGPhotosMediaItem.and.returnValue(
-        of(toSuccess(G_MEDIA_ITEM_DETAILS_PHOTO_1)),
+      mockWebApiService.getStorageMediaItem.and.returnValue(
+        of(toSuccess(STORAGE_DETAILS_PHOTO_1)),
       );
       const fixture = TestBed.createComponent(ImageComponent);
       fixture.componentRef.setInput('mediaItemId', 'photos1');

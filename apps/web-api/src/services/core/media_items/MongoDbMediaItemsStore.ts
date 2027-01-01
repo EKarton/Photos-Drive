@@ -284,8 +284,18 @@ export class MongoDbMediaItemsStore implements MediaItemsStore {
     const mediaItem: MediaItem = {
       id,
       file_name: doc['file_name'],
-      gphotos_client_id: doc['gphotos_client_id'],
-      gphotos_media_item_id: doc['gphotos_media_item_id'],
+      ...(doc['gphotos_client_id'] !== undefined
+        ? { gphotos_client_id: doc['gphotos_client_id'] }
+        : {}),
+      ...(doc['gphotos_media_item_id'] !== undefined
+        ? { gphotos_media_item_id: doc['gphotos_media_item_id'] }
+        : {}),
+      ...(doc['cloudinary_client_id'] !== undefined
+        ? { cloudinary_client_id: doc['cloudinary_client_id'] }
+        : {}),
+      ...(doc['cloudinary_media_item_id'] !== undefined
+        ? { cloudinary_media_item_id: doc['cloudinary_media_item_id'] }
+        : {}),
       album_id: convertStringToAlbumId(doc['album_id']),
       width: doc['width'] || 0,
       height: doc['height'] || 0,

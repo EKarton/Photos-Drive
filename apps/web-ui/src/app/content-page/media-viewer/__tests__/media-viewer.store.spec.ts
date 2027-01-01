@@ -4,10 +4,14 @@ import { of } from 'rxjs';
 
 import { authState } from '../../../auth/store';
 import { toFailure, toSuccess } from '../../../shared/results/results';
-import { GetGPhotosMediaItemDetailsResponse } from '../../services/web-api/types/gphotos-media-item';
-import { GPhotosMediaItem } from '../../services/web-api/types/gphotos-media-item';
-import { MediaItemDetailsApiResponse } from '../../services/web-api/types/media-item';
-import { MediaItem } from '../../services/web-api/types/media-item';
+import {
+  MediaItem,
+  MediaItemDetailsApiResponse,
+} from '../../services/web-api/types/media-item';
+import {
+  GetStorageMediaItemDetailsResponse,
+  StorageMediaItemDetails,
+} from '../../services/web-api/types/storage-media-item';
 import { WebApiService } from '../../services/web-api/web-api.service';
 import { INITIAL_STATE, MediaViewerStore } from '../media-viewer.store';
 
@@ -32,20 +36,19 @@ describe('MediaViewerStore', () => {
     mimeType: 'image/png',
   };
 
-  const fakeGPhotosDetails: GPhotosMediaItem = {
-    baseUrl: 'http://www.google.com/photos/1',
+  const fakeStorageDetails: StorageMediaItemDetails = {
+    thumbnailUrl: 'http://www.google.com/photos/1',
+    fullUrl: 'http://www.google.com/photos/1=w200-h300',
+    downloadUrl: 'http://www.google.com/photos/1=d',
     mimeType: 'image/png',
-    mediaMetadata: {
-      creationTime: '',
-      width: '200',
-      height: '300',
-    },
+    width: 200,
+    height: 300,
   };
 
   beforeEach(() => {
     const webApiSpy = jasmine.createSpyObj('WebApiService', [
       'getMediaItem',
-      'getGPhotosMediaItem',
+      'getStorageMediaItem',
     ]);
 
     TestBed.configureTestingModule({
@@ -71,28 +74,34 @@ describe('MediaViewerStore', () => {
 
   it('should initialize with pending states', () => {
     expect(store.mediaItemResult()).toEqual(INITIAL_STATE.mediaItemResult);
-    expect(store.gMediaItemResult()).toEqual(INITIAL_STATE.gMediaItemResult);
+    expect(store.storageMediaItemResult()).toEqual(
+      INITIAL_STATE.storageMediaItemResult,
+    );
   });
 
-  it('should load media and gPhotos item details successfully', () => {
+  it('should load media and storage item details successfully', () => {
     webApiService.getMediaItem.and.returnValue(
       of(toSuccess(fakeMediaItemDetails)),
     );
-    webApiService.getGPhotosMediaItem.and.returnValue(
-      of(toSuccess(fakeGPhotosDetails)),
+    webApiService.getStorageMediaItem.and.returnValue(
+      of(toSuccess(fakeStorageDetails)),
     );
 
     store.loadDetails(fakeMediaItemId);
 
     expect(store.mediaItemResult()).toEqual(toSuccess(fakeMediaItemDetails));
-    expect(store.gMediaItemResult()).toEqual(toSuccess(fakeGPhotosDetails));
+    expect(store.storageMediaItemResult()).toEqual(
+      toSuccess(fakeStorageDetails),
+    );
     expect(webApiService.getMediaItem).toHaveBeenCalledWith(
       fakeAuthToken,
       fakeMediaItemId,
     );
-    expect(webApiService.getGPhotosMediaItem).toHaveBeenCalledWith(
+    expect(webApiService.getStorageMediaItem).toHaveBeenCalledWith(
       fakeAuthToken,
-      { gPhotosMediaItemId: 'gPhotosClientId1:gPhotosMediaItem1' },
+      {
+        storageMediaItemId: 'gPhotosClientId1:gPhotosMediaItem1',
+      },
     );
   });
 
@@ -105,21 +114,23 @@ describe('MediaViewerStore', () => {
     store.loadDetails(fakeMediaItemId);
 
     expect(store.mediaItemResult()).toEqual(toFailure(error));
-    expect(store.gMediaItemResult()).toEqual(INITIAL_STATE.gMediaItemResult);
+    expect(store.storageMediaItemResult()).toEqual(
+      INITIAL_STATE.storageMediaItemResult,
+    );
   });
 
   it('should handle error when second API call throws an error', () => {
-    const error = new Error('gPhotos fail');
+    const error = new Error('storage fail');
     webApiService.getMediaItem.and.returnValue(
       of(toSuccess(fakeMediaItemDetails)),
     );
-    webApiService.getGPhotosMediaItem.and.returnValue(
-      of(toFailure<GetGPhotosMediaItemDetailsResponse>(error)),
+    webApiService.getStorageMediaItem.and.returnValue(
+      of(toFailure<GetStorageMediaItemDetailsResponse>(error)),
     );
 
     store.loadDetails(fakeMediaItemId);
 
     expect(store.mediaItemResult()).toEqual(toSuccess(fakeMediaItemDetails));
-    expect(store.gMediaItemResult()).toEqual(toFailure(error));
+    expect(store.storageMediaItemResult()).toEqual(toFailure(error));
   });
 });
