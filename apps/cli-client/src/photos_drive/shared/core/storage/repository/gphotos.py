@@ -10,10 +10,6 @@ from photos_drive.shared.core.storage.repository.base import (
     StorageUploadRequest,
     UploadedStorageMediaItem,
 )
-from photos_drive.shared.core.storage.types import (
-    GPHOTOS_STORAGE_PROVIDER,
-    StorageProvider,
-)
 
 TRASH_ALBUM_TITLE = "To delete"
 MAX_ALBUM_BATCH_SIZE = 50
@@ -29,10 +25,6 @@ class GPhotosStorageRepository(StorageRepository):
     @override
     def get_client_id(self) -> ObjectId:
         return self._client_id
-
-    @override
-    def get_provider(self) -> StorageProvider:
-        return GPHOTOS_STORAGE_PROVIDER
 
     @override
     def get_available_free_space(self) -> int:
@@ -56,7 +48,6 @@ class GPhotosStorageRepository(StorageRepository):
                 media_item_id = self._finalize_upload_token(upload_token)
                 uploaded.append(
                     UploadedStorageMediaItem(
-                        storage_provider=GPHOTOS_STORAGE_PROVIDER,
                         storage_client_id=self._client_id,
                         storage_media_item_id=media_item_id,
                     )
@@ -69,12 +60,9 @@ class GPhotosStorageRepository(StorageRepository):
         self,
     ) -> tuple[set[StorageMediaItemKey], set[StorageMediaItemKey]]:
         raw_items = self._client.media_items().get_all_media_items()
-        all_keys = {
-            StorageMediaItemKey(self._client_id, item.id, GPHOTOS_STORAGE_PROVIDER)
-            for item in raw_items
-        }
+        all_keys = {StorageMediaItemKey(self._client_id, item.id) for item in raw_items}
         trashed_keys = {
-            StorageMediaItemKey(self._client_id, obj_id, GPHOTOS_STORAGE_PROVIDER)
+            StorageMediaItemKey(self._client_id, obj_id)
             for obj_id in self._get_trashed_media_item_ids()
         }
         return all_keys, trashed_keys

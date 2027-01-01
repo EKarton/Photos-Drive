@@ -17,7 +17,6 @@ from photos_drive.shared.core.storage.repository.base import (
 from photos_drive.shared.core.storage.repository.gphotos import (
     GPhotosStorageRepository,
 )
-from photos_drive.shared.core.storage.types import StorageProvider
 
 
 class UnionStorageRepository(StorageRepository):
@@ -35,10 +34,6 @@ class UnionStorageRepository(StorageRepository):
     @override
     def get_client_id(self) -> ObjectId:
         raise NotImplementedError("Union repository does not have a single client ID")
-
-    @override
-    def get_provider(self) -> StorageProvider:
-        raise NotImplementedError("Union repository does not have a single provider")
 
     @override
     def get_available_free_space(self) -> int:

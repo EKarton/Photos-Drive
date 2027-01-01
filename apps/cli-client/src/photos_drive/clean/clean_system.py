@@ -22,7 +22,6 @@ from photos_drive.shared.core.storage.repository.base import (
     StorageRepository,
 )
 from photos_drive.shared.core.storage.repository.gphotos import TRASH_ALBUM_TITLE
-from photos_drive.shared.core.storage.types import GPHOTOS_STORAGE_PROVIDER
 from photos_drive.shared.features.llm.vector_stores.base_vector_store import (
     BaseVectorStore,
     MediaItemEmbeddingId,
@@ -201,7 +200,7 @@ class SystemCleaner:
         )
 
         storage_keys_to_remove = [
-            StorageMediaItemKey(key.client_id, key.object_id, GPHOTOS_STORAGE_PROVIDER)
+            StorageMediaItemKey(key.client_id, key.object_id)
             for key in items_to_delete.gphotos_media_item_ids_to_delete
         ]
 

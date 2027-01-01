@@ -3,8 +3,6 @@ from dataclasses import dataclass
 
 from bson.objectid import ObjectId
 
-from photos_drive.shared.core.storage.types import StorageProvider
-
 
 @dataclass(frozen=True)
 class StorageUploadRequest:
@@ -18,9 +16,8 @@ class StorageUploadRequest:
 
 @dataclass(frozen=True)
 class UploadedStorageMediaItem:
-    """Reference to a newly uploaded media item stored in a remote storage provider."""
+    """Reference to a newly uploaded media item stored in a remote storage account."""
 
-    storage_provider: StorageProvider
     storage_client_id: ObjectId
     storage_media_item_id: str
 
@@ -31,26 +28,20 @@ class StorageMediaItemKey:
 
     client_id: ObjectId
     object_id: str
-    provider: StorageProvider
 
 
 class StorageRepository(ABC):
     """
     Higher-order repository interface for external photo/video blob storage.
 
-    Concrete single-provider implementations (e.g., GPhotosStorageRepository,
-    CloudinaryStorageRepository) manage one configured storage account, while
-    UnionStorageRepository federates multiple repositories and load-balances
-    uploads across them.
+    Concrete implementations (e.g., GPhotosStorageRepository) manage a single
+    configured storage account, while UnionStorageRepository federates multiple
+    repositories and load-balances uploads across them.
     """
 
     @abstractmethod
     def get_client_id(self) -> ObjectId:
         """Returns the storage client ObjectId for a single-account repository."""
-
-    @abstractmethod
-    def get_provider(self) -> StorageProvider:
-        """Returns the provider type for a single-account repository."""
 
     @abstractmethod
     def get_available_free_space(self) -> int:

@@ -16,7 +16,6 @@ from photos_drive.shared.core.storage.repository.gphotos import (
 from photos_drive.shared.core.storage.repository.union import (
     UnionStorageRepository,
 )
-from photos_drive.shared.core.storage.types import GPHOTOS_STORAGE_PROVIDER
 
 
 class TestStorageRepositories(unittest.TestCase):
@@ -27,7 +26,6 @@ class TestStorageRepositories(unittest.TestCase):
         repo = GPhotosStorageRepository(client_id, fake_client)
 
         self.assertEqual(repo.get_client_id(), client_id)
-        self.assertEqual(repo.get_provider(), GPHOTOS_STORAGE_PROVIDER)
         self.assertEqual(repo.get_available_free_space(), 5000)
         self.assertEqual(repo.upload_media_items([]), [])
 
@@ -38,9 +36,7 @@ class TestStorageRepositories(unittest.TestCase):
         uploaded = repo.upload_media_items(requests)
 
         self.assertEqual(len(uploaded), 2)
-        self.assertEqual(uploaded[0].storage_provider, GPHOTOS_STORAGE_PROVIDER)
         self.assertEqual(uploaded[0].storage_client_id, client_id)
-        self.assertEqual(uploaded[1].storage_provider, GPHOTOS_STORAGE_PROVIDER)
         self.assertEqual(uploaded[1].storage_client_id, client_id)
 
         stored_by_id = {
@@ -108,9 +104,7 @@ class TestStorageRepositories(unittest.TestCase):
         uploaded = union_repo.upload_media_items(
             [StorageUploadRequest("a.jpg", "a.jpg", 100, "image/jpeg")]
         )
-        expected_key = StorageMediaItemKey(
-            client_id, uploaded[0].storage_media_item_id, GPHOTOS_STORAGE_PROVIDER
-        )
+        expected_key = StorageMediaItemKey(client_id, uploaded[0].storage_media_item_id)
 
         all_keys, trashed_keys = union_repo.list_all_media_item_keys()
         self.assertEqual(all_keys, {expected_key})
@@ -122,10 +116,8 @@ class TestStorageRepositories(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "No storage repository found"):
             union_repo.delete_or_trash_media_items(
-                [StorageMediaItemKey(ObjectId(), "missing", GPHOTOS_STORAGE_PROVIDER)]
+                [StorageMediaItemKey(ObjectId(), "missing")]
             )
 
         with self.assertRaises(NotImplementedError):
             union_repo.get_client_id()
-        with self.assertRaises(NotImplementedError):
-            union_repo.get_provider()
