@@ -30,6 +30,9 @@ from photos_drive.shared.core.storage.gphotos.testing import (
     FakeGPhotosClient,
     FakeItemsRepository,
 )
+from photos_drive.shared.core.storage.repository.union import (
+    create_union_storage_repository_from_gphotos_clients,
+)
 from photos_drive.shared.core.testing import (
     create_mock_mongo_client,
 )
@@ -183,7 +186,7 @@ class TestPhotosBackup(ParametrizedTestCase):
             media_items_repo,
             map_cells_repo,
             vector_store,
-            gphotos_client_repo,
+            create_union_storage_repository_from_gphotos_clients(gphotos_client_repo),
             mongodb_clients_repo,
             parallelize_uploads=use_parallel_uploads,
         )
@@ -413,7 +416,7 @@ class TestPhotosBackup(ParametrizedTestCase):
             media_items_repo,
             map_cells_repo,
             vector_store,
-            gphotos_client_repo,
+            create_union_storage_repository_from_gphotos_clients(gphotos_client_repo),
             mongodb_clients_repo,
             parallelize_uploads=use_parallel_uploads,
         )
@@ -598,7 +601,7 @@ class TestPhotosBackup(ParametrizedTestCase):
             media_items_repo,
             map_cells_repo,
             vector_store,
-            gphotos_client_repo,
+            create_union_storage_repository_from_gphotos_clients(gphotos_client_repo),
             mongodb_clients_repo,
             parallelize_uploads=use_parallel_uploads,
         )
@@ -735,7 +738,7 @@ class TestPhotosBackup(ParametrizedTestCase):
             media_items_repo,
             map_cells_repo,
             vector_store,
-            gphotos_client_repo,
+            create_union_storage_repository_from_gphotos_clients(gphotos_client_repo),
             mongodb_clients_repo,
             parallelize_uploads=use_parallel_uploads,
         )
@@ -885,7 +888,7 @@ class TestPhotosBackup(ParametrizedTestCase):
             media_items_repo,
             map_cells_repo,
             vector_store,
-            gphotos_client_repo,
+            create_union_storage_repository_from_gphotos_clients(gphotos_client_repo),
             mongodb_clients_repo,
             parallelize_uploads=use_parallel_uploads,
         )
@@ -1041,7 +1044,7 @@ class TestPhotosBackup(ParametrizedTestCase):
             media_items_repo,
             map_cells_repo,
             vector_store,
-            gphotos_client_repo,
+            create_union_storage_repository_from_gphotos_clients(gphotos_client_repo),
             mongodb_clients_repo,
             parallelize_uploads=use_parallel_uploads,
         )

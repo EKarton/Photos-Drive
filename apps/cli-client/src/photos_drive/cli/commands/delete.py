@@ -34,6 +34,9 @@ from photos_drive.shared.core.media_items.repository.union import (
 from photos_drive.shared.core.storage.gphotos.clients_repository import (
     GPhotosClientsRepository,
 )
+from photos_drive.shared.core.storage.repository.union import (
+    create_union_storage_repository_from_gphotos_clients,
+)
 from photos_drive.shared.features.llm.models.blip_image_captions import (
     BlipImageCaptions,
 )
@@ -98,6 +101,9 @@ def delete(
     with acquire_cli_write_lock(lock_store, "delete") as write_lock:
         mongodb_clients_repo = MongoDBClientsRepository.build_from_config(config)
         gphoto_clients_repo = GPhotosClientsRepository.build_from_config(config)
+        storage_repo = create_union_storage_repository_from_gphotos_clients(
+            gphoto_clients_repo
+        )
         albums_repo = create_union_albums_repository_from_db_clients(
             mongodb_clients_repo
         )
@@ -141,7 +147,7 @@ def delete(
             media_items_repo,
             map_cells_repository,
             vector_store,
-            gphoto_clients_repo,
+            storage_repo,
             mongodb_clients_repo,
         )
         backup_results = backup_service.backup(processed_diffs)

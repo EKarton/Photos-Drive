@@ -93,6 +93,9 @@ npm test           # Karma + Jasmine + ChromeHeadless + coverage
 
 Follow [photos-drive-conventions.md](../../rules/photos-drive-conventions.md):
 
+### Code Organization (All Apps)
+- **Newspaper Metaphor (Stepdown Rule)**: Order every file top-down — public APIs, entry points, and orchestration at the top; private helpers immediately below their callers in call order; low-level parsing, signing, formatting, and error-mapping utilities at the bottom.
+
 ### Angular (`apps/web-ui`)
 - **Standalone + Signals**: Use standalone components, `input()` / `output()` / `model()`, `signal()`, `computed()`, and signal `viewChild()` / `viewChildren()` (do not use `@ViewChild()`).
 - **Direct verb method names**: Never prefix component methods or event handlers with `on` or `click` (use `selectFolder`, `expand`, `select`, `retry`, `apply`, `clear`, `updateFilters` instead of `onSelectFolder` or `clickExpand`).

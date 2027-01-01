@@ -45,6 +45,9 @@ from photos_drive.shared.core.media_items.repository.union import (
 from photos_drive.shared.core.storage.gphotos.clients_repository import (
     GPhotosClientsRepository,
 )
+from photos_drive.shared.core.storage.repository.union import (
+    create_union_storage_repository_from_gphotos_clients,
+)
 from photos_drive.shared.features.llm.models.blip_image_captions import (
     BlipImageCaptions,
 )
@@ -158,6 +161,9 @@ def sync(
         processed_diffs = diff_processor.process_raw_diffs(backup_diffs)
 
         gphoto_clients_repo = GPhotosClientsRepository.build_from_config(config)
+        storage_repo = create_union_storage_repository_from_gphotos_clients(
+            gphoto_clients_repo
+        )
         map_cells_repository = create_union_map_cells_repository_from_db_clients(
             mongodb_clients_repo
         )
@@ -174,7 +180,7 @@ def sync(
             media_items_repo,
             map_cells_repository,
             vector_store,
-            gphoto_clients_repo,
+            storage_repo,
             mongodb_clients_repo,
             parallelize_uploads,
         )
