@@ -1,5 +1,3 @@
-from concurrent.futures import ThreadPoolExecutor, as_completed
-
 from bson.objectid import ObjectId
 from tqdm import tqdm
 from typing_extensions import override
@@ -45,14 +43,26 @@ class GPhotosStorageRepository(StorageRepository):
     def upload_media_items(
         self,
         requests: list[StorageUploadRequest],
-        parallelize: bool = False,
     ) -> list[UploadedStorageMediaItem]:
         if not requests:
             return []
 
-        if parallelize:
-            return self._upload_in_parallel(requests)
-        return self._upload_sequentially(requests)
+        uploaded: list[UploadedStorageMediaItem] = []
+        with tqdm(total=len(requests), desc="Uploading photos (Google Photos)") as pbar:
+            for request in requests:
+                upload_token = self._client.media_items().upload_photo_in_chunks(
+                    request.file_path, request.file_name
+                )
+                media_item_id = self._finalize_upload_token(upload_token)
+                uploaded.append(
+                    UploadedStorageMediaItem(
+                        storage_provider=GPHOTOS_STORAGE_PROVIDER,
+                        storage_client_id=self._client_id,
+                        storage_media_item_id=media_item_id,
+                    )
+                )
+                pbar.update(1)
+        return uploaded
 
     @override
     def list_all_media_item_keys(
@@ -80,60 +90,11 @@ class GPhotosStorageRepository(StorageRepository):
             chunk = media_item_ids[i : i + MAX_ALBUM_BATCH_SIZE]
             self._client.albums().add_photos_to_album(trash_album.id, chunk)
 
-    def _upload_sequentially(
-        self, requests: list[StorageUploadRequest]
-    ) -> list[UploadedStorageMediaItem]:
-        uploaded: list[UploadedStorageMediaItem] = []
-        with tqdm(total=len(requests), desc="Uploading photos (Google Photos)") as pbar:
-            for request in requests:
-                upload_token = self._client.media_items().upload_photo_in_chunks(
-                    request.file_path, request.file_name
-                )
-                media_item_id = self._finalize_upload_token(upload_token)
-                uploaded.append(self._to_uploaded_item(media_item_id))
-                pbar.update(1)
-        return uploaded
-
-    def _upload_in_parallel(
-        self, requests: list[StorageUploadRequest]
-    ) -> list[UploadedStorageMediaItem]:
-        results: list[UploadedStorageMediaItem | None] = [None] * len(requests)
-        with ThreadPoolExecutor() as executor:
-            futures = {
-                executor.submit(self._upload_chunks, request, index): index
-                for index, request in enumerate(requests)
-            }
-            with tqdm(
-                total=len(requests), desc="Uploading photos (Google Photos)"
-            ) as pbar:
-                for future in as_completed(futures):
-                    upload_token, index = future.result()
-                    media_item_id = self._finalize_upload_token(upload_token)
-                    results[index] = self._to_uploaded_item(media_item_id)
-                    pbar.update(1)
-
-        return [item for item in results if item is not None]
-
-    def _upload_chunks(
-        self, request: StorageUploadRequest, index: int
-    ) -> tuple[str, int]:
-        upload_token = self._client.media_items().upload_photo_in_chunks(
-            request.file_path, request.file_name
-        )
-        return upload_token, index
-
     def _finalize_upload_token(self, upload_token: str) -> str:
         result = self._client.media_items().add_uploaded_photos_to_gphotos(
             [upload_token]
         )
         return result.newMediaItemResults[0].mediaItem.id
-
-    def _to_uploaded_item(self, media_item_id: str) -> UploadedStorageMediaItem:
-        return UploadedStorageMediaItem(
-            storage_provider=GPHOTOS_STORAGE_PROVIDER,
-            storage_client_id=self._client_id,
-            storage_media_item_id=media_item_id,
-        )
 
     def _get_trashed_media_item_ids(self) -> list[str]:
         trashed_ids: list[str] = []

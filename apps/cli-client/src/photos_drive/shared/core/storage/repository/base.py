@@ -60,7 +60,6 @@ class StorageRepository(ABC):
     def upload_media_items(
         self,
         requests: list[StorageUploadRequest],
-        parallelize: bool = False,
     ) -> list[UploadedStorageMediaItem]:
         """
         Uploads a batch of media items and returns their remote storage references

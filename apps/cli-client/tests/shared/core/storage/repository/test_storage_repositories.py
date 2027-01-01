@@ -1,5 +1,6 @@
+import unittest
+
 from bson.objectid import ObjectId
-from unittest_parametrize import ParametrizedTestCase, parametrize
 
 from photos_drive.shared.core.storage.gphotos.testing import (
     FakeGPhotosClient,
@@ -17,14 +18,9 @@ from photos_drive.shared.core.storage.repository.union import (
 )
 from photos_drive.shared.core.storage.types import GPHOTOS_STORAGE_PROVIDER
 
-parametrize_parallelize = parametrize("parallelize", [(False,), (True,)])
 
-
-class TestStorageRepositories(ParametrizedTestCase):
-    @parametrize_parallelize
-    def test_gphotos_storage_repository_uploads_and_preserves_order(
-        self, parallelize: bool
-    ):
+class TestStorageRepositories(unittest.TestCase):
+    def test_gphotos_storage_repository_uploads_and_preserves_order(self):
         client_id = ObjectId()
         fake_items_repo = FakeItemsRepository()
         fake_client = FakeGPhotosClient(fake_items_repo, str(client_id), 5000)
@@ -33,13 +29,13 @@ class TestStorageRepositories(ParametrizedTestCase):
         self.assertEqual(repo.get_client_id(), client_id)
         self.assertEqual(repo.get_provider(), GPHOTOS_STORAGE_PROVIDER)
         self.assertEqual(repo.get_available_free_space(), 5000)
-        self.assertEqual(repo.upload_media_items([], parallelize=parallelize), [])
+        self.assertEqual(repo.upload_media_items([]), [])
 
         requests = [
             StorageUploadRequest("path/p1.jpg", "p1.jpg", 100, "image/jpeg"),
             StorageUploadRequest("path/p2.jpg", "p2.jpg", 200, "image/jpeg"),
         ]
-        uploaded = repo.upload_media_items(requests, parallelize=parallelize)
+        uploaded = repo.upload_media_items(requests)
 
         self.assertEqual(len(uploaded), 2)
         self.assertEqual(uploaded[0].storage_provider, GPHOTOS_STORAGE_PROVIDER)
@@ -54,10 +50,7 @@ class TestStorageRepositories(ParametrizedTestCase):
         self.assertEqual(stored_by_id[uploaded[0].storage_media_item_id], "p1.jpg")
         self.assertEqual(stored_by_id[uploaded[1].storage_media_item_id], "p2.jpg")
 
-    @parametrize_parallelize
-    def test_union_storage_repository_load_balances_across_repositories(
-        self, parallelize: bool
-    ):
+    def test_union_storage_repository_load_balances_across_repositories(self):
         repo_1_id = ObjectId()
         repo_2_id = ObjectId()
         repo_1 = GPhotosStorageRepository(
@@ -80,7 +73,7 @@ class TestStorageRepositories(ParametrizedTestCase):
             # repo_2 (500 > 200) -> repo_2 (left: r2=200, r1=200)
             StorageUploadRequest("p3.jpg", "p3.jpg", 300, "image/jpeg"),
         ]
-        uploaded = union_repo.upload_media_items(requests, parallelize=parallelize)
+        uploaded = union_repo.upload_media_items(requests)
 
         self.assertEqual(len(uploaded), 3)
         self.assertEqual(uploaded[0].storage_client_id, repo_2_id)

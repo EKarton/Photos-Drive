@@ -75,7 +75,6 @@ class PhotosBackup:
         vector_store: BaseVectorStore,
         storage_repo: StorageRepository,
         transactions_manager: TransactionsManager,
-        parallelize_uploads: bool = False,
     ):
         self.__config = config
         self.__albums_repo = albums_repo
@@ -87,9 +86,6 @@ class PhotosBackup:
             config.get_root_album_id(), albums_repo, media_items_repo
         )
         self.__transactions_manager = transactions_manager
-        self.__parallelize_uploads = parallelize_uploads
-
-        logger.debug(f"Parallelizing uploads: {parallelize_uploads}")
 
     def backup(self, diffs: list[ProcessedDiff]) -> BackupResults:
         """Backs up a list of media items based on a list of diffs.
@@ -180,9 +176,7 @@ class PhotosBackup:
             )
             for diff in add_diffs
         ]
-        uploaded_items = self.__storage_repo.upload_media_items(
-            upload_requests, parallelize=self.__parallelize_uploads
-        )
+        uploaded_items = self.__storage_repo.upload_media_items(upload_requests)
         assert len(uploaded_items) == len(add_diffs)
 
         return {

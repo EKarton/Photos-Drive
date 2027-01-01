@@ -96,13 +96,6 @@ def sync(
             help="Whether to show all logging debug statements or not",
         ),
     ] = False,
-    parallelize_uploads: Annotated[
-        bool,
-        typer.Option(
-            "--parallelize-uploads",
-            help="Whether to parallelize uploads or not",
-        ),
-    ] = False,
     batch_size: Annotated[
         int,
         typer.Option(
@@ -120,8 +113,7 @@ def sync(
         + f" remote_albums_path: {remote_albums_path}\n"
         + f" config_file: {config_file}\n"
         + f" config_mongodb={config_mongodb}\n"
-        + f" verbose={verbose}\n"
-        + f" parallelize_uploads={parallelize_uploads}"
+        + f" verbose={verbose}"
     )
 
     config = build_config_from_options(config_file, config_mongodb)
@@ -182,7 +174,6 @@ def sync(
             vector_store,
             storage_repo,
             mongodb_clients_repo,
-            parallelize_uploads,
         )
 
         backup_results = __backup_diffs_to_system(

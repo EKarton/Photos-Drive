@@ -87,13 +87,6 @@ def add(
             help="Whether to show all logging debug statements or not",
         ),
     ] = False,
-    parallelize_uploads: Annotated[
-        bool,
-        typer.Option(
-            "--parallelize-uploads",
-            help="Whether to parallelize uploads or not",
-        ),
-    ] = False,
 ):
     setup_logging(verbose)
 
@@ -103,8 +96,7 @@ def add(
         + f" path: {path}\n"
         + f" config_file: {config_file}\n"
         + f" config_mongodb={config_mongodb}\n"
-        + f" verbose={verbose}\n"
-        + f" parallelize_uploads={parallelize_uploads}"
+        + f" verbose={verbose}"
     )
 
     # Set up the repos
@@ -161,7 +153,6 @@ def add(
             vector_store,
             storage_repo,
             mongodb_clients_repo,
-            parallelize_uploads,
         )
         backup_results = backup_service.backup(processed_diffs)
         logger.debug(f"Backup results: {backup_results}")

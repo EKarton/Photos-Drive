@@ -48,7 +48,6 @@ class UnionStorageRepository(StorageRepository):
     def upload_media_items(
         self,
         requests: list[StorageUploadRequest],
-        parallelize: bool = False,
     ) -> list[UploadedStorageMediaItem]:
         if not requests:
             return []
@@ -59,9 +58,7 @@ class UnionStorageRepository(StorageRepository):
         for repo_idx, indexed_requests in repo_assignments.items():
             target_repo = self._repositories[repo_idx]
             sub_requests = [request for _, request in indexed_requests]
-            uploaded_items = target_repo.upload_media_items(
-                sub_requests, parallelize=parallelize
-            )
+            uploaded_items = target_repo.upload_media_items(sub_requests)
             for (original_index, _), uploaded_item in zip(
                 indexed_requests, uploaded_items
             ):
