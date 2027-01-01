@@ -145,6 +145,52 @@ class MarkGPhotosReauthRequiredRequest:
 
 
 @dataclass(frozen=True)
+class CloudinaryConfig:
+    '''
+    A data class that encapsulates a Cloudinary storage account.
+
+    Attributes:
+        id (ObjectId): The ID of this account.
+        name (str): The human-readable name of the account.
+        cloud_name (str): The Cloudinary cloud name.
+        api_key (str): The Cloudinary API key.
+        api_secret (str): The Cloudinary API secret.
+        reserved_credits (float): Monthly credits reserved for bandwidth and
+            transformations so uploads do not exhaust the shared credit pool.
+    '''
+
+    id: ObjectId
+    name: str
+    cloud_name: str
+    api_key: str
+    api_secret: str
+    reserved_credits: float = 5.0
+
+
+@dataclass(frozen=True)
+class AddCloudinaryConfigRequest:
+    '''A request to add a new Cloudinary storage account configuration.'''
+
+    name: str
+    cloud_name: str
+    api_key: str
+    api_secret: str
+    reserved_credits: float = 5.0
+
+
+@dataclass(frozen=True)
+class UpdateCloudinaryConfigRequest:
+    '''A request to update an existing Cloudinary storage account configuration.'''
+
+    id: ObjectId
+    new_name: Optional[str] = None
+    new_cloud_name: Optional[str] = None
+    new_api_key: Optional[str] = None
+    new_api_secret: Optional[str] = None
+    new_reserved_credits: Optional[float] = None
+
+
+@dataclass(frozen=True)
 class VectorStoreConfig:
     '''
     A data class that represents a vector store config
@@ -308,6 +354,24 @@ class Config(ABC):
         '''
         Marks a Google Photos config as REAUTH_REQUIRED if token_version matches.
         '''
+
+    @abstractmethod
+    def get_cloudinary_configs(self) -> list[CloudinaryConfig]:
+        '''Returns a list of Cloudinary storage configs.'''
+
+    @abstractmethod
+    def get_cloudinary_config_by_id(self, id: ObjectId) -> CloudinaryConfig:
+        '''Returns a single Cloudinary storage config by ID.'''
+
+    @abstractmethod
+    def add_cloudinary_config(
+        self, request: AddCloudinaryConfigRequest
+    ) -> CloudinaryConfig:
+        '''Adds a new Cloudinary storage config to the config store.'''
+
+    @abstractmethod
+    def update_cloudinary_config(self, request: UpdateCloudinaryConfigRequest):
+        '''Updates an existing Cloudinary storage config with new fields.'''
 
     @abstractmethod
     def get_vector_store_configs(self) -> list[VectorStoreConfig]:
