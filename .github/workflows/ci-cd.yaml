@@ -370,7 +370,7 @@ jobs:
         uses: docker/setup-buildx-action@v4
 
       - name: Build Docker image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ./apps/web-api
           file: ./apps/web-api/Dockerfile
@@ -413,7 +413,7 @@ jobs:
             type=raw,value=${{ env.TIMESTAMP_TAG }}
 
       - name: Build and push Docker image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           push: true
           context: ./apps/web-api
@@ -719,7 +719,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Build Docker image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ./apps/mcp-server
           file: ./apps/mcp-server/Dockerfile
