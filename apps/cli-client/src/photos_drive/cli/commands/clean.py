@@ -27,6 +27,9 @@ from photos_drive.shared.core.media_items.repository.union import (
 from photos_drive.shared.core.storage.gphotos.clients_repository import (
     GPhotosClientsRepository,
 )
+from photos_drive.shared.core.storage.repository.union import (
+    create_union_storage_repository_from_gphotos_clients,
+)
 from photos_drive.shared.features.llm.vector_stores import vector_store_builder
 from photos_drive.shared.features.llm.vector_stores.distributed_vector_store import (
     DistributedVectorStore,
@@ -83,6 +86,9 @@ def clean(
     with acquire_cli_write_lock(lock_store, "clean") as write_lock:
         mongodb_clients_repo = MongoDBClientsRepository.build_from_config(config)
         gphoto_clients_repo = GPhotosClientsRepository.build_from_config(config)
+        storage_repo = create_union_storage_repository_from_gphotos_clients(
+            gphoto_clients_repo
+        )
         albums_repo = create_union_albums_repository_from_db_clients(
             mongodb_clients_repo
         )
@@ -106,7 +112,7 @@ def clean(
             media_items_repo,
             map_cells_repo,
             vector_store,
-            gphoto_clients_repo,
+            storage_repo,
             mongodb_clients_repo,
         )
         items_to_delete = cleaner.find_item_to_delete()

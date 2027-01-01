@@ -141,12 +141,6 @@ This guide contains steps on how to get started with the Photos Drive CLI.
 
    It will compare all contents under the local directory `./Archives` to all content under the albums path `Archives`.
 
-1. Experimental: You can also upload photos / videos in parallel with the `--parallelize_uploads` flag, like:
-
-   ```bash
-   photos_drive_cli sync . --config-mongodb="<YOUR_CONNECTION_STRING>" --parallelize_uploads
-   ```
-
 ## Adding custom content to Photos Drive
 
 1. Suppose your Photos Drive has the following content:

@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
+import unittest
 
 from bson.objectid import ObjectId
-from unittest_parametrize import ParametrizedTestCase, parametrize
 
 from photos_drive.backup.backup_photos import PhotosBackup
 from photos_drive.backup.processed_diffs import ProcessedDiff
@@ -30,6 +30,9 @@ from photos_drive.shared.core.storage.gphotos.testing import (
     FakeGPhotosClient,
     FakeItemsRepository,
 )
+from photos_drive.shared.core.storage.repository.union import (
+    create_union_storage_repository_from_gphotos_clients,
+)
 from photos_drive.shared.core.testing import (
     create_mock_mongo_client,
 )
@@ -49,20 +52,14 @@ from photos_drive.shared.features.maps.repository.union import (
     UnionMapCellsRepository,
 )
 
-parametrize_use_parallel_uploads = parametrize(
-    "use_parallel_uploads",
-    [(True,), (False,)],
-)
-
 MOCK_FILE_HASH = b'\x8a\x19\xdd\xdeg\xdd\x96\xf2'
 
 MOCK_DATE_TAKEN = datetime(2025, 6, 6, 14, 30, 0, tzinfo=timezone.utc)
 
 
-class TestPhotosBackup(ParametrizedTestCase):
+class TestPhotosBackup(unittest.TestCase):
 
-    @parametrize_use_parallel_uploads
-    def test_backup_adding_items_to_new_db(self, use_parallel_uploads: bool):
+    def test_backup_adding_items_to_new_db(self):
         # Test setup 1: Build the wrapper objects
         config = InMemoryConfig()
 
@@ -183,9 +180,8 @@ class TestPhotosBackup(ParametrizedTestCase):
             media_items_repo,
             map_cells_repo,
             vector_store,
-            gphotos_client_repo,
+            create_union_storage_repository_from_gphotos_clients(gphotos_client_repo),
             mongodb_clients_repo,
-            parallelize_uploads=use_parallel_uploads,
         )
         backup_results = backup.backup(diffs)
 
@@ -308,8 +304,7 @@ class TestPhotosBackup(ParametrizedTestCase):
         self.assertEqual(len(bird_citem), 16)
         self.assertEqual(len(cell_items), 16 * 4)
 
-    @parametrize_use_parallel_uploads
-    def test_backup_adding_items_to_existing_albums(self, use_parallel_uploads: bool):
+    def test_backup_adding_items_to_existing_albums(self):
         # Test setup 1: Set up the config
         config = InMemoryConfig()
 
@@ -413,9 +408,8 @@ class TestPhotosBackup(ParametrizedTestCase):
             media_items_repo,
             map_cells_repo,
             vector_store,
-            gphotos_client_repo,
+            create_union_storage_repository_from_gphotos_clients(gphotos_client_repo),
             mongodb_clients_repo,
-            parallelize_uploads=use_parallel_uploads,
         )
         backup_results = backup.backup(diffs)
 
@@ -464,10 +458,7 @@ class TestPhotosBackup(ParametrizedTestCase):
         self.assertEqual(len(cell_items), 16)
         self.assertEqual(len(cat_citem), 16)
 
-    @parametrize_use_parallel_uploads
-    def test_backup_deleted_one_item_on_album_with_two_items(
-        self, use_parallel_uploads: bool
-    ):
+    def test_backup_deleted_one_item_on_album_with_two_items(self):
         # Test setup 1: Set up the config
         config = InMemoryConfig()
 
@@ -598,9 +589,8 @@ class TestPhotosBackup(ParametrizedTestCase):
             media_items_repo,
             map_cells_repo,
             vector_store,
-            gphotos_client_repo,
+            create_union_storage_repository_from_gphotos_clients(gphotos_client_repo),
             mongodb_clients_repo,
-            parallelize_uploads=use_parallel_uploads,
         )
         backup_results = backup.backup(diffs)
 
@@ -635,8 +625,7 @@ class TestPhotosBackup(ParametrizedTestCase):
         self.assertEqual(len(cell_items), 16)
         self.assertEqual(len(dog_citem), 16)
 
-    @parametrize_use_parallel_uploads
-    def test_backup_pruning_1(self, use_parallel_uploads: bool):
+    def test_backup_pruning_1(self):
         # Test setup 1: Build the config
         config = InMemoryConfig()
 
@@ -735,9 +724,8 @@ class TestPhotosBackup(ParametrizedTestCase):
             media_items_repo,
             map_cells_repo,
             vector_store,
-            gphotos_client_repo,
+            create_union_storage_repository_from_gphotos_clients(gphotos_client_repo),
             mongodb_clients_repo,
-            parallelize_uploads=use_parallel_uploads,
         )
         backup_results = backup.backup(diffs)
 
@@ -760,8 +748,7 @@ class TestPhotosBackup(ParametrizedTestCase):
         self.assertEqual(albums[0].id, root_album.id)
         self.assertEqual(albums[0].parent_album_id, None)
 
-    @parametrize_use_parallel_uploads
-    def test_backup_pruning_2(self, use_parallel_uploads: bool):
+    def test_backup_pruning_2(self):
         # Test setup 1: Build the config
         config = InMemoryConfig()
 
@@ -885,9 +872,8 @@ class TestPhotosBackup(ParametrizedTestCase):
             media_items_repo,
             map_cells_repo,
             vector_store,
-            gphotos_client_repo,
+            create_union_storage_repository_from_gphotos_clients(gphotos_client_repo),
             mongodb_clients_repo,
-            parallelize_uploads=use_parallel_uploads,
         )
         backup_results = backup.backup(diffs)
 
@@ -915,8 +901,7 @@ class TestPhotosBackup(ParametrizedTestCase):
         self.assertEqual(albums[1].id, archives_album.id)
         self.assertEqual(albums[1].parent_album_id, root_album.id)
 
-    @parametrize_use_parallel_uploads
-    def test_backup_pruning_3(self, use_parallel_uploads: bool):
+    def test_backup_pruning_3(self):
         # Test setup 1: Build the config
         config = InMemoryConfig()
 
@@ -1041,9 +1026,8 @@ class TestPhotosBackup(ParametrizedTestCase):
             media_items_repo,
             map_cells_repo,
             vector_store,
-            gphotos_client_repo,
+            create_union_storage_repository_from_gphotos_clients(gphotos_client_repo),
             mongodb_clients_repo,
-            parallelize_uploads=use_parallel_uploads,
         )
         backup_results = backup.backup(diffs)
 
