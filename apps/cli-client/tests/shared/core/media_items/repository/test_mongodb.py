@@ -22,6 +22,9 @@ from photos_drive.shared.core.media_items.repository.base import (
     UpdateMediaItemRequest,
 )
 from photos_drive.shared.core.media_items.repository.mongodb import (
+    ALBUM_DATE_INDEX_NAME,
+    DATE_TAKEN_INDEX_NAME,
+    LOCATION_INDEX_NAME,
     MongoDBMediaItemsRepository,
 )
 from photos_drive.shared.core.testing import (
@@ -703,3 +706,44 @@ class TestMediaItemsRepositoryImpl(unittest.TestCase):
             ValueError, "Media item .* belongs to a different client"
         ):
             self.repo.delete_many_media_items([MediaItemId(ObjectId(), ObjectId())])
+
+    def test_creates_expected_indexes_idempotently(self):
+        # Re-initializing the repository should be idempotent.
+        MongoDBMediaItemsRepository(
+            self.mongodb_client_id, self.mongodb_client, self.mongodb_clients_repo
+        )
+
+        indexes = self.mongodb_client["photos_drive"]["media_items"].index_information()
+        self.assertIn(LOCATION_INDEX_NAME, indexes)
+        self.assertEqual(
+            indexes[LOCATION_INDEX_NAME]["key"], [("location", "2dsphere")]
+        )
+
+        self.assertIn(ALBUM_DATE_INDEX_NAME, indexes)
+        self.assertEqual(
+            indexes[ALBUM_DATE_INDEX_NAME]["key"],
+            [("album_id", 1), ("date_taken", -1), ("_id", -1)],
+        )
+
+        self.assertIn(DATE_TAKEN_INDEX_NAME, indexes)
+        self.assertEqual(
+            indexes[DATE_TAKEN_INDEX_NAME]["key"],
+            [("date_taken", -1), ("_id", -1)],
+        )
+
+        # Verify MongoDB uses the compound indexes instead of COLLSCAN.
+        album_plan = (
+            self.mongodb_client["photos_drive"]["media_items"]
+            .find({"album_id": album_id_to_string(MOCK_ALBUM_ID)})
+            .sort([("date_taken", -1), ("_id", -1)])
+            .explain()
+        )
+        self.assertIn(ALBUM_DATE_INDEX_NAME, str(album_plan["queryPlanner"]))
+
+        all_photos_plan = (
+            self.mongodb_client["photos_drive"]["media_items"]
+            .find({})
+            .sort([("date_taken", -1), ("_id", -1)])
+            .explain()
+        )
+        self.assertIn(DATE_TAKEN_INDEX_NAME, str(all_photos_plan["queryPlanner"]))

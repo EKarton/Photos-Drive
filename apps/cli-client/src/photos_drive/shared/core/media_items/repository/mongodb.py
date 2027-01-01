@@ -34,6 +34,8 @@ from photos_drive.shared.utils.mongodb.get_free_space import get_free_space
 logger = logging.getLogger(__name__)
 
 LOCATION_INDEX_NAME = 'location_index'
+ALBUM_DATE_INDEX_NAME = 'album_id_date_taken_id_index'
+DATE_TAKEN_INDEX_NAME = 'date_taken_id_index'
 
 
 class MongoDBMediaItemsRepository(MediaItemsRepository):
@@ -59,9 +61,7 @@ class MongoDBMediaItemsRepository(MediaItemsRepository):
         self._mongodb_client = mongodb_client
         self._mongodb_sessions_provider = mongodb_sessions_provider
         self._collection = self._mongodb_client["photos_drive"]["media_items"]
-
-        if not self.__has_location_index(self._collection, location_index_name):
-            self.__create_location_index(self._collection, location_index_name)
+        self.__ensure_indexes(self._collection, location_index_name)
 
     def get_client_id(self) -> ObjectId:
         return self._client_id
@@ -69,12 +69,35 @@ class MongoDBMediaItemsRepository(MediaItemsRepository):
     def get_available_free_space(self) -> int:
         return get_free_space(self._mongodb_client)
 
-    def __has_location_index(self, collection, index_name):
-        return any([index["name"] == index_name for index in collection.list_indexes()])
+    def __ensure_indexes(self, collection, location_index_name: str):
+        existing_names = {index["name"] for index in collection.list_indexes()}
 
-    def __create_location_index(self, collection, index_name):
-        collection.create_index([("location", "2dsphere")], name=index_name)
-        logger.debug(f'Created location index {index_name}')
+        if location_index_name not in existing_names:
+            collection.create_index(
+                [("location", "2dsphere")], name=location_index_name
+            )
+            logger.debug(f'Created location index {location_index_name}')
+
+        if ALBUM_DATE_INDEX_NAME not in existing_names:
+            collection.create_index(
+                [
+                    ("album_id", pymongo.ASCENDING),
+                    ("date_taken", pymongo.DESCENDING),
+                    ("_id", pymongo.DESCENDING),
+                ],
+                name=ALBUM_DATE_INDEX_NAME,
+            )
+            logger.debug(f'Created album date index {ALBUM_DATE_INDEX_NAME}')
+
+        if DATE_TAKEN_INDEX_NAME not in existing_names:
+            collection.create_index(
+                [
+                    ("date_taken", pymongo.DESCENDING),
+                    ("_id", pymongo.DESCENDING),
+                ],
+                name=DATE_TAKEN_INDEX_NAME,
+            )
+            logger.debug(f'Created date taken index {DATE_TAKEN_INDEX_NAME}')
 
     def get_media_item_by_id(self, id: MediaItemId) -> MediaItem:
         if id.client_id != self._client_id:
