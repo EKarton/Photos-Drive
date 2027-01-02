@@ -8,15 +8,6 @@ export class MediaItemEmbeddingId {
     this.vectorStoreId = vectorStoreId;
     this.objectId = objectId;
   }
-
-  static parse(value: string): MediaItemEmbeddingId {
-    const [vectorStoreId, objectId] = value.split(':');
-    return new MediaItemEmbeddingId(vectorStoreId, objectId);
-  }
-
-  toString(): string {
-    return `${this.vectorStoreId}:${this.objectId}`;
-  }
 }
 
 export interface MediaItemEmbedding {
@@ -37,15 +28,8 @@ export type MediaItemEmbeddingQueryResult = MediaItemEmbedding & {
 };
 
 export abstract class BaseVectorStore {
-  abstract getStoreId(): string;
-
   abstract getReleventMediaItemEmbeddings(
     query: QueryMediaItemEmbeddingRequest,
     options?: { abortController?: AbortController }
   ): Promise<MediaItemEmbeddingQueryResult[]>;
-
-  abstract getEmbeddingById(
-    embeddingId: MediaItemEmbeddingId,
-    options?: { abortController?: AbortController }
-  ): Promise<MediaItemEmbedding>;
 }

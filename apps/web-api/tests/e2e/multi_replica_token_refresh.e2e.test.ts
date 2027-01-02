@@ -5,13 +5,15 @@ import { MongoClient, ObjectId } from 'mongodb';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import nock from 'nock';
 import request from 'supertest';
-import storageRouter from '../../src/routes/storage';
+import getMediaItemUrls from '../../src/routes/media_items/get_media_item_urls';
 import {
   ConfigStoreFromMongoDb,
   DatabaseCollections,
   DatabaseName
 } from '../../src/services/core/config/ConfigStoreFromMongoDb';
 import { DistributedLockFromMongoDb } from '../../src/services/core/locks/DistributedLockFromMongoDb';
+import { DistributedMediaItemsStore } from '../../src/services/core/media_items/DistributedMediaItemsStore';
+import { MongoDbMediaItemsStore } from '../../src/services/core/media_items/MongoDbMediaItemsStore';
 import { GPhotosClientsRepository } from '../../src/services/core/storage/gphotos/GPhotosClientsRepository';
 import { TokenRefreshCoordinatorOptions } from '../../src/services/core/storage/gphotos/TokenRefreshCoordinator';
 import { fakeAuthEnv, generateTestToken } from '../routes/utils/auth';
@@ -33,6 +35,8 @@ interface StrictRotatingOAuthServer {
   close: () => Promise<void>;
 }
 
+const SHARD_CLIENT_ID = 'shard1';
+
 const SAMPLE_MEDIA_ITEM = {
   id: 'photo-123',
   description: 'Multi-replica E2E photo',
@@ -42,13 +46,15 @@ const SAMPLE_MEDIA_ITEM = {
   mediaMetadata: {
     creationTime: '2026-01-01T00:00:00Z',
     width: '1920',
-    height: '1080',
-    photo: {
-      cameraMake: 'Google',
-      cameraModel: 'Pixel'
-    }
+    height: '1080'
   },
   filename: 'photo-123.jpg'
+};
+
+const EXPECTED_URLS_BODY = {
+  thumbnailUrl: SAMPLE_MEDIA_ITEM.baseUrl,
+  fullUrl: `${SAMPLE_MEDIA_ITEM.baseUrl}=w1920-h1080`,
+  downloadUrl: `${SAMPLE_MEDIA_ITEM.baseUrl}=d`
 };
 
 describe('Multi-Replica Web API Token Refresh E2E', () => {
@@ -144,9 +150,12 @@ describe('Multi-Replica Web API Token Refresh E2E', () => {
       lockStore,
       coordinatorOptions
     );
+    const mediaItemsStore = new DistributedMediaItemsStore([
+      new MongoDbMediaItemsStore(SHARD_CLIENT_ID, mongoClient)
+    ]);
 
     const app = express();
-    app.use(await storageRouter(gPhotosRepo));
+    app.use(await getMediaItemUrls(mediaItemsStore, gPhotosRepo));
 
     const server = await new Promise<Server>((resolve) => {
       const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
@@ -203,6 +212,28 @@ describe('Multi-Replica Web API Token Refresh E2E', () => {
     return id.toString();
   }
 
+  async function seedMediaItem(
+    gPhotosClientId: string,
+    gPhotosMediaItemId: string
+  ): Promise<string> {
+    const id = new ObjectId();
+    await adminClient
+      .db(DatabaseName)
+      .collection('media_items')
+      .insertOne({
+        _id: id,
+        file_name: SAMPLE_MEDIA_ITEM.filename,
+        gphotos_client_id: gPhotosClientId,
+        gphotos_media_item_id: gPhotosMediaItemId,
+        album_id: `${SHARD_CLIENT_ID}:album1`,
+        width: 1920,
+        height: 1080,
+        date_taken: new Date('2026-01-01T00:00:00Z'),
+        mime_type: SAMPLE_MEDIA_ITEM.mimeType
+      });
+    return `${SHARD_CLIENT_ID}:${id.toString()}`;
+  }
+
   beforeAll(async () => {
     if (!nock.isActive()) {
       nock.activate();
@@ -232,6 +263,7 @@ describe('Multi-Replica Web API Token Refresh E2E', () => {
     const db = adminClient.db(DatabaseName);
     await db.collection(DatabaseCollections.GPHOTOS_CONFIGS).deleteMany({});
     await db.collection(DatabaseCollections.DISTRIBUTED_LOCKS).deleteMany({});
+    await db.collection('media_items').deleteMany({});
   });
 
   afterEach(async () => {
@@ -261,6 +293,7 @@ describe('Multi-Replica Web API Token Refresh E2E', () => {
       expiresAt: new Date(Date.now() + 30_000),
       tokenVersion: 0
     });
+    const mediaItemId = await seedMediaItem(accountId, 'photo-expiring');
 
     const mongoUri = mongoServer.getUri();
     const replicaA = await createWebApiReplica(mongoUri);
@@ -287,20 +320,16 @@ describe('Multi-Replica Web API Token Refresh E2E', () => {
     // Two concurrent HTTP requests hit the two separate Web API replicas.
     const [resA, resB] = await Promise.all([
       request(replicaA.server)
-        .get(`/api/v1/storage/gphotos/media-items/${accountId}:photo-expiring`)
+        .get(`/api/v1/media-items/${mediaItemId}/urls`)
         .set('Authorization', `Bearer ${authJwt}`),
       request(replicaB.server)
-        .get(`/api/v1/storage/gphotos/media-items/${accountId}:photo-expiring`)
+        .get(`/api/v1/media-items/${mediaItemId}/urls`)
         .set('Authorization', `Bearer ${authJwt}`)
     ]);
 
     expect(resA.statusCode).toBe(200);
     expect(resB.statusCode).toBe(200);
-    expect(resA.body).toEqual({
-      baseUrl: SAMPLE_MEDIA_ITEM.baseUrl,
-      mimeType: SAMPLE_MEDIA_ITEM.mimeType,
-      mediaMetadata: SAMPLE_MEDIA_ITEM.mediaMetadata
-    });
+    expect(resA.body).toEqual(EXPECTED_URLS_BODY);
     expect(resB.body).toEqual(resA.body);
 
     // Exactly one upstream OAuth refresh occurred across both replicas.
@@ -335,10 +364,10 @@ describe('Multi-Replica Web API Token Refresh E2E', () => {
     // Follow-up requests to both replicas succeed immediately with zero additional refreshes.
     const [followUpA, followUpB] = await Promise.all([
       request(replicaA.server)
-        .get(`/api/v1/storage/gphotos/media-items/${accountId}:photo-expiring`)
+        .get(`/api/v1/media-items/${mediaItemId}/urls`)
         .set('Authorization', `Bearer ${authJwt}`),
       request(replicaB.server)
-        .get(`/api/v1/storage/gphotos/media-items/${accountId}:photo-expiring`)
+        .get(`/api/v1/media-items/${mediaItemId}/urls`)
         .set('Authorization', `Bearer ${authJwt}`)
     ]);
     expect(followUpA.statusCode).toBe(200);
@@ -354,6 +383,7 @@ describe('Multi-Replica Web API Token Refresh E2E', () => {
       refreshToken: 'rt_legacy_v0',
       tokenUri: oauth.tokenUri
     });
+    const mediaItemId = await seedMediaItem(accountId, 'photo-401');
 
     const mongoUri = mongoServer.getUri();
     const replicaA = await createWebApiReplica(mongoUri);
@@ -375,22 +405,22 @@ describe('Multi-Replica Web API Token Refresh E2E', () => {
 
     const [resA, resB, resC] = await Promise.all([
       request(replicaA.server)
-        .get(`/api/v1/storage/gphotos/media-items/${accountId}:photo-401`)
+        .get(`/api/v1/media-items/${mediaItemId}/urls`)
         .set('Authorization', `Bearer ${authJwt}`),
       request(replicaB.server)
-        .get(`/api/v1/storage/gphotos/media-items/${accountId}:photo-401`)
+        .get(`/api/v1/media-items/${mediaItemId}/urls`)
         .set('Authorization', `Bearer ${authJwt}`),
       request(replicaC.server)
-        .get(`/api/v1/storage/gphotos/media-items/${accountId}:photo-401`)
+        .get(`/api/v1/media-items/${mediaItemId}/urls`)
         .set('Authorization', `Bearer ${authJwt}`)
     ]);
 
     expect(resA.statusCode).toBe(200);
     expect(resB.statusCode).toBe(200);
     expect(resC.statusCode).toBe(200);
-    expect(resA.body.baseUrl).toBe(SAMPLE_MEDIA_ITEM.baseUrl);
-    expect(resB.body.baseUrl).toBe(SAMPLE_MEDIA_ITEM.baseUrl);
-    expect(resC.body.baseUrl).toBe(SAMPLE_MEDIA_ITEM.baseUrl);
+    expect(resA.body).toEqual(EXPECTED_URLS_BODY);
+    expect(resB.body).toEqual(EXPECTED_URLS_BODY);
+    expect(resC.body).toEqual(EXPECTED_URLS_BODY);
 
     // Strictly one OAuth token refresh across all three colliding replicas.
     expect(oauth.getRefreshCalls()).toBe(1);
@@ -427,6 +457,7 @@ describe('Multi-Replica Web API Token Refresh E2E', () => {
       refreshToken: 'rt_staggered_v0',
       tokenUri: oauth.tokenUri
     });
+    const mediaItemId = await seedMediaItem(accountId, 'photo-staggered');
 
     const mongoUri = mongoServer.getUri();
     const replicaA = await createWebApiReplica(mongoUri);
@@ -446,7 +477,7 @@ describe('Multi-Replica Web API Token Refresh E2E', () => {
 
     // First, Replica A handles a request and refreshes the token (v0 -> v1).
     const resA = await request(replicaA.server)
-      .get(`/api/v1/storage/gphotos/media-items/${accountId}:photo-staggered`)
+      .get(`/api/v1/media-items/${mediaItemId}/urls`)
       .set('Authorization', `Bearer ${authJwt}`);
     expect(resA.statusCode).toBe(200);
     expect(oauth.getRefreshCalls()).toBe(1);
@@ -455,7 +486,7 @@ describe('Multi-Replica Web API Token Refresh E2E', () => {
     // It detects v1 in MongoDB via Versioned Pull without acquiring a lock or calling OAuth again.
     const lockAcquireSpy = jest.spyOn(replicaB.lockStore, 'tryAcquire');
     const resB = await request(replicaB.server)
-      .get(`/api/v1/storage/gphotos/media-items/${accountId}:photo-staggered`)
+      .get(`/api/v1/media-items/${mediaItemId}/urls`)
       .set('Authorization', `Bearer ${authJwt}`);
 
     expect(resB.statusCode).toBe(200);

@@ -87,7 +87,7 @@ describe('GET /api/v1/media-items/:id/urls', () => {
     const cldRepo = new CloudinaryClientsRepository();
     cldRepo.addCloudinaryClient(
       'cld1',
-      new CloudinaryClient('Cloud 1', 'demo_cloud', 'k1', 's1')
+      new CloudinaryClient('demo_cloud', 's1')
     );
 
     const app = express();

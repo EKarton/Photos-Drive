@@ -43,44 +43,6 @@ describe('MongoDbVectorStore', () => {
     }
   });
 
-  it('getStoreId returns the store id', () => {
-    expect(store.getStoreId()).toBe(storeId);
-  });
-
-  describe('getEmbeddingById', () => {
-    it('returns a parsed MediaItemEmbedding when found', async () => {
-      const _id = new ObjectId();
-      const embeddingArray = new Float32Array([0.1, 0.2, 0.3]);
-      const doc = {
-        _id,
-        embedding: Binary.fromFloat32Array(embeddingArray),
-        media_item_id: '407f1f77bcf86cd799439013:507f1f77bcf86cd799439013',
-        date_taken: new Date('2022-01-01')
-      };
-      await mongoClient.db(dbName).collection(collectionName).insertOne(doc);
-
-      const result = await store.getEmbeddingById(
-        new MediaItemEmbeddingId(storeId, _id.toHexString())
-      );
-
-      expect(result).toEqual({
-        id: new MediaItemEmbeddingId('test-store', _id.toString()),
-        mediaItemId: {
-          clientId: '407f1f77bcf86cd799439013',
-          objectId: '507f1f77bcf86cd799439013'
-        }
-      });
-    });
-
-    it('throws when no document found', async () => {
-      await expect(
-        store.getEmbeddingById(
-          new MediaItemEmbeddingId(storeId, new ObjectId().toHexString())
-        )
-      ).rejects.toThrow(/Cannot find embedding/);
-    });
-  });
-
   describe('getReleventMediaItemEmbeddings', () => {
     it('calls aggregation pipeline correctly and returns correct embeddings given no optional query fields set', async () => {
       const doc1 = {

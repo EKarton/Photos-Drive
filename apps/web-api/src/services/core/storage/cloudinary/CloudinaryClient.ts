@@ -1,14 +1,14 @@
 import { createHash } from 'crypto';
 
-export type CloudinaryResourceType = 'image' | 'video';
+type CloudinaryResourceType = 'image' | 'video';
 
-export interface CloudinaryMediaItemUrls {
+interface CloudinaryMediaItemUrls {
   thumbnailUrl: string;
   fullUrl: string;
   downloadUrl: string;
 }
 
-export interface ParsedCloudinaryMediaItemId {
+interface ParsedCloudinaryMediaItemId {
   resourceType: CloudinaryResourceType;
   publicId: string;
 }
@@ -18,33 +18,12 @@ export interface ParsedCloudinaryMediaItemId {
  * delivery URLs with zero upstream API calls.
  */
 export class CloudinaryClient {
-  private readonly name: string;
   private readonly cloudName: string;
-  private readonly apiKey: string;
   private readonly apiSecret: string;
 
-  constructor(
-    name: string,
-    cloudName: string,
-    apiKey: string,
-    apiSecret: string
-  ) {
-    this.name = name;
+  constructor(cloudName: string, apiSecret: string) {
     this.cloudName = cloudName;
-    this.apiKey = apiKey;
     this.apiSecret = apiSecret;
-  }
-
-  public getName(): string {
-    return this.name;
-  }
-
-  public getCloudName(): string {
-    return this.cloudName;
-  }
-
-  public getApiKey(): string {
-    return this.apiKey;
   }
 
   /**

@@ -36,7 +36,6 @@ describe('Heatmap Router', () => {
     mockHeatmapGenerator.getHeatmapForTile.mockResolvedValue({
       points: [
         {
-          cellId: 'abc123',
           count: 5,
           latitude: 37.7749,
           longitude: -122.4194,

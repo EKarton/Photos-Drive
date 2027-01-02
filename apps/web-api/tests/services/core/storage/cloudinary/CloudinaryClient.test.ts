@@ -50,16 +50,7 @@ describe('CloudinaryClient & CloudinaryClientsRepository', () => {
   });
 
   it('generates signed URLs for images and videos', () => {
-    const client = new CloudinaryClient(
-      'Main Cloud',
-      'demo_cloud',
-      'api_key_1',
-      'api_secret_1'
-    );
-
-    expect(client.getName()).toEqual('Main Cloud');
-    expect(client.getCloudName()).toEqual('demo_cloud');
-    expect(client.getApiKey()).toEqual('api_key_1');
+    const client = new CloudinaryClient('demo_cloud', 'api_secret_1');
 
     const rawUrl = client.buildSignedUrl('image', '', 'pd_raw.jpg');
     expect(rawUrl).toMatch(
@@ -85,7 +76,7 @@ describe('CloudinaryClient & CloudinaryClientsRepository', () => {
   });
 
   it('generates resized image and video poster URLs', () => {
-    const client = new CloudinaryClient('Cloud', 'demo', 'k', 's');
+    const client = new CloudinaryClient('demo', 's');
 
     const imgNoSize = client.getResizedImageUrl('image:pd_1');
     expect(imgNoSize).toContain('/f_jpg,q_auto/pd_1.jpg');
@@ -108,18 +99,14 @@ describe('CloudinaryClient & CloudinaryClientsRepository', () => {
         name: 'Cloud 1',
         cloudName: 'demo_cloud',
         apiKey: 'key1',
-        apiSecret: 'secret1',
-        reservedCredits: 5
+        apiSecret: 'secret1'
       }
     ]);
 
     const repo = await CloudinaryClientsRepository.buildFromVault(vault);
-    expect(repo.getCloudinaryClients()).toHaveLength(1);
-    expect(repo.hasCloudinaryClient('cld_1')).toBe(true);
-    expect(repo.hasCloudinaryClient('missing')).toBe(false);
-    expect(repo.getCloudinaryClientById('cld_1').getCloudName()).toEqual(
-      'demo_cloud'
-    );
+    expect(
+      repo.getCloudinaryClientById('cld_1').buildSignedUrl('image', '', 'a.jpg')
+    ).toContain('https://res.cloudinary.com/demo_cloud/image/authenticated/');
     expect(() => repo.getCloudinaryClientById('missing')).toThrow(
       NoCloudinaryClientFoundError
     );

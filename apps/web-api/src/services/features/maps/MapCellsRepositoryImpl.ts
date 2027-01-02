@@ -9,11 +9,8 @@ import {
   MapCellsRepository
 } from './MapCellsRepository';
 
-/** The max h3 zoom level */
-export const MAX_ZOOM_LEVEL = 15;
-
 /** The max query time for MongoDB */
-export const MAX_QUERY_TIME_MS = 5000;
+const MAX_QUERY_TIME_MS = 5000;
 
 /** Implementation of {@code TilesRepository} */
 export class MapCellsRepositoryImpl implements MapCellsRepository {

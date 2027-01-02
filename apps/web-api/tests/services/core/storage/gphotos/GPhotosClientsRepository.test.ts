@@ -1,6 +1,11 @@
+import { performance } from 'perf_hooks';
 import { mock } from 'jest-mock-extended';
 import nock from 'nock';
-import { ConfigStore } from '../../../../../src/services/core/config/ConfigStore';
+import {
+  ConfigStore,
+  GPhotosConfig
+} from '../../../../../src/services/core/config/ConfigStore';
+import { DistributedLockStore } from '../../../../../src/services/core/locks/DistributedLockStore';
 import { GPhotosCredentials } from '../../../../../src/services/core/storage/gphotos/GPhotosClient';
 import {
   GPhotosClientsRepository,
@@ -23,13 +28,26 @@ const gPhotosCredentials2: GPhotosCredentials = {
   clientSecret: 'client_secret_2'
 };
 
+const config1: GPhotosConfig = {
+  id: '1',
+  name: 'bob@gmail.com',
+  credentials: gPhotosCredentials1,
+  tokenVersion: 0,
+  authStatus: 'ACTIVE'
+};
+
+const config2: GPhotosConfig = {
+  id: '2',
+  name: 'sam@gmail.com',
+  credentials: gPhotosCredentials2,
+  tokenVersion: 0,
+  authStatus: 'ACTIVE'
+};
+
 describe('GPhotosClientsRepository', () => {
   let mockConfigStore: jest.Mocked<ConfigStore>;
+  let mockLockStore: jest.Mocked<DistributedLockStore>;
   let gphotosClientsRepo: GPhotosClientsRepository;
-
-  afterEach(() => {
-    nock.cleanAll();
-  });
 
   afterAll(() => {
     nock.cleanAll();
@@ -38,21 +56,22 @@ describe('GPhotosClientsRepository', () => {
 
   beforeEach(async () => {
     mockConfigStore = mock<ConfigStore>();
-    mockConfigStore.getGPhotosConfigs.mockResolvedValue([
-      {
-        id: '1',
-        name: 'bob@gmail.com',
-        credentials: gPhotosCredentials1
-      },
-      {
-        id: '2',
-        name: 'sam@gmail.com',
-        credentials: gPhotosCredentials2
-      }
-    ]);
+    mockLockStore = mock<DistributedLockStore>();
+    mockConfigStore.getGPhotosConfigs.mockResolvedValue([config1, config2]);
+    mockConfigStore.getGPhotosConfigById.mockResolvedValue(config1);
+    mockConfigStore.commitRefreshedCredentials.mockResolvedValue(true);
+    mockLockStore.tryAcquire.mockResolvedValue({
+      lockKey: 'token_refresh:1',
+      owner: 'worker-1',
+      fencingToken: 1,
+      acquiredAtMs: performance.now(),
+      expiresAt: new Date(Date.now() + 30_000)
+    });
 
-    gphotosClientsRepo =
-      await GPhotosClientsRepository.buildFromVault(mockConfigStore);
+    gphotosClientsRepo = await GPhotosClientsRepository.buildFromVault(
+      mockConfigStore,
+      mockLockStore
+    );
   });
 
   afterEach(() => {
@@ -61,7 +80,7 @@ describe('GPhotosClientsRepository', () => {
   });
 
   describe('buildFromVault', () => {
-    it('should update configs when client refreshes token', async () => {
+    it('should coordinate token refresh and commit refreshed credentials', async () => {
       const newAccessToken = 'new_access_token';
       nock('https://oauth2.googleapis.com')
         .post('/token')
@@ -70,8 +89,10 @@ describe('GPhotosClientsRepository', () => {
       const client = gphotosClientsRepo.getGPhotosClientById('1');
       await client.refreshCredentials();
 
-      expect(mockConfigStore.updateGPhotosConfig).toHaveBeenCalledWith({
+      expect(mockConfigStore.commitRefreshedCredentials).toHaveBeenCalledWith({
         id: '1',
+        expectedTokenVersion: 0,
+        fencingToken: 1,
         newCredentials: {
           clientId: 'client_id_1',
           clientSecret: 'client_secret_1',
@@ -80,19 +101,16 @@ describe('GPhotosClientsRepository', () => {
           tokenUri: 'https://oauth2.googleapis.com/token'
         }
       });
+      expect(client.getCredentials().token).toBe(newAccessToken);
     });
 
-    it('should not update configs when client refreshes token and throws an exception', async () => {
+    it('should not commit refreshed credentials when OAuth refresh throws', async () => {
       nock('https://oauth2.googleapis.com').post('/token').reply(500);
 
       const client = gphotosClientsRepo.getGPhotosClientById('1');
-      try {
-        await client.refreshCredentials();
-      } catch {
-        /* empty */
-      }
+      await expect(client.refreshCredentials()).rejects.toThrow();
 
-      expect(mockConfigStore.updateGPhotosConfig).not.toHaveBeenCalled();
+      expect(mockConfigStore.commitRefreshedCredentials).not.toHaveBeenCalled();
     });
   });
 
@@ -100,7 +118,7 @@ describe('GPhotosClientsRepository', () => {
     it('should return the GPhotosClient when found', () => {
       const client = gphotosClientsRepo.getGPhotosClientById('1');
 
-      expect(client.getName()).toBeTruthy();
+      expect(client.getCredentials()).toEqual(gPhotosCredentials1);
     });
 
     it('should throw NoGPhotosClientFoundError when client is not found', () => {
@@ -111,14 +129,6 @@ describe('GPhotosClientsRepository', () => {
       expect(fnToTest).toThrow(
         'No google photos client found with id nonexistent'
       );
-    });
-  });
-
-  describe('getGPhotosClients', () => {
-    it('should return all GPhotos clients with their IDs', () => {
-      const clients = gphotosClientsRepo.getGPhotosClients();
-
-      expect(clients.length).toEqual(2);
     });
   });
 });

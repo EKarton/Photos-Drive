@@ -28,15 +28,16 @@ describe('DistributedAlbumsStore', () => {
     mongoServer2 = await MongoMemoryServer.create();
     mongoClient1 = await MongoClient.connect(mongoServer1.getUri(), {});
     mongoClient2 = await MongoClient.connect(mongoServer2.getUri(), {});
+  }, 10000);
 
+  beforeEach(() => {
     albumsRepo = new DistributedAlbumsStore([
       new MongoDbAlbumsStore('client1', mongoClient1),
       new MongoDbAlbumsStore('client2', mongoClient2)
     ]);
-  }, 10000);
+  });
 
   afterEach(async () => {
-    albumsRepo.clearDescendantCache();
     if (mongoClient1) {
       await mongoClient1.db('photos_drive').dropDatabase();
     }
