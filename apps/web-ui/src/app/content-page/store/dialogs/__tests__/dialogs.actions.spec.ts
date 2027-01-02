@@ -1,10 +1,9 @@
-import { MediaViewerRequest } from '../../../media-viewer/media-viewer.request';
+import { ChatDialogRequest } from '../../../chat-dialog/chat-dialog.request';
 import { closeDialog, openDialog } from '../dialogs.actions';
 
 describe('Dialog Actions', () => {
   it('should create an action to open a new dialog', () => {
-    const mediaItemId = 'item123';
-    const request = new MediaViewerRequest(mediaItemId);
+    const request = new ChatDialogRequest();
 
     const action = openDialog({ request });
 

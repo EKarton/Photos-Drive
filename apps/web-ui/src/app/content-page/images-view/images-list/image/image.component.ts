@@ -4,18 +4,16 @@ import {
   effect,
   inject,
   input,
+  output,
   signal,
 } from '@angular/core';
-import { Store } from '@ngrx/store';
 import { InViewportModule } from 'ng-in-viewport';
 
 import { WINDOW } from '../../../../app.tokens';
 import { HasFailedPipe } from '../../../../shared/results/pipes/has-failed.pipe';
 import { IsPendingPipe } from '../../../../shared/results/pipes/is-pending.pipe';
 import { mapResult } from '../../../../shared/results/utils/mapResult';
-import { MediaViewerRequest } from '../../../media-viewer/media-viewer.request';
 import { GPhotosMediaItem } from '../../../services/web-api/types/gphotos-media-item';
-import { dialogsActions } from '../../../store/dialogs';
 import { ImageStore } from './image.store';
 
 export interface ImageData {
@@ -39,7 +37,8 @@ export class ImageComponent {
   readonly width = input.required<number>();
   readonly height = input.required<number>();
 
-  private readonly store = inject(Store);
+  readonly selected = output<string>();
+
   private readonly imageStore = inject(ImageStore);
   private readonly window = inject(WINDOW);
 
@@ -55,7 +54,7 @@ export class ImageComponent {
           if (event.ctrlKey) {
             this.openImageInNewTab(gMediaItem);
           } else {
-            this.openImageInDialog(this.mediaItemId());
+            this.selected.emit(this.mediaItemId());
           }
         },
         onKeyDown: (event: KeyboardEvent) => {
@@ -64,7 +63,7 @@ export class ImageComponent {
             this.openImageInNewTab(gMediaItem);
           } else if (event.key === 'Enter') {
             event.preventDefault();
-            this.openImageInDialog(this.mediaItemId());
+            this.selected.emit(this.mediaItemId());
           }
         },
       };
@@ -88,13 +87,5 @@ export class ImageComponent {
     const height = detail.mediaMetadata.height;
     const fullPageUrl = `${detail.baseUrl}=w${width}-h${height}`;
     this.window.open(fullPageUrl, '_blank');
-  }
-
-  private openImageInDialog(mediaItemId: string) {
-    this.store.dispatch(
-      dialogsActions.openDialog({
-        request: new MediaViewerRequest(mediaItemId),
-      }),
-    );
   }
 }

@@ -1,19 +1,16 @@
 import { fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { MockStore, provideMockStore } from '@ngrx/store/testing';
+import { provideMockStore } from '@ngrx/store/testing';
 import { of } from 'rxjs';
 
 import { MAPBOX_FACTORY_TOKEN } from '../../../../../app.tokens';
 import { authState } from '../../../../../auth/store';
 import { MockMapboxFactory } from '../../../../../shared/mapbox-factory/__mocks__/MockMapboxFactory';
 import { toSuccess } from '../../../../../shared/results/results';
-import { MediaViewerRequest } from '../../../../media-viewer/media-viewer.request';
 import { GPhotosMediaItem } from '../../../../services/web-api/types/gphotos-media-item';
 import { Heatmap } from '../../../../services/web-api/types/heatmap';
 import { MediaItem } from '../../../../services/web-api/types/media-item';
 import { WebApiService } from '../../../../services/web-api/web-api.service';
-import { dialogsState } from '../../../../store/dialogs';
-import { openDialog } from '../../../../store/dialogs/dialogs.actions';
 import { ImageMapMarkerComponent } from '../image-map-marker/image-map-marker.component';
 import {
   ImagesMapViewerComponent,
@@ -80,7 +77,6 @@ const G_MEDIA_ITEM: GPhotosMediaItem = {
 };
 
 describe('ImagesMapViewerComponent', () => {
-  let store: MockStore;
   let mockWebApiService: jasmine.SpyObj<WebApiService>;
   let mockMapboxFactory: MockMapboxFactory<ImageMapMarkerComponent>;
 
@@ -97,9 +93,6 @@ describe('ImagesMapViewerComponent', () => {
       providers: [
         provideNoopAnimations(),
         provideMockStore({
-          initialState: {
-            [dialogsState.FEATURE_KEY]: dialogsState.initialState,
-          },
           selectors: [
             { selector: authState.selectAuthToken, value: 'mockAccessToken' },
             { selector: authState.selectMapboxApiToken, value: 'mockApiToken' },
@@ -116,13 +109,10 @@ describe('ImagesMapViewerComponent', () => {
       ],
     }).compileComponents();
 
-    store = TestBed.inject(MockStore);
-    spyOn(store, 'dispatch');
-
     mockWebApiService.getHeatmap.and.returnValue(of(toSuccess(HEATMAP)));
     mockWebApiService.getMediaItem.and.callFake(
       (_accessToken: string, mediaItemId: string) => {
-        return mediaItemId === 'photos1'
+        return mediaItemId === MEDIA_ITEM_1.id
           ? of(toSuccess(MEDIA_ITEM_1))
           : of(toSuccess(MEDIA_ITEM_2));
       },
@@ -335,12 +325,23 @@ describe('ImagesMapViewerComponent', () => {
     fixture.detectChanges();
     tick();
 
-    // Expect the media viewer to be dispatched
-    expect(store.dispatch).toHaveBeenCalledWith(
-      openDialog({
-        request: new MediaViewerRequest(MEDIA_ITEM_1.id),
-      }),
+    // Expect the media viewer to be rendered with the clicked marker's image
+    const viewerImage = fixture.nativeElement.querySelector(
+      '[data-testid="media-viewer-image"]',
     );
+    expect(viewerImage).toBeTruthy();
+    expect(viewerImage.getAttribute('src')).toEqual(
+      'http://www.google.com/photos/1=w4032-h3024',
+    );
+
+    // Clicking close unmounts the media viewer
+    fixture.nativeElement
+      .querySelector('[data-testid="media-viewer-close-button"]')
+      .click();
+    fixture.detectChanges();
+    expect(
+      fixture.nativeElement.querySelector('app-content-media-viewer'),
+    ).toBeNull();
   }));
 
   it('should cluster heat maps together when they are closeby', fakeAsync(() => {
