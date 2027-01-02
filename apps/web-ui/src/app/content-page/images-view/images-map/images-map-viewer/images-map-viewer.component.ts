@@ -6,6 +6,7 @@ import {
   OnDestroy,
   OnInit,
   output,
+  signal,
   ViewChild,
   ViewContainerRef,
 } from '@angular/core';
@@ -20,10 +21,9 @@ import Supercluster, { PointFeature } from 'supercluster';
 import { MAPBOX_FACTORY_TOKEN } from '../../../../app.tokens';
 import { authState } from '../../../../auth/store';
 import { MapboxMarker } from '../../../../shared/mapbox-factory/MapboxFactory';
-import { MediaViewerRequest } from '../../../media-viewer/media-viewer.request';
+import { MediaViewerComponent } from '../../../media-viewer/media-viewer.component';
 import { Heatmap } from '../../../services/web-api/types/heatmap';
 import { ListMediaItemsLocationRange } from '../../../services/web-api/types/list-media-items';
-import { dialogsActions } from '../../../store/dialogs';
 import { ImageMapMarkerComponent } from './image-map-marker/image-map-marker.component';
 
 interface MapPointProperties {
@@ -60,6 +60,7 @@ export const MOVE_END_DEBOUNCE_MS = 150;
 
 @Component({
   selector: 'app-images-map-viewer',
+  imports: [MediaViewerComponent],
   templateUrl: './images-map-viewer.component.html',
   styleUrls: ['./images-map-viewer.component.scss'],
   standalone: true,
@@ -73,6 +74,7 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
   readonly locationRange = input<ListMediaItemsLocationRange | undefined>();
 
   readonly visibleTilesChanged = output<TileId[]>();
+  readonly selectedMediaItemId = signal<string | null>(null);
 
   private readonly heatmap$ = toObservable(this.heatmap);
   private readonly isDarkMode$ = toObservable(this.isDarkMode);
@@ -381,11 +383,7 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
       if (count === 1) {
         this.markerSubscriptions.add(
           componentRef.instance.markerClick.subscribe(() => {
-            this.store.dispatch(
-              dialogsActions.openDialog({
-                request: new MediaViewerRequest(mediaItemId),
-              }),
-            );
+            this.selectedMediaItemId.set(mediaItemId);
           }),
         );
       } else {
@@ -688,6 +686,10 @@ export class ImagesMapViewerComponent implements OnInit, OnDestroy {
   private emitVisibleTiles() {
     const visibleTiles = this.getVisibleTiles();
     this.visibleTilesChanged.emit(visibleTiles);
+  }
+
+  closeMediaViewer() {
+    this.selectedMediaItemId.set(null);
   }
 
   ngOnDestroy() {

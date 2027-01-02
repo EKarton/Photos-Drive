@@ -42,9 +42,10 @@ describe('MediaItemsGalleryComponent (with real store, mock API)', () => {
   beforeEach(async () => {
     webApiServiceSpy = jasmine.createSpyObj<WebApiService>('WebApiService', [
       'bulkGetMediaItemsByIds',
+      'getMediaItem',
       'getGPhotosMediaItem',
     ]);
-    webApiServiceSpy.getGPhotosMediaItem.and.returnValues(
+    webApiServiceSpy.getGPhotosMediaItem.and.returnValue(
       of(toSuccess(GMEDIA_ITEM_DETAILS_PHOTO_1)),
     );
 
@@ -124,5 +125,48 @@ describe('MediaItemsGalleryComponent (with real store, mock API)', () => {
     const imgs = fixture.debugElement.queryAll(By.css('app-image'));
     expect(imgs.length).toBe(7);
     expect(fixture.debugElement.query(By.css('button'))).toBeNull();
+  });
+
+  it('should open and close the media viewer when clicking an image', () => {
+    const items = Array.from({ length: 3 }, (_, i) =>
+      makeMediaItem(`${i + 1}`),
+    );
+    webApiServiceSpy.bulkGetMediaItemsByIds.and.returnValue(
+      of(toSuccess({ mediaItems: items })),
+    );
+    webApiServiceSpy.getMediaItem.and.callFake((_, id) =>
+      of(toSuccess(items.find((item) => item.id === id)!)),
+    );
+
+    fixture.componentRef.setInput(
+      'mediaItemIds',
+      items.map((i) => i.id),
+    );
+    fixture.detectChanges();
+
+    fixture.debugElement
+      .query(By.css('app-image [inViewport]'))
+      .triggerEventHandler('inViewportAction', { visible: true });
+    fixture.detectChanges();
+
+    fixture.nativeElement
+      .querySelector('[data-testid="media-item-image"]')
+      .dispatchEvent(new MouseEvent('click'));
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement
+        .querySelector('[data-testid="media-viewer-image"]')
+        .getAttribute('src'),
+    ).toEqual('https://www.google.com/photos/1=w4032-h3024');
+
+    fixture.nativeElement
+      .querySelector('[data-testid="media-viewer-close-button"]')
+      .click();
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector('app-content-media-viewer'),
+    ).toBeNull();
   });
 });

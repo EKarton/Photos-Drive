@@ -3,14 +3,14 @@ import {
   AfterViewInit,
   Component,
   computed,
+  effect,
   ElementRef,
   inject,
-  OnDestroy,
+  input,
+  output,
   Signal,
-  ViewChild,
+  viewChild,
 } from '@angular/core';
-import { Store } from '@ngrx/store';
-import { Subscription } from 'rxjs';
 
 import { NAVIGATOR } from '../../app.tokens';
 import { HasFailedPipe } from '../../shared/results/pipes/has-failed.pipe';
@@ -19,8 +19,6 @@ import { IsPendingPipe } from '../../shared/results/pipes/is-pending.pipe';
 import { Result } from '../../shared/results/results';
 import { combineResults2 } from '../../shared/results/utils/combineResults2';
 import { GPhotosMediaItem } from '../services/web-api/types/gphotos-media-item';
-import { dialogsActions, dialogsState } from '../store/dialogs';
-import { MediaViewerRequest } from './media-viewer.request';
 import { MediaViewerStore } from './media-viewer.store';
 
 /** The details to display to the UI. */
@@ -41,17 +39,15 @@ interface MediaDetails {
   templateUrl: './media-viewer.component.html',
   providers: [MediaViewerStore],
 })
-export class MediaViewerComponent implements AfterViewInit, OnDestroy {
-  private readonly store = inject(Store);
+export class MediaViewerComponent implements AfterViewInit {
+  readonly mediaItemId = input.required<string>();
+  readonly closed = output<void>();
+
   private readonly navigator = inject(NAVIGATOR);
-  private readonly subscription = new Subscription();
   private readonly mediaViewerStore = inject(MediaViewerStore);
 
-  @ViewChild('modal') myModal?: ElementRef;
-
-  private readonly request$ = this.store.select(
-    dialogsState.selectTopDialogRequest(MediaViewerRequest),
-  );
+  private readonly modal =
+    viewChild.required<ElementRef<HTMLDialogElement>>('modal');
 
   readonly isShareSupported = !!this.navigator.share;
 
@@ -74,10 +70,10 @@ export class MediaViewerComponent implements AfterViewInit, OnDestroy {
             minute: '2-digit',
           }),
           locationName: mediaItem.location
-            ? `@ ${mediaItem.location?.latitude}, ${mediaItem.location?.longitude}`
+            ? `@ ${mediaItem.location.latitude}, ${mediaItem.location.longitude}`
             : undefined,
           locationUrl: mediaItem.location
-            ? `https://www.google.com/maps/place/${mediaItem.location?.latitude},${mediaItem.location?.longitude}`
+            ? `https://www.google.com/maps/place/${mediaItem.location.latitude},${mediaItem.location.longitude}`
             : undefined,
         };
       },
@@ -85,13 +81,9 @@ export class MediaViewerComponent implements AfterViewInit, OnDestroy {
   });
 
   constructor() {
-    this.subscription.add(
-      this.request$.subscribe((request) => {
-        if (request) {
-          this.mediaViewerStore.loadDetails(request.mediaItemId);
-        }
-      }),
-    );
+    effect(() => {
+      this.mediaViewerStore.loadDetails(this.mediaItemId());
+    });
   }
 
   share(url: string, fileName: string) {
@@ -109,23 +101,11 @@ export class MediaViewerComponent implements AfterViewInit, OnDestroy {
   }
 
   closeDialog() {
-    this.store.dispatch(dialogsActions.closeDialog());
+    this.closed.emit();
   }
 
   ngAfterViewInit(): void {
-    this.subscription.add(
-      this.request$.subscribe((request) => {
-        if (request) {
-          this.myModal?.nativeElement?.showModal();
-        } else {
-          this.myModal?.nativeElement?.close();
-        }
-      }),
-    );
-  }
-
-  ngOnDestroy(): void {
-    this.subscription.unsubscribe();
+    this.modal().nativeElement.showModal();
   }
 }
 

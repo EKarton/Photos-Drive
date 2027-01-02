@@ -1,1 +1,8 @@
 <div #mapContainer class="h-full w-full"></div>
+
+@if (selectedMediaItemId(); as mediaItemId) {
+  <app-content-media-viewer
+    [mediaItemId]="mediaItemId"
+    (closed)="closeMediaViewer()"
+  />
+}

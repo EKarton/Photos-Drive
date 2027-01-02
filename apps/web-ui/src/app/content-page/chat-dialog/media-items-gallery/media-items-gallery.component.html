@@ -6,6 +6,7 @@
       [fileName]="mediaItem.fileName"
       [width]="(100 / mediaItem.height) * mediaItem.width"
       [height]="100"
+      (selected)="openMediaViewer($event)"
     />
   }
 
@@ -15,3 +16,10 @@
     </button>
   }
 </div>
+
+@if (selectedMediaItemId(); as mediaItemId) {
+  <app-content-media-viewer
+    [mediaItemId]="mediaItemId"
+    (closed)="closeMediaViewer()"
+  />
+}
