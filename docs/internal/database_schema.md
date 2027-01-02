@@ -6,7 +6,7 @@ All MongoDB databases in Photos Drive use the database name **`photos_drive`**.
 
 | Store | Sharded? | Collections (`photos_drive.*`) | Purpose |
 |---|---|---|---|
-| **Config Store** | No (1 DB or INI file) | `root_album`, `mongodb_configs`, `gphotos_configs`, `vector_store_configs`, `distributed_locks` | Shard registry, storage OAuth tokens, root album pointer, distributed locks |
+| **Config Store** | No (1 DB or INI file) | `root_album`, `mongodb_configs`, `gphotos_configs`, `cloudinary_configs`, `vector_store_configs`, `distributed_locks` | Shard registry, storage credentials, root album pointer, distributed locks |
 | **Metadata & Maps** | Yes (`mongodb_configs`) | `albums`, `media_items`, `map_cells` | Folder hierarchy, photo/video metadata, H3 spatial index |
 | **Vector Store** | Yes (`vector_store_configs`) | `media_item_embeddings` | 768-dim CLIP embeddings for semantic search |
 
@@ -19,7 +19,7 @@ Because data is sharded across multiple MongoDB databases, distributed IDs pair 
 - **Album ID:** `<clientId>:<objectId>` (Web API and MCP also accept `"root"`, which resolves to `root_album`)
 - **Media Item ID:** `<clientId>:<objectId>`
 - **Embedding ID:** `<vectorStoreId>:<objectId>`
-- **Google Photos Item ID (API param):** `<gphotosClientId>:<gphotosMediaItemId>`
+- **Storage Media Item ID (API param):** `<storageClientId>:<storageMediaItemId>` (for Cloudinary, `<storageMediaItemId>` is formatted as `image:<publicId>` or `video:<publicId>`)
 
 > **Cross-shard rule:** Child albums, media items, and `map_cells` can live on different shards than their parent album. Always query across all configured shards.
 
@@ -73,6 +73,20 @@ OAuth2 credentials and refresh-coordination metadata for each Google Photos acco
 }
 ```
 
+### `cloudinary_configs`
+Credentials and credit-reservation settings for each Cloudinary account (assets are uploaded as `authenticated` so they are never publicly discoverable and are served via locally signed SHA-256 URLs):
+
+```json
+{
+  "_id": "ObjectId",              // Storage account clientId
+  "name": "string",
+  "cloud_name": "string",
+  "api_key": "string",
+  "api_secret": "string",
+  "reserved_credits": "float"     // Optional monthly credits reserved for bandwidth/transforms (default 5.0)
+}
+```
+
 ### `vector_store_configs`
 Connection strings for each MongoDB Atlas vector store shard:
 
@@ -101,7 +115,7 @@ Shared lease locks for `token_refresh:<gphotos_config_id>` and `cli_write`. Docu
 ```
 
 ### Local INI File Alternative
-When using `--config-file` (CLI) or `VAULT_FILE_PATH` (Web API), each config document is an INI section keyed by its `ObjectId` string with a `type` field (`root_album`, `mongodb_config`, `gphotos_config`, and `mongodb_vector_store` in CLI / `mongodb_vector_store_config` in Web API).
+When using `--config-file` (CLI) or `VAULT_FILE_PATH` (Web API), each config document is an INI section keyed by its `ObjectId` string with a `type` field (`root_album`, `mongodb_config`, `gphotos_config`, `cloudinary_config`, and `mongodb_vector_store` in CLI / `mongodb_vector_store_config` in Web API).
 
 Google Photos sections write canonical `read_write_*` keys (`read_write_token`, `read_write_refresh_token`, etc.) and readers also fall back to legacy `read_write_credentials_*` keys. Cross-process locks live beside the INI file as `<config_path>.<key>.lock` directories and `.fencing` files.
 
@@ -121,13 +135,17 @@ Unioned across all shards in `mongodb_configs`. Each shard has three collections
 ```
 
 ### `media_items`
+Each document holds per-provider optional storage pointers so a media item may live in Google Photos, Cloudinary, or both for multi-provider redundancy:
+
 ```json
 {
   "_id": "ObjectId",
   "file_name": "string",
   "file_hash": "Binary",                // xxHash binary digest (used for diffing)
-  "gphotos_client_id": "string",        // Stringified gphotos_configs._id
-  "gphotos_media_item_id": "string",    // Remote Google Photos ID
+  "gphotos_client_id": "string",        // Optional: Google Photos config _id
+  "gphotos_media_item_id": "string",    // Optional: Remote Google Photos media item ID
+  "cloudinary_client_id": "string",     // Optional: Cloudinary config _id
+  "cloudinary_media_item_id": "string", // Optional: Remote Cloudinary ID ("image:<publicId>" / "video:<publicId>")
   "album_id": "string",                 // "<clientId>:<objectId>"
   "width": "int",
   "height": "int",

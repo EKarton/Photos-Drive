@@ -61,7 +61,8 @@ const mediaItemSchema = z.object({
       longitude: z.number()
     })
     .optional(),
-  gPhotosMediaItemId: z.string(),
+  gPhotosMediaItemId: z.string().optional(),
+  cloudinaryMediaItemId: z.string().optional(),
   albumId: z.string(),
   width: z.number(),
   height: z.number(),

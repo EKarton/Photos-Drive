@@ -217,6 +217,40 @@ describe('WebApiService', () => {
         mimeType: 'image/jpeg',
       });
     });
+
+    it('should preserve cloudinaryMediaItemId for Cloudinary-only items', () => {
+      service
+        .getMediaItem('authToken123', 'mediaCloud')
+        .subscribe((response) => {
+          expect(response).toEqual(
+            toSuccess({
+              id: 'mediaCloud',
+              fileName: 'cloud.jpg',
+              hashCode: 'def456',
+              cloudinaryMediaItemId: 'cld1:image:pd_abc',
+              location: undefined,
+              width: 400,
+              height: 600,
+              dateTaken: new Date('2024-05-27T13:17:46.000Z'),
+              mimeType: 'image/jpeg',
+            }),
+          );
+        });
+
+      const req = httpMock.expectOne(
+        `${environment.webApiEndpoint}/api/v1/media-items/mediaCloud`,
+      );
+      req.flush({
+        id: 'mediaCloud',
+        fileName: 'cloud.jpg',
+        hashCode: 'def456',
+        cloudinaryMediaItemId: 'cld1:image:pd_abc',
+        width: 400,
+        height: 600,
+        dateTaken: '2024-05-27T13:17:46.000Z',
+        mimeType: 'image/jpeg',
+      });
+    });
   });
 
   describe('listMediaItems', () => {
