@@ -5,60 +5,48 @@ import { switchMap, tap } from 'rxjs/operators';
 
 import { authState } from '../../../../../auth/store';
 import { Result, toPending } from '../../../../../shared/results/results';
-import { switchMapResultToResultRxJs } from '../../../../../shared/results/rxjs/switchMapResultToResultRxJs';
-import { GPhotosMediaItem } from '../../../../services/web-api/types/gphotos-media-item';
+import { MediaItemUrls } from '../../../../services/web-api/types/media-item';
 import { WebApiService } from '../../../../services/web-api/web-api.service';
 
 /** State definition for {@code ImageMapMarkerStore}. */
 export interface ImageMapMarkerState {
-  gPhotosMediaItem: Result<GPhotosMediaItem>;
+  mediaItemUrls: Result<MediaItemUrls>;
 }
 
-/** Initial state for {@code ImageMarkerStore}. */
+/** Initial state for {@code ImageMapMarkerStore}. */
 export const INITIAL_STATE: ImageMapMarkerState = {
-  gPhotosMediaItem: toPending(),
+  mediaItemUrls: toPending(),
 };
 
-/** Component store for {@code ImageComponent}. */
+/** Component store for {@code ImageMapMarkerComponent}. */
 @Injectable()
 export class ImageMapMarkerStore extends ComponentStore<ImageMapMarkerState> {
-  private webApiService = inject(WebApiService);
-  private store = inject(Store);
+  private readonly webApiService = inject(WebApiService);
+  private readonly store = inject(Store);
 
   constructor() {
     super(INITIAL_STATE);
   }
 
-  readonly gPhotosMediaItem = this.selectSignal(
-    (state) => state.gPhotosMediaItem,
-  );
+  readonly mediaItemUrls = this.selectSignal((state) => state.mediaItemUrls);
 
-  readonly loadGPhotosMediaItem = this.effect<string>((mediaItemId$) =>
+  readonly loadMediaItemUrls = this.effect<string>((mediaItemId$) =>
     mediaItemId$.pipe(
       switchMap((mediaItemId) => {
         this.patchState({
-          ...INITIAL_STATE,
+          mediaItemUrls: toPending(),
         });
 
         return this.store.select(authState.selectAuthToken).pipe(
-          switchMap((accessToken) => {
-            return this.webApiService
-              .getMediaItem(accessToken, mediaItemId)
-              .pipe(
-                switchMapResultToResultRxJs((mediaItem) => {
-                  return this.webApiService.getGPhotosMediaItem(accessToken, {
-                    gPhotosMediaItemId: mediaItem.gPhotosMediaItemId,
-                  });
-                }),
-              )
-              .pipe(
-                tap((response) => {
-                  this.patchState({
-                    gPhotosMediaItem: response,
-                  });
-                }),
-              );
-          }),
+          switchMap((accessToken) =>
+            this.webApiService.getMediaItemUrls(accessToken, mediaItemId).pipe(
+              tap((response) => {
+                this.patchState({
+                  mediaItemUrls: response,
+                });
+              }),
+            ),
+          ),
         );
       }),
     ),

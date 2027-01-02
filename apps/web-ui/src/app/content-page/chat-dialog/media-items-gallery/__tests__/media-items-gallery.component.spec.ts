@@ -5,20 +5,18 @@ import { of } from 'rxjs';
 
 import { authState } from '../../../../auth/store';
 import { toSuccess } from '../../../../shared/results/results';
-import { GPhotosMediaItem } from '../../../services/web-api/types/gphotos-media-item';
-import { MediaItem } from '../../../services/web-api/types/media-item';
+import {
+  MediaItem,
+  MediaItemUrls,
+} from '../../../services/web-api/types/media-item';
 import { WebApiService } from '../../../services/web-api/web-api.service';
 import { MediaItemsGalleryComponent } from '../media-items-gallery.component';
 import { MediaItemsGalleryStore } from '../media-items-gallery.store';
 
-const GMEDIA_ITEM_DETAILS_PHOTO_1: GPhotosMediaItem = {
-  baseUrl: 'https://www.google.com/photos/1',
-  mimeType: 'image/jpeg',
-  mediaMetadata: {
-    creationTime: '',
-    width: '4032',
-    height: '3024',
-  },
+const MEDIA_URLS_PHOTO_1: MediaItemUrls = {
+  thumbnailUrl: 'https://www.google.com/photos/1',
+  fullUrl: 'https://www.google.com/photos/1=w4032-h3024',
+  downloadUrl: 'https://www.google.com/photos/1=d',
 };
 
 describe('MediaItemsGalleryComponent (with real store, mock API)', () => {
@@ -43,10 +41,10 @@ describe('MediaItemsGalleryComponent (with real store, mock API)', () => {
     webApiServiceSpy = jasmine.createSpyObj<WebApiService>('WebApiService', [
       'bulkGetMediaItemsByIds',
       'getMediaItem',
-      'getGPhotosMediaItem',
+      'getMediaItemUrls',
     ]);
-    webApiServiceSpy.getGPhotosMediaItem.and.returnValue(
-      of(toSuccess(GMEDIA_ITEM_DETAILS_PHOTO_1)),
+    webApiServiceSpy.getMediaItemUrls.and.returnValue(
+      of(toSuccess(MEDIA_URLS_PHOTO_1)),
     );
 
     await TestBed.configureTestingModule({

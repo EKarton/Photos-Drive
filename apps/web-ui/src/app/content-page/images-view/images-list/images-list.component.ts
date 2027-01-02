@@ -21,6 +21,7 @@ import {
   ListMediaItemsLocationRange,
   ListMediaItemsSortBy,
 } from '../../services/web-api/types/list-media-items';
+import { MediaItemUrls } from '../../services/web-api/types/media-item';
 import { ImageComponent } from './image/image.component';
 import { ImagesListStore } from './images-list.store';
 
@@ -28,10 +29,10 @@ const DEFAULT_PAGE_SIZE = 50;
 
 export interface Image {
   id: string;
-  gPhotosMediaItemId: string;
   fileName: string;
   width: number;
   height: number;
+  urls?: MediaItemUrls;
 }
 
 @Component({
@@ -113,10 +114,10 @@ export class ImagesListComponent implements AfterViewInit, OnDestroy {
   readonly images = computed(() => {
     return this.componentStore.mediaItems().map((mediaItem) => ({
       id: mediaItem.id,
-      gPhotosMediaItemId: mediaItem.gPhotosMediaItemId,
       fileName: mediaItem.fileName,
       width: this.columnWidth(),
       height: (mediaItem.height / mediaItem.width) * this.columnWidth(),
+      urls: mediaItem.urls,
     }));
   });
 

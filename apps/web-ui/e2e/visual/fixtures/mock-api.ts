@@ -384,6 +384,24 @@ export async function installAppMocks(page: Page): Promise<void> {
       });
     }
 
+    const urlsMatch = pathname.match(/^\/api\/v1\/media-items\/([^/]+)\/urls$/);
+    if (urlsMatch) {
+      const mediaItemId = decodeURIComponent(urlsMatch[1]);
+      const item =
+        MOCK_MEDIA_ITEMS.find((m) => m.id === mediaItemId) ??
+        MOCK_MEDIA_ITEMS[0];
+      const baseUrl = `${MOCK_PHOTOS_ORIGIN}/${item.id}.svg`;
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          thumbnailUrl: baseUrl,
+          fullUrl: `${baseUrl}=w${item.width}-h${item.height}`,
+          downloadUrl: `${baseUrl}=d`,
+        }),
+      });
+    }
+
     const detailMatch = pathname.match(/^\/api\/v1\/media-items\/([^/]+)$/);
     if (detailMatch) {
       const mediaItemId = decodeURIComponent(detailMatch[1]);
@@ -400,7 +418,7 @@ export async function installAppMocks(page: Page): Promise<void> {
     return route.fulfill({ status: 404, body: 'Not found' });
   });
 
-  // 4. Mock Google Photos storage item details
+  // 4. Mock legacy Google Photos item details route
   await page.route(
     `${WEB_API_ORIGIN}/api/v1/storage/gphotos/media-items/**`,
     (route) => {

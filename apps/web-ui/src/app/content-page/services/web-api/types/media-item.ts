@@ -1,9 +1,18 @@
+export interface MediaItemUrls {
+  thumbnailUrl: string;
+  fullUrl: string;
+  downloadUrl: string;
+}
+
+export type GetMediaItemUrlsResponse = MediaItemUrls;
+
 export interface RawMediaItem {
   id: string;
   fileName: string;
   hashCode: string;
   location?: GpsLocation;
   gPhotosMediaItemId: string;
+  urls?: MediaItemUrls;
   width: number;
   height: number;
   dateTaken: string;
@@ -18,6 +27,7 @@ export interface MediaItem {
   hashCode: string;
   location?: GpsLocation;
   gPhotosMediaItemId: string;
+  urls?: MediaItemUrls;
   width: number;
   height: number;
   dateTaken: Date;
