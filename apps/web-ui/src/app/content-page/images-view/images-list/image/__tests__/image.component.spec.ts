@@ -98,28 +98,6 @@ describe('ImageComponent', () => {
     expect(image.width).toEqual(250);
   });
 
-  it('should render immediately from inline urls without calling API', () => {
-    const fixture = TestBed.createComponent(ImageComponent);
-    fixture.componentRef.setInput('mediaItemId', 'photos1');
-    fixture.componentRef.setInput('fileName', 'dog.png');
-    fixture.componentRef.setInput('width', 250);
-    fixture.componentRef.setInput('height', 300);
-    fixture.componentRef.setInput('urls', MEDIA_URLS_PHOTO_1);
-    fixture.detectChanges();
-
-    fixture.debugElement
-      .query(By.css('[inViewport]'))
-      .triggerEventHandler('inViewportAction', { visible: true });
-    fixture.detectChanges();
-
-    expect(mockWebApiService.getMediaItemUrls).not.toHaveBeenCalled();
-
-    const image = fixture.nativeElement.querySelector(
-      '[data-testid="media-item-image"]',
-    );
-    expect(image.src).toEqual('http://www.google.com/photos/1');
-  });
-
   [
     {
       event: new KeyboardEvent('keydown', {

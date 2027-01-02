@@ -9,11 +9,9 @@ export type GetMediaItemUrlsResponse = MediaItemUrls;
 export interface RawMediaItem {
   id: string;
   fileName: string;
-  hashCode: string;
   location?: GpsLocation;
   gPhotosMediaItemId?: string;
   cloudinaryMediaItemId?: string;
-  urls?: MediaItemUrls;
   width: number;
   height: number;
   dateTaken: string;
@@ -25,11 +23,9 @@ export type RawMediaItemDetailsApiResponse = RawMediaItem;
 export interface MediaItem {
   id: string;
   fileName: string;
-  hashCode: string;
   location?: GpsLocation;
   gPhotosMediaItemId?: string;
   cloudinaryMediaItemId?: string;
-  urls?: MediaItemUrls;
   width: number;
   height: number;
   dateTaken: Date;
