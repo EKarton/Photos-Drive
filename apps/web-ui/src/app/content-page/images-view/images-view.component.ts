@@ -61,7 +61,7 @@ export class ImagesViewComponent implements OnInit {
 
   readonly imagesSortBy: WritableSignal<ListMediaItemsSortBy> = signal({
     field: ListMediaItemsSortByFields.DATE_TAKEN,
-    direction: ListMediaItemsSortDirection.ASCENDING,
+    direction: ListMediaItemsSortDirection.DESCENDING,
   });
 
   readonly imagesViewOption: WritableSignal<ImagesViewOptions> = signal(
