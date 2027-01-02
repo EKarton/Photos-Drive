@@ -87,24 +87,6 @@ class CreateMediaItemEmbeddingRequest:
 
 
 @dataclass(frozen=True)
-class UpdateMediaItemEmbeddingRequest:
-    '''
-    Represents a request to update a media item embedding in the vector store
-
-    Attributes:
-        embedding_id (MediaItemEmbeddingId): The ID to the media item embedding
-        new_embedding Optional[np.ndarray]: A new embedding, if it is set
-        new_media_item_id (Optional[MediaItemId]): The new MediaItemId, if it is set
-        new_date_taken (Optional[datetime]): The new date taken, if it is set
-    '''
-
-    embedding_id: MediaItemEmbeddingId
-    new_embedding: Optional[np.ndarray] = None
-    new_media_item_id: Optional[MediaItemId] = None
-    new_date_taken: Optional[datetime] = None
-
-
-@dataclass(frozen=True)
 class QueryMediaItemEmbeddingRequest:
     '''
     Represents a request to query the vector store

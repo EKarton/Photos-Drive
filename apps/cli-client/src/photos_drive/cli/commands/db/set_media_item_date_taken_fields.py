@@ -33,11 +33,9 @@ from photos_drive.shared.core.media_items.repository.union import (
 
 logger = logging.getLogger(__name__)
 
-app = typer.Typer()
 config_exclusivity_callback = createMutuallyExclusiveGroup(2)
 
 
-@app.command()
 def set_media_item_date_taken_fields(
     config_file: Annotated[
         str | None,

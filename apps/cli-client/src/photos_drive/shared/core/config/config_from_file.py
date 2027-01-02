@@ -31,8 +31,6 @@ from photos_drive.shared.core.config.config import (
     UpdateCloudinaryConfigRequest,
     UpdateGPhotosConfigRequest,
     UpdateMongoDbConfigRequest,
-    UpdateMongoDbVectorStoreConfigRequest,
-    UpdateVectorStoreConfigRequest,
     VectorStoreConfig,
 )
 from photos_drive.shared.core.locks.distributed_lock_from_file import (
@@ -44,7 +42,6 @@ CLOUDINARY_CONFIG_TYPE = "cloudinary_config"
 MONGODB_CONFIG_TYPE = "mongodb_config"
 ROOT_ALBUM_TYPE = "root_album"
 
-VECTOR_STORE_TYPE = 'vector_store_config'
 MONGODB_VECTOR_STORE_TYPE = 'mongodb_vector_store'
 
 INI_WRITE_LOCK_KEY = "ini_write"
@@ -690,48 +687,6 @@ class ConfigFromFile(Config):
             read_write_connection_string=request.read_write_connection_string,
             read_only_connection_string=request.read_only_connection_string,
         )
-
-    @override
-    def update_vector_store_config(self, request: UpdateVectorStoreConfigRequest):
-        if isinstance(request, UpdateMongoDbVectorStoreConfigRequest):
-            self.__update_mongodb_vector_store_config(request)
-        else:
-            raise NotImplementedError(
-                f'Updating vector store {type(request)} not supported'
-            )
-
-    def __update_mongodb_vector_store_config(
-        self, request: UpdateMongoDbVectorStoreConfigRequest
-    ):
-        def mutate(parser: configparser.ConfigParser) -> bool:
-            id_str = str(request.id)
-            if not parser.has_section(id_str):
-                raise ValueError(f"Cannot find vector store config {request.id}")
-
-            if (
-                self.__get_option(parser, id_str, "vector_store_type")
-                != MONGODB_VECTOR_STORE_TYPE
-            ):
-                raise ValueError(f"ID {id_str} is not a MongoDB vector store config")
-
-            if request.new_read_write_connection_string:
-                self.__set_option(
-                    parser,
-                    id_str,
-                    "read_write_connection_string",
-                    request.new_read_write_connection_string,
-                )
-
-            if request.new_read_only_connection_string:
-                self.__set_option(
-                    parser,
-                    id_str,
-                    "read_only_connection_string",
-                    request.new_read_only_connection_string,
-                )
-            return True
-
-        self.__with_atomic_write(mutate)
 
     def __with_atomic_write(
         self, mutate: Callable[[configparser.ConfigParser], bool]

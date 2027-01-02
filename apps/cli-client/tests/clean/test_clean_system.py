@@ -5,11 +5,7 @@ from unittest.mock import patch
 from bson import ObjectId
 import numpy as np
 
-from photos_drive.clean.clean_system import (
-    TRASH_ALBUM_TITLE,
-    GPhotosMediaItemKey,
-    SystemCleaner,
-)
+from photos_drive.clean.clean_system import SystemCleaner
 from photos_drive.shared.core.albums.album_id import AlbumId
 from photos_drive.shared.core.albums.repository.base import UpdatedAlbumFields
 from photos_drive.shared.core.albums.repository.mongodb import (
@@ -44,6 +40,10 @@ from photos_drive.shared.core.storage.gphotos.testing import (
 from photos_drive.shared.core.storage.gphotos.testing.fake_client import (
     FakeGPhotosClient,
 )
+from photos_drive.shared.core.storage.repository.base import (
+    StorageMediaItemKey,
+)
+from photos_drive.shared.core.storage.repository.gphotos import TRASH_ALBUM_TITLE
 from photos_drive.shared.core.storage.repository.union import (
     create_union_storage_repository_from_clients,
 )
@@ -119,7 +119,6 @@ class SystemCleanerTests(unittest.TestCase):
             map_cells_repo,
             vector_store,
             create_union_storage_repository_from_clients(gphotos_clients_repo),
-            mongodb_clients_repo,
         )
 
         return (
@@ -300,7 +299,7 @@ class SystemCleanerTests(unittest.TestCase):
             items_to_delete.gphotos_media_item_ids_to_delete,
             set(
                 [
-                    GPhotosMediaItemKey(
+                    StorageMediaItemKey(
                         client_id=ObjectId(gphotos_client_id),
                         object_id=cat_media_items_results.newMediaItemResults[
                             0
@@ -409,7 +408,7 @@ class SystemCleanerTests(unittest.TestCase):
             items_to_delete.gphotos_media_item_ids_to_delete,
             set(
                 [
-                    GPhotosMediaItemKey(
+                    StorageMediaItemKey(
                         client_id=ObjectId(gphotos_client_id),
                         object_id=cat_media_items_results.newMediaItemResults[
                             0
@@ -541,7 +540,7 @@ class SystemCleanerTests(unittest.TestCase):
             items_to_delete.gphotos_media_item_ids_to_delete,
             set(
                 [
-                    GPhotosMediaItemKey(
+                    StorageMediaItemKey(
                         client_id=ObjectId(gphotos_client_id),
                         object_id=cat_media_items_results.newMediaItemResults[
                             0
@@ -969,7 +968,7 @@ class SystemCleanerTests(unittest.TestCase):
         first_items = cleaner.find_item_to_delete()
         self.assertSetEqual(
             first_items.gphotos_media_item_ids_to_delete,
-            {GPhotosMediaItemKey(gphotos_client_id, cat_g_id)},
+            {StorageMediaItemKey(gphotos_client_id, cat_g_id)},
         )
         cleaner.delete_items(first_items)
 
@@ -1238,7 +1237,6 @@ class SystemCleanerTests(unittest.TestCase):
             map_cells_repo,
             FakeVectorStore(),
             storage_repo,
-            mongo_repo,
         )
         to_delete = cleaner.find_item_to_delete()
         self.assertEqual(len(to_delete.gphotos_media_item_ids_to_delete), 1)

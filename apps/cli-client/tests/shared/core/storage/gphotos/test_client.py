@@ -1,8 +1,6 @@
 import unittest
-from unittest.mock import Mock, patch
 
 from freezegun import freeze_time
-from google.auth.transport import Request
 from google.auth.transport.requests import AuthorizedSession
 from google.oauth2.credentials import Credentials
 import requests_mock
@@ -13,8 +11,6 @@ from photos_drive.shared.core.storage.gphotos.albums_client import (
 from photos_drive.shared.core.storage.gphotos.client import (
     GPhotosClientV2,
     GPhotosStorageQuota,
-    ListenableCredentials,
-    TokenRefreshCallback,
 )
 from photos_drive.shared.core.storage.gphotos.media_items_client import (
     GPhotosMediaItemsClient,
@@ -114,67 +110,3 @@ class GPhotosClientTests(unittest.TestCase):
         client = GPhotosClientV2("bob@gmail.com", AuthorizedSession(MOCK_CREDENTIALS))
 
         self.assertIsInstance(client.media_items(), GPhotosMediaItemsClient)
-
-
-class TestListenableCredentials(unittest.TestCase):
-
-    def setUp(self):
-        self.mock_credentials = {
-            'token': 'fake_token',
-            'refresh_token': 'fake_refresh_token',
-            'token_uri': 'https://oauth2.googleapis.com/token',
-            'client_id': 'fake_client_id',
-            'client_secret': 'fake_client_secret',
-            'scopes': ['https://www.googleapis.com/auth/photoslibrary.readonly'],
-        }
-        self.listenable_credentials = ListenableCredentials(**self.mock_credentials)
-
-    def test_initialization(self):
-        self.assertIsInstance(self.listenable_credentials, Credentials)
-
-    @patch.object(Credentials, 'refresh')
-    def test_refresh_without_callback(self, mock_refresh):
-        mock_request = Mock(spec=Request)
-        self.listenable_credentials.refresh(mock_request)
-
-        mock_refresh.assert_called_once_with(mock_request)
-
-    @patch.object(Credentials, 'refresh')
-    def test_refresh_with_callback(self, mock_refresh):
-        mock_request = Mock(spec=Request)
-        mock_callback = Mock(spec=TokenRefreshCallback)
-        self.listenable_credentials.set_token_refresh_callback(mock_callback)
-
-        self.listenable_credentials.refresh(mock_request)
-
-        mock_callback.before_refresh.assert_called_once()
-        mock_refresh.assert_called_once_with(mock_request)
-        mock_callback.after_refresh.assert_called_once()
-
-    @patch.object(Credentials, 'refresh')
-    def test_refresh_with_failed_before_callback(self, mock_refresh):
-        mock_request = Mock(spec=Request)
-        mock_callback = Mock(spec=TokenRefreshCallback)
-        test_error = Exception("Random error")
-        mock_callback.before_refresh.side_effect = test_error
-        self.listenable_credentials.set_token_refresh_callback(mock_callback)
-
-        self.listenable_credentials.refresh(mock_request)
-
-        mock_callback.before_refresh.assert_called_once()
-        mock_refresh.assert_not_called()
-        mock_callback.after_refresh.assert_called_once_with(test_error)
-
-    @patch.object(Credentials, 'refresh')
-    def test_refresh_with_failed_refresh(self, mock_refresh):
-        mock_request = Mock(spec=Request)
-        mock_callback = Mock(spec=TokenRefreshCallback)
-        test_error = Exception("Random error")
-        mock_refresh.side_effect = test_error
-        self.listenable_credentials.set_token_refresh_callback(mock_callback)
-
-        self.listenable_credentials.refresh(mock_request)
-
-        mock_callback.before_refresh.assert_called_once()
-        mock_refresh.assert_called_once()
-        mock_callback.after_refresh.assert_called_once_with(test_error)

@@ -282,43 +282,6 @@ class InMemoryConfig(Config):
         self.__id_to_vector_store_config[new_id] = config
         return config
 
-    @override
-    def update_vector_store_config(self, request):
-        with self.__lock:
-            if isinstance(request, UpdateMongoDbConfigRequest):
-                self._update_mongodb_vector_store_config(request)
-            else:
-                raise NotImplementedError(
-                    f'Adding {request} vector store not supported!'
-                )
-
-    def _update_mongodb_vector_store_config(self, request: UpdateMongoDbConfigRequest):
-        if request.id not in self.__id_to_vector_store_config:
-            raise ValueError(f"Vector config {request.id} does not exist")
-
-        old_config = self.__id_to_vector_store_config[request.id]
-        if not isinstance(old_config, MongoDbVectorStoreConfig):
-            raise ValueError(
-                f'Vector config {request.id} is not a MongoDB Vector Store config'
-            )
-
-        new_config = MongoDbVectorStoreConfig(
-            id=old_config.id,
-            name=request.new_name if request.new_name else old_config.name,
-            read_write_connection_string=(
-                request.new_read_write_connection_string
-                if request.new_read_write_connection_string
-                else old_config.read_write_connection_string
-            ),
-            read_only_connection_string=(
-                request.new_read_only_connection_string
-                if request.new_read_only_connection_string
-                else old_config.read_only_connection_string
-            ),
-        )
-
-        self.__id_to_vector_store_config[request.id] = new_config
-
     def __generate_unique_object_id(self) -> ObjectId:
         id = ObjectId()
         while (

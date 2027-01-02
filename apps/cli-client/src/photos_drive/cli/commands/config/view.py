@@ -14,11 +14,9 @@ from photos_drive.cli.shared.typer import (
 
 logger = logging.getLogger(__name__)
 
-app = typer.Typer()
 config_exclusivity_callback = createMutuallyExclusiveGroup(2)
 
 
-@app.command()
 def view(
     config_file: Annotated[
         str | None,

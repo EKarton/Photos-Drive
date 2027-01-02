@@ -33,24 +33,6 @@ DEFAULT_RETRYABLE_ERROR_CODES_FOR_UPLOADED_PHOTOS = set(
     ]
 )
 
-ERROR_CODES_FOR_UPLOADED_PHOTOS_TO_MESSAGE = {
-    1: "Cancelled",
-    2: "UNKNOWN",
-    3: "INVALID_ARGUMENT",
-    4: "DEADLINE_EXCEEDED",
-    5: "NOT_FOUND",
-    7: "PERMISSION_DENIED",
-    8: "RESOURCE_EXHAUSTED",
-    9: "FAILED_PRECONDITION",
-    10: "ABORTED",
-    11: "OUT_OF_RANGE",
-    12: "UNIMPLEMENTED",
-    13: "INTERNAL",
-    14: "UNAVAILABLE",
-    15: "DATA_LOSS",
-    16: "UNAUTHENTICATED",
-}
-
 
 class IllegalStateException(ValueError):
     """Exception raised when the state is invalid"""
@@ -320,7 +302,6 @@ class GPhotosMediaItemsClient:
 
         logger.debug(f"Obtained upload url and chunk size: {upload_url} {chunk_size}")
 
-        num_bytes_uploaded = 0
         with open(photo_file_path, "rb") as file_obj:
             cur_offset = 0
             chunk = file_obj.read(chunk_size)
@@ -364,7 +345,6 @@ class GPhotosMediaItemsClient:
                     next_chunk = file_obj.read(chunk_size)
                 else:
                     cur_offset += chunk_read
-                    num_bytes_uploaded += chunk_read
 
                 if is_last_chunk:
                     upload_token = res_2.content.decode()

@@ -1,10 +1,7 @@
-from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Optional
 
 import backoff
 from google.auth.transport.requests import AuthorizedSession
-from google.oauth2.credentials import Credentials
 from requests.exceptions import RequestException
 
 from photos_drive.shared.core.storage.gphotos.albums_client import GPhotosAlbumsClient
@@ -97,56 +94,3 @@ class GPhotosClientV2:
     def media_items(self) -> GPhotosMediaItemsClient:
         """Returns the media items client of the Google Photos account."""
         return self._media_items_client
-
-
-class TokenRefreshCallback(ABC):
-    '''
-    A callback interface whenever the token refreshes.
-    '''
-
-    @abstractmethod
-    def before_refresh(self) -> None:
-        '''Called before the token refreshes.'''
-
-    @abstractmethod
-    def after_refresh(self, error: Optional[Exception]) -> None:
-        '''
-        Called after the token refreshes.
-        If an exception occurs in the `before_refresh()` function or during token
-        refresh, it will be passed in params.
-
-        Args:
-            error (Optional[Exception]): The error, if it exists.
-        '''
-
-
-class ListenableCredentials(Credentials):
-    '''
-    A type of Credential where every time the token refreshes,
-    it calls the callback function.
-    '''
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.__token_refresh_callback = None
-
-    def refresh(self, request):
-        try:
-            if self.__token_refresh_callback:
-                self.__token_refresh_callback.before_refresh()
-            super().refresh(request)
-            if self.__token_refresh_callback:
-                self.__token_refresh_callback.after_refresh(None)
-
-        except Exception as e:
-            if self.__token_refresh_callback:
-                self.__token_refresh_callback.after_refresh(e)
-
-    def set_token_refresh_callback(self, callback: TokenRefreshCallback):
-        '''
-        Sets the token refresh callback.
-
-        Args:
-            callback (TokenRefreshCallback): the callback function
-        '''
-        self.__token_refresh_callback = callback

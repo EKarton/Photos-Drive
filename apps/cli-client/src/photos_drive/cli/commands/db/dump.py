@@ -12,11 +12,9 @@ from photos_drive.cli.shared.typer import createMutuallyExclusiveGroup
 
 logger = logging.getLogger(__name__)
 
-app = typer.Typer()
 config_exclusivity_callback = createMutuallyExclusiveGroup(2)
 
 
-@app.command()
 def dump(
     folder_path: str,
     config_file: Annotated[

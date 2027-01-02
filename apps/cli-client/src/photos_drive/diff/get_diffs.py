@@ -15,7 +15,7 @@ from photos_drive.shared.core.media_items.repository.base import (
     FindMediaItemRequest,
     MediaItemsRepository,
 )
-from photos_drive.shared.core.storage.gphotos.valid_file_extensions import (
+from photos_drive.shared.core.storage.valid_file_extensions import (
     MEDIA_ITEM_FILE_EXTENSIONS,
 )
 from photos_drive.shared.utils.hashes.xxhash import compute_file_hash

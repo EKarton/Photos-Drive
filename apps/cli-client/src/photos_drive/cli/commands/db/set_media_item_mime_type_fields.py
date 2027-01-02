@@ -32,11 +32,9 @@ from photos_drive.shared.utils.mime_type.utils import get_mime_type
 
 logger = logging.getLogger(__name__)
 
-app = typer.Typer()
 config_exclusivity_callback = createMutuallyExclusiveGroup(2)
 
 
-@app.command()
 def set_media_item_mime_type_fields(
     config_file: Annotated[
         str | None,

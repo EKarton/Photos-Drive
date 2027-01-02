@@ -28,7 +28,7 @@ from photos_drive.shared.core.media_items.repository.base import (
 from photos_drive.shared.core.media_items.repository.union import (
     create_union_media_items_repository_from_db_clients,
 )
-from photos_drive.shared.core.storage.gphotos.valid_file_extensions import (
+from photos_drive.shared.core.storage.valid_file_extensions import (
     IMAGE_FILE_EXTENSIONS,
     VIDEO_FILE_EXTENSIONS,
 )
@@ -41,11 +41,9 @@ from photos_drive.shared.utils.dimensions.pillow_image_dimensions import (
 
 logger = logging.getLogger(__name__)
 
-app = typer.Typer()
 config_exclusivity_callback = createMutuallyExclusiveGroup(2)
 
 
-@app.command()
 def set_media_item_width_height_fields(
     config_file: Annotated[
         str | None,

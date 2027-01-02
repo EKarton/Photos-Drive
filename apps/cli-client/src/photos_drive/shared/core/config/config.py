@@ -245,36 +245,6 @@ class AddMongoDbVectorStoreConfigRequest(AddVectorStoreConfigRequest):
     read_only_connection_string: str
 
 
-@dataclass(frozen=True)
-class UpdateVectorStoreConfigRequest:
-    '''
-    A data class that represents the request to update an existing vector store config.
-
-    Attributes:
-        id (ObjectId): The ID of the vector store config
-    '''
-
-    id: ObjectId
-
-
-@dataclass(frozen=True)
-class UpdateMongoDbVectorStoreConfigRequest(UpdateVectorStoreConfigRequest):
-    '''
-    A data class that represents a request to update an existing MongoDB configuration.
-
-    Attributes:
-        new_name (Optional[str]): The new name of the account, if present.
-        new_read_write_connection_string (Optional[str]): The new connection string to
-            the MongoDB instance with read-write permissions, if present.
-        new_read_connection_string (Optional[str]): The new connection string to the
-            MongoDB instance with only read permissions, if present.
-    '''
-
-    new_name: Optional[str] = None
-    new_read_write_connection_string: Optional[str] = None
-    new_read_only_connection_string: Optional[str] = None
-
-
 class Config(ABC):
     @abstractmethod
     def get_mongodb_configs(self) -> list[MongoDbConfig]:
@@ -395,16 +365,6 @@ class Config(ABC):
 
         Returns:
             VectorStoreConfig: A new vector store config with an assigned ID.
-        '''
-
-    @abstractmethod
-    def update_vector_store_config(self, request: UpdateVectorStoreConfigRequest):
-        '''
-        Updates an existing vector store config in the configs
-
-        Args:
-            request (UpdateVectorStoreConfigRequest): The request to update an vector
-                store in the config
         '''
 
     @abstractmethod
