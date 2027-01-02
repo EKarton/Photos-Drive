@@ -18,11 +18,12 @@ This guide contains steps on how to get started with the Photos Drive CLI.
 - [PyEnv](https://github.com/pyenv/pyenv?tab=readme-ov-file#installation)
 - [Exiftool](https://exiftool.org/)
 - [Libmagic](https://man7.org/linux/man-pages/man3/libmagic.3.html)
+- [FFmpeg](https://ffmpeg.org/) *(recommended when using Cloudinary for automatic video compression)*
 
    Note: if you are using homebrew, you can install them via:
 
    ```shell
-   brew install uv exiftool libmagic
+   brew install uv exiftool libmagic ffmpeg
    ```
 
 ## Installation
@@ -47,7 +48,7 @@ This guide contains steps on how to get started with the Photos Drive CLI.
 
    1. A MongoDB account
 
-   1. A Google Photos account
+   1. A photo storage account (**Google Photos** and/or **Cloudinary**)
 
 1. First, run `photos_drive_cli config init`.
 
@@ -75,17 +76,22 @@ This guide contains steps on how to get started with the Photos Drive CLI.
 
    ![Adding database to Photos Metadata and Photos Map store](./images/getting_started/add-photos-metadata-map-store-db.png)
 
-1. Finally, it will ask you to add an account to store your photos. Right now, we only support Google Photos, which we will store it in:
+1. Finally, it will ask you to add an account to store your photos. You can choose **GooglePhotos** or **Cloudinary** (and unionize multiple accounts of both types):
 
-   1. First, follow [this guide](./create_google_oauth2_client.md) to create your Google OAuth2 client, and obtain the client ID and client secrets to your OAuth2 client.
+   - **For Google Photos**:
+     1. First, follow [this guide](./create_google_oauth2_client.md) to create your Google OAuth2 client, and obtain the client ID and client secrets to your OAuth2 client.
 
-   1. Go back to the CLI. Enter the name of your Google Photos account, enter `GooglePhotos` as the type of account, and the Google OAuth2 Client's client ID and client secret from the previous step.
+     1. Go back to the CLI. Enter the name of your Google Photos account, enter `GooglePhotos` as the type of account, and the Google OAuth2 Client's client ID and client secret from the previous step.
 
-      ![Adding Google Photos account to store your photos](./images/getting_started/add-photos-account.png)
+        ![Adding Google Photos account to store your photos](./images/getting_started/add-photos-account.png)
 
-   1. It will then return a URL to authenticate. Copy-paste the URL to your browser and follow the instructions on the browser:
+     1. It will then return a URL to authenticate. Copy-paste the URL to your browser and follow the instructions on the browser:
 
-      ![Google OAuth2 steps](./images/getting_started/google-oauth2.gif)
+        ![Google OAuth2 steps](./images/getting_started/google-oauth2.gif)
+
+   - **For Cloudinary**:
+     1. Follow [this guide](./create_cloudinary_account.md) to create a free Cloudinary account and copy your Cloud Name, API Key, and API Secret.
+     1. Enter `Cloudinary` when prompted for the account type and provide your credentials and monthly reserved credit buffer (default `5.0`).
 
 1. Finally, add a vector database to your vector store. Right now, we only support MongoDB, which we will store it in:
 
@@ -242,15 +248,15 @@ Suppose you are running out of space in your metadata store / maps store / vecto
 
 ### Adding photo accounts
 
-1. Suppose you want to add a new Google Photos account. You can do so by running:
+1. Suppose you want to add a new Google Photos or Cloudinary account to expand your storage pool. You can do so by running:
 
    ```shell
-   photos_drive_cli config add photos-account --config_mongodb="<YOUR_CONNECTION_STRING>"
+   photos_drive_cli config add photos-account --config-mongodb="<YOUR_CONNECTION_STRING>"
    ```
 
    where `<YOUR_CONNECTION_STRING>` is the connection string to your MongoDB account containing the config.
 
-   It will ask you to enter your name for your account, the type of account (right now we only support Google Photos), and a Google Photos Client ID and Google Photos Client Secret:
+   It will ask you to enter your name for your account and the type of account (`GooglePhotos` or `Cloudinary`):
 
    ![Scaling photo accounts](./images/getting_started/scaling-photo-accounts.png)
 
@@ -302,7 +308,8 @@ will:
 
 1. Delete all media items from the metadata database that is not being used
 1. Delete all albums from the metadata database that is not being used
-1. Move photos / videos in Google Photos that are not used to a special album called `To delete` where you can manually delete the content in your Google Photos account.
+1. Move photos / videos in Google Photos that are not used to a special album called `To delete` where you can manually delete the content in your Google Photos account
+1. Permanently delete unused photos / videos in Cloudinary accounts via the Cloudinary Admin API.
 
 ## Deleting all content in Photos Drive
 
@@ -312,4 +319,4 @@ In case you want to delete everything, you can run:
 photos_drive_cli teardown --config-mongodb="<YOUR_CONNECTION_STRING>"
 ```
 
-It will delete all photos / videos from your system, and move all photos / videos in your Google Photo accounts to their `To delete` albums.
+It will delete all photos / videos from your system, move all photos / videos in your Google Photos accounts to their `To delete` albums, and permanently delete all authenticated assets in your Cloudinary accounts.

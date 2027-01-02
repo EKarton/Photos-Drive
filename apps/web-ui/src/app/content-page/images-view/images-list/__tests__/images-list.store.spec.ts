@@ -81,7 +81,9 @@ describe('ImagesListStore', () => {
     store.loadInitialPage({ albumId: dummyAlbumId });
 
     expect(store.isLoading()).toBeTrue();
+    expect(store.isLoadingMore()).toBeFalse();
     expect(store.hasLoaded()).toBeFalse();
+    expect(store.hasMore()).toBeFalse();
     expect(store.error()).toBeUndefined();
     expect(store.mediaItems()).toEqual([]);
   });
@@ -121,7 +123,9 @@ describe('ImagesListStore', () => {
     });
     expect(store.mediaItems()).toEqual(dummyMediaItems);
     expect(store.isLoading()).toBeFalse();
+    expect(store.isLoadingMore()).toBeFalse();
     expect(store.hasLoaded()).toBeTrue();
+    expect(store.hasMore()).toBeTrue();
     expect(store.error()).toBeUndefined();
   });
 
@@ -182,6 +186,8 @@ describe('ImagesListStore', () => {
     );
     store.loadMoreMediaItems();
     expect(store.mediaItems()).toEqual(dummyMediaItems);
+    expect(store.isLoadingMore()).toBeTrue();
+    expect(store.hasMore()).toBeTrue();
 
     mockWebApiService.listMediaItems.and.returnValue(of(toSuccess(secondPage)));
     store.loadMoreMediaItems();
@@ -204,6 +210,8 @@ describe('ImagesListStore', () => {
       ...dummyMediaItems,
       ...secondPage.mediaItems,
     ]);
+    expect(store.isLoadingMore()).toBeFalse();
+    expect(store.hasMore()).toBeFalse();
     expect(store.error()).toBeUndefined();
   });
 
@@ -223,6 +231,8 @@ describe('ImagesListStore', () => {
     store.loadMoreMediaItems();
 
     expect(store.mediaItems()).toEqual([...dummyMediaItems]);
+    expect(store.isLoadingMore()).toBeFalse();
+    expect(store.hasMore()).toBeTrue();
     expect(store.error()).toEqual(loadMoreError);
   });
 

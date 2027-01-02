@@ -16,6 +16,7 @@ import { InfiniteScrollDirective } from 'ngx-infinite-scroll';
 import { NgxMasonryComponent, NgxMasonryModule } from 'ngx-masonry';
 
 import { RESIZE_OBSERVER_FACTORY_TOKEN } from '../../../app.tokens';
+import { MediaViewerComponent } from '../../media-viewer/media-viewer.component';
 import {
   ListMediaItemsLocationRange,
   ListMediaItemsSortBy,
@@ -41,6 +42,7 @@ export interface Image {
     NgxMasonryModule,
     InfiniteScrollDirective,
     ImageComponent,
+    MediaViewerComponent,
   ],
   templateUrl: './images-list.component.html',
   styleUrl: './images-list.component.scss',
@@ -70,8 +72,11 @@ export class ImagesListComponent implements AfterViewInit, OnDestroy {
   private readonly columnWidth = signal(200);
 
   readonly isLoading = this.componentStore.isLoading;
+  readonly isLoadingMore = this.componentStore.isLoadingMore;
   readonly hasLoaded = this.componentStore.hasLoaded;
+  readonly hasMore = this.componentStore.hasMore;
   readonly error = this.componentStore.error;
+  readonly selectedMediaItemId = signal<string | null>(null);
 
   readonly masonryOptions = computed(() => {
     return {
@@ -100,6 +105,10 @@ export class ImagesListComponent implements AfterViewInit, OnDestroy {
       this.ngxMasonryComponent?.layout();
     });
   }
+
+  readonly mediaItemIds = computed(() =>
+    this.componentStore.mediaItems().map((mediaItem) => mediaItem.id),
+  );
 
   readonly images = computed(() => {
     return this.componentStore.mediaItems().map((mediaItem) => ({
@@ -133,6 +142,14 @@ export class ImagesListComponent implements AfterViewInit, OnDestroy {
     if (this.masonryContainer) {
       this.observer.observe(this.masonryContainer.nativeElement);
     }
+  }
+
+  openMediaViewer(mediaItemId: string) {
+    this.selectedMediaItemId.set(mediaItemId);
+  }
+
+  closeMediaViewer() {
+    this.selectedMediaItemId.set(null);
   }
 
   loadMoreMediaItems() {

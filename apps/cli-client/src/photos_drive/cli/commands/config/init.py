@@ -6,6 +6,7 @@ import typer
 from typing_extensions import Annotated
 
 from photos_drive.cli.shared.inputs import (
+    prompt_user_for_cloudinary_credentials,
     prompt_user_for_gphotos_credentials,
     prompt_user_for_mongodb_connection_string,
     prompt_user_for_non_empty_input_string,
@@ -16,6 +17,7 @@ from photos_drive.shared.core.albums.repository.mongodb import (
     MongoDBAlbumsRepository,
 )
 from photos_drive.shared.core.config.config import (
+    AddCloudinaryConfigRequest,
     AddGPhotosConfigRequest,
     AddMongoDbConfigRequest,
     AddMongoDbVectorStoreConfigRequest,
@@ -77,13 +79,13 @@ def init(
     else:
         raise NotImplementedError(f'Photos account type {option} not supported')
 
-    # Step 2: Ask for Google Photo account
+    # Step 2: Ask for photo storage account
     print("Next, let's add an account to store your photos.")
     photos_store_name = prompt_user_for_non_empty_input_string(
         "Enter name of your account: "
     )
     option = prompt_user_for_options(
-        "Which type of account do you want to add?", ['GooglePhotos']
+        "Which type of account do you want to add?", ['GooglePhotos', 'Cloudinary']
     )
     if option == 'GooglePhotos':
         print("Now, time to log into your Google account for read+write access\n")
@@ -92,6 +94,19 @@ def init(
             AddGPhotosConfigRequest(
                 name=photos_store_name,
                 read_write_credentials=gphotos_rw_credentials,
+            )
+        )
+    elif option == 'Cloudinary':
+        cloud_name, api_key, api_secret, reserved_credits = (
+            prompt_user_for_cloudinary_credentials()
+        )
+        config.add_cloudinary_config(
+            AddCloudinaryConfigRequest(
+                name=photos_store_name,
+                cloud_name=cloud_name,
+                api_key=api_key,
+                api_secret=api_secret,
+                reserved_credits=reserved_credits,
             )
         )
     else:
@@ -142,7 +157,7 @@ def __prompt_welcome():
         + "Before you get started with photos_drive_cli, you need the following:\n"
         + "\n  1. A place to store your config files (MongoDB / ConfigFile).\n"
         + "\n  2. A place to store your photos' metadata (MongoDB).\n"
-        + "\n  3. A place to store your photos (Google Photos).\n"
+        + "\n  3. A place to store your photos (Google Photos / Cloudinary).\n"
         + "\n  4. A place to store your photos' embeddings (MongoDB).\n"
     )
     input("Press [enter] to continue")

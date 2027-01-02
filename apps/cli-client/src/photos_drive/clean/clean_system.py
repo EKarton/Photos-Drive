@@ -340,17 +340,19 @@ class SystemCleaner:
 
             kept_count = 0
             for media_item in media_items_by_album.get(album_id, []):
-                storage_key = GPhotosMediaItemKey(
-                    media_item.gphotos_client_id,
-                    media_item.gphotos_media_item_id,
-                )
-
-                if storage_key not in all_storage_media_item_ids:
-                    logger.debug(f'Removing storage item {storage_key} from {album_id}')
+                existing_keys = [
+                    key
+                    for key in self.__get_storage_keys_for_media_item(media_item)
+                    if key in all_storage_media_item_ids
+                ]
+                if not existing_keys:
+                    logger.debug(
+                        f'Removing storage item for {media_item.id} from {album_id}'
+                    )
                     continue
 
                 all_media_items_to_keep[media_item.id] = media_item
-                all_storage_ids_to_keep.add(storage_key)
+                all_storage_ids_to_keep.update(existing_keys)
                 kept_count += 1
 
             album_to_kept_media_count[album_id] = kept_count
@@ -395,3 +397,29 @@ class SystemCleaner:
             all_media_items_to_keep,
             all_storage_ids_to_keep,
         )
+
+    def __get_storage_keys_for_media_item(
+        self, media_item: MediaItem
+    ) -> list[GPhotosMediaItemKey]:
+        keys: list[GPhotosMediaItemKey] = []
+        if (
+            media_item.gphotos_client_id is not None
+            and media_item.gphotos_media_item_id is not None
+        ):
+            keys.append(
+                GPhotosMediaItemKey(
+                    media_item.gphotos_client_id,
+                    media_item.gphotos_media_item_id,
+                )
+            )
+        if (
+            media_item.cloudinary_client_id is not None
+            and media_item.cloudinary_media_item_id is not None
+        ):
+            keys.append(
+                GPhotosMediaItemKey(
+                    media_item.cloudinary_client_id,
+                    media_item.cloudinary_media_item_id,
+                )
+            )
+        return keys

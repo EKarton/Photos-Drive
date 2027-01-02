@@ -48,8 +48,8 @@ class GPhotosStorageRepository(StorageRepository):
                 media_item_id = self._finalize_upload_token(upload_token)
                 uploaded.append(
                     UploadedStorageMediaItem(
-                        storage_client_id=self._client_id,
-                        storage_media_item_id=media_item_id,
+                        gphotos_client_id=self._client_id,
+                        gphotos_media_item_id=media_item_id,
                     )
                 )
                 pbar.update(1)

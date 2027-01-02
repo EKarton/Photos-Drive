@@ -57,8 +57,21 @@
           [fileName]="image.fileName"
           [width]="image.width"
           [height]="image.height"
+          (selected)="openMediaViewer($event)"
         />
       </div>
     }
   </ngx-masonry>
+
+  @if (selectedMediaItemId(); as mediaItemId) {
+    <app-content-media-viewer
+      [mediaItemIds]="mediaItemIds()"
+      [initialMediaItemId]="mediaItemId"
+      [hasMore]="hasMore()"
+      [isLoadingMore]="isLoadingMore()"
+      [loadMoreError]="error()"
+      (loadMore)="loadMoreMediaItems()"
+      (closed)="closeMediaViewer()"
+    />
+  }
 </div>

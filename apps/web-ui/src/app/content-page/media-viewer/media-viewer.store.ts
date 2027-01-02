@@ -1,27 +1,42 @@
 import { inject, Injectable } from '@angular/core';
 import { ComponentStore } from '@ngrx/component-store';
 import { Store } from '@ngrx/store';
-import { switchMap, tap } from 'rxjs/operators';
+import { EMPTY } from 'rxjs';
+import { mergeMap, tap, withLatestFrom } from 'rxjs/operators';
 
 import { authState } from '../../auth/store';
 import { Result, toPending } from '../../shared/results/results';
 import { switchMapResultToResultRxJs } from '../../shared/results/rxjs/switchMapResultToResultRxJs';
-import { GetGPhotosMediaItemDetailsResponse } from '../services/web-api/types/gphotos-media-item';
-import { GPhotosMediaItem } from '../services/web-api/types/gphotos-media-item';
-import { MediaItemDetailsApiResponse } from '../services/web-api/types/media-item';
-import { MediaItem } from '../services/web-api/types/media-item';
+import {
+  GetGPhotosMediaItemDetailsResponse,
+  GPhotosMediaItem,
+} from '../services/web-api/types/gphotos-media-item';
+import {
+  MediaItem,
+  MediaItemDetailsApiResponse,
+} from '../services/web-api/types/media-item';
 import { WebApiService } from '../services/web-api/web-api.service';
 
-/** The state definition for {@code MediaViewerStore} */
-export interface MediaViewerState {
+/** The loaded details state for a single media item in the viewer. */
+export interface MediaViewerItemState {
   mediaItemResult: Result<MediaItem>;
   gMediaItemResult: Result<GPhotosMediaItem>;
 }
 
-/** The initial state for the {@code MediaViewerStore} */
-export const INITIAL_STATE: MediaViewerState = {
+/** The initial state for a single media item entry. */
+export const INITIAL_ITEM_STATE: MediaViewerItemState = {
   mediaItemResult: toPending(),
   gMediaItemResult: toPending(),
+};
+
+/** The state definition for {@code MediaViewerStore} */
+export interface MediaViewerState {
+  items: Record<string, MediaViewerItemState>;
+}
+
+/** The initial state for the {@code MediaViewerStore} */
+export const INITIAL_STATE: MediaViewerState = {
+  items: {},
 };
 
 /** A component store for the {@code MediaViewerComponent} */
@@ -34,63 +49,84 @@ export class MediaViewerStore extends ComponentStore<MediaViewerState> {
     super(INITIAL_STATE);
   }
 
-  readonly mediaItemResult = this.selectSignal(
-    (state) => state.mediaItemResult,
-  );
-  readonly gMediaItemResult = this.selectSignal(
-    (state) => state.gMediaItemResult,
-  );
+  readonly items = this.selectSignal((state) => state.items);
 
-  private readonly clearStates = this.updater((): MediaViewerState => ({
-    ...INITIAL_STATE,
-  }));
+  private readonly initItem = this.updater(
+    (state: MediaViewerState, mediaItemId: string): MediaViewerState => ({
+      ...state,
+      items: {
+        ...state.items,
+        [mediaItemId]: INITIAL_ITEM_STATE,
+      },
+    }),
+  );
 
   private readonly setMediaItemResult = this.updater(
     (
       state: MediaViewerState,
-      response: Result<MediaItemDetailsApiResponse>,
+      {
+        mediaItemId,
+        mediaItemResult,
+      }: {
+        mediaItemId: string;
+        mediaItemResult: Result<MediaItemDetailsApiResponse>;
+      },
     ): MediaViewerState => ({
       ...state,
-      mediaItemResult: response,
+      items: {
+        ...state.items,
+        [mediaItemId]: {
+          ...state.items[mediaItemId],
+          mediaItemResult,
+        },
+      },
     }),
   );
 
   private readonly setGMediaItemResult = this.updater(
     (
       state: MediaViewerState,
-      response: Result<GetGPhotosMediaItemDetailsResponse>,
+      {
+        mediaItemId,
+        gMediaItemResult,
+      }: {
+        mediaItemId: string;
+        gMediaItemResult: Result<GetGPhotosMediaItemDetailsResponse>;
+      },
     ): MediaViewerState => ({
       ...state,
-      gMediaItemResult: response,
+      items: {
+        ...state.items,
+        [mediaItemId]: {
+          ...state.items[mediaItemId],
+          gMediaItemResult,
+        },
+      },
     }),
   );
 
   readonly loadDetails = this.effect<string>((mediaItemId$) =>
     mediaItemId$.pipe(
-      switchMap((mediaItemId) => {
-        this.clearStates();
+      withLatestFrom(this.state$, this.store.select(authState.selectAuthToken)),
+      mergeMap(([mediaItemId, state, accessToken]) => {
+        if (state.items[mediaItemId]) {
+          return EMPTY;
+        }
 
-        return this.store.select(authState.selectAuthToken).pipe(
-          switchMap((accessToken) => {
-            return this.webApiService
-              .getMediaItem(accessToken, mediaItemId)
-              .pipe(
-                tap((mediaItemResult) =>
-                  this.setMediaItemResult(mediaItemResult),
-                ),
-                switchMapResultToResultRxJs((mediaItem) => {
-                  return this.webApiService
-                    .getGPhotosMediaItem(accessToken, {
-                      gPhotosMediaItemId: mediaItem.gPhotosMediaItemId,
-                    })
-                    .pipe(
-                      tap((gMediaItemResult) =>
-                        this.setGMediaItemResult(gMediaItemResult),
-                      ),
-                    );
-                }),
-              );
-          }),
+        this.initItem(mediaItemId);
+
+        return this.webApiService.getMediaItem(accessToken, mediaItemId).pipe(
+          tap((mediaItemResult) =>
+            this.setMediaItemResult({ mediaItemId, mediaItemResult }),
+          ),
+          switchMapResultToResultRxJs((mediaItem) =>
+            this.webApiService.getGPhotosMediaItem(accessToken, {
+              gPhotosMediaItemId: mediaItem.gPhotosMediaItemId,
+            }),
+          ),
+          tap((gMediaItemResult) =>
+            this.setGMediaItemResult({ mediaItemId, gMediaItemResult }),
+          ),
         );
       }),
     ),

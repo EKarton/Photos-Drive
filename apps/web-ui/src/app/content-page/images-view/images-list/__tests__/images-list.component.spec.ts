@@ -19,7 +19,6 @@ import {
   ListMediaItemsSortDirection,
 } from '../../../services/web-api/types/list-media-items';
 import { WebApiService } from '../../../services/web-api/web-api.service';
-import { dialogsState } from '../../../store/dialogs';
 import { ImagesListComponent } from '../images-list.component';
 
 const PAGE_1: ListMediaItemsResponse = {
@@ -100,26 +99,31 @@ describe('ImagesListComponent', () => {
   beforeEach(async () => {
     mockWebApiService = jasmine.createSpyObj('WebApiService', [
       'listMediaItems',
+      'getMediaItem',
       'getGPhotosMediaItem',
     ]);
     mockWebApiService.listMediaItems.and.returnValues(
       of(toSuccess(PAGE_1)),
       of(toSuccess(PAGE_2)),
     );
-    mockWebApiService.getGPhotosMediaItem.and.returnValues(
-      of(toSuccess(GMEDIA_ITEM_DETAILS_PHOTO_1)),
-      of(toSuccess(GMEDIA_ITEM_DETAILS_PHOTO_2)),
-      of(toSuccess(GMEDIA_ITEM_DETAILS_PHOTO_3)),
-    );
+    mockWebApiService.getMediaItem.and.callFake((_, id) => {
+      const allItems = [...PAGE_1.mediaItems, ...PAGE_2.mediaItems];
+      return of(toSuccess(allItems.find((item) => item.id === id)!));
+    });
+    mockWebApiService.getGPhotosMediaItem.and.callFake((_, req) => {
+      const map: Record<string, GPhotosMediaItem> = {
+        'gPhotosClient1:gPhotosMediaItem1': GMEDIA_ITEM_DETAILS_PHOTO_1,
+        'gPhotosClient1:gPhotosMediaItem2': GMEDIA_ITEM_DETAILS_PHOTO_2,
+        'gPhotosClient1:gPhotosMediaItem3': GMEDIA_ITEM_DETAILS_PHOTO_3,
+      };
+      return of(toSuccess(map[req.gPhotosMediaItemId]));
+    });
 
     await TestBed.configureTestingModule({
       imports: [ImagesListComponent],
       providers: [
         provideNoopAnimations(),
         provideMockStore({
-          initialState: {
-            [dialogsState.FEATURE_KEY]: dialogsState.initialState,
-          },
           selectors: [
             { selector: authState.selectAuthToken, value: 'mockAccessToken' },
           ],
@@ -276,5 +280,83 @@ describe('ImagesListComponent', () => {
     );
     expect(errorEl).toBeTruthy();
     expect(errorEl.textContent).toContain('Server unavailable');
+  });
+
+  it('should open media viewer, lazy-load next page on navigation, and close cleanly', () => {
+    const fixture = TestBed.createComponent(ImagesListComponent);
+    fixture.componentRef.setInput('albumId', ['album1']);
+    fixture.componentRef.setInput('sortBy', {
+      field: ListMediaItemsSortByFields.ID,
+      direction: ListMediaItemsSortDirection.ASCENDING,
+    });
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector('app-content-media-viewer'),
+    ).toBeNull();
+
+    const firstImageContainer = fixture.debugElement.query(
+      By.css('app-image [inViewport]'),
+    );
+    firstImageContainer.triggerEventHandler('inViewportAction', {
+      visible: true,
+    });
+    fixture.detectChanges();
+
+    fixture.nativeElement
+      .querySelector('[data-testid="media-item-image"]')
+      .dispatchEvent(new MouseEvent('click'));
+    fixture.detectChanges();
+
+    // Media viewer opens at photo 1 with Next button
+    expect(
+      fixture.nativeElement
+        .querySelector('[data-testid="media-viewer-image"]')
+        .getAttribute('src'),
+    ).toEqual('https://www.google.com/photos/1=w4032-h3024');
+    expect(
+      fixture.nativeElement.querySelector(
+        '[data-testid="media-viewer-next-button"]',
+      ),
+    ).toBeTruthy();
+
+    // Navigate to photo 2 -> automatically triggers loadMoreMediaItems() and loads PAGE_2 (photos3)
+    fixture.nativeElement
+      .querySelector('[data-testid="media-viewer-next-button"]')
+      .click();
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement
+        .querySelector('[data-testid="media-viewer-image"]')
+        .getAttribute('src'),
+    ).toEqual('https://www.google.com/photos/2=w4032-h3024');
+
+    // Navigate to newly loaded photo 3
+    fixture.nativeElement
+      .querySelector('[data-testid="media-viewer-next-button"]')
+      .click();
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement
+        .querySelector('[data-testid="media-viewer-image"]')
+        .getAttribute('src'),
+    ).toEqual('https://www.google.com/photos/3=w4032-h3024');
+    expect(
+      fixture.nativeElement.querySelector(
+        '[data-testid="media-viewer-next-button"]',
+      ),
+    ).toBeNull();
+
+    // Close media viewer -> unmounted from DOM
+    fixture.nativeElement
+      .querySelector('[data-testid="media-viewer-close-button"]')
+      .click();
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector('app-content-media-viewer'),
+    ).toBeNull();
   });
 });
