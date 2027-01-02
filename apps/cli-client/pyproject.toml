@@ -51,7 +51,7 @@ dev = [
     "freezegun>=1.5.1,<2",
     "testcontainers[mongodb]>=4.16.0,<5",
     "pyfakefs>=5.7.4,<6",
-    "isort>=6.0.1,<7",
+    "isort>=9.0.2,<10",
 ]
 
 [[tool.uv.index]]
