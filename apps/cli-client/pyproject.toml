@@ -28,7 +28,7 @@ dependencies = [
     "opencv-python-headless>=4.11.0.86,<5",
     "h3>=4.3.0,<5",
     "torch<=2.2.2",
-    "numpy<2",
+    "numpy<3",
     "transformers>=4.53.2,<5",
     "rich>=14.0.0,<15",
     "pymongo>=4.20.3,<5",
