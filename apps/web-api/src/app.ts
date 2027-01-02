@@ -13,7 +13,6 @@ import authRouter from './routes/authentication';
 import healthRouter from './routes/health';
 import mapsRouter from './routes/heatmap';
 import mediaItemsRouter from './routes/media_items';
-import storageRouter from './routes/storage';
 import { AlbumsStore } from './services/core/albums/BaseAlbumsStore';
 import { DistributedAlbumsStore } from './services/core/albums/DistributedAlbumsStore';
 import { MongoDbAlbumsStore } from './services/core/albums/MongoDbAlbumsStore';
@@ -161,7 +160,6 @@ export class App {
         this.cloudinaryClientsRepository
       )
     );
-    this.app.use(await storageRouter(this.gPhotosClientsRepository));
     this.app.use(
       await mapsRouter(rootAlbumId, this.albumsStore, this.heatmapGenerator)
     );

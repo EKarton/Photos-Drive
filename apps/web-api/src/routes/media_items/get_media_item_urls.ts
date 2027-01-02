@@ -31,7 +31,7 @@ import {
 import logger from '../../utils/logger';
 import { rateLimitKey } from '../../utils/rateLimitKey';
 
-export interface MediaItemUrls {
+interface MediaItemUrls {
   thumbnailUrl: string;
   fullUrl: string;
   downloadUrl: string;

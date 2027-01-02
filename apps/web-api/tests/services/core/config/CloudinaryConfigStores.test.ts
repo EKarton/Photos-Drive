@@ -25,7 +25,7 @@ describe('Cloudinary ConfigStore implementations', () => {
     await mongoServer.stop();
   });
 
-  it('ConfigStoreFromMongoDb reads cloudinary_configs with default and explicit reservedCredits', async () => {
+  it('ConfigStoreFromMongoDb reads cloudinary_configs', async () => {
     const id1 = new ObjectId();
     const id2 = new ObjectId();
     const coll = mongoClient
@@ -59,21 +59,19 @@ describe('Cloudinary ConfigStore implementations', () => {
         name: 'Primary Cloudinary',
         cloudName: 'cloud_1',
         apiKey: 'key_1',
-        apiSecret: 'secret_1',
-        reservedCredits: 6.5
+        apiSecret: 'secret_1'
       },
       {
         id: id2.toString(),
         name: 'Legacy Cloudinary',
         cloudName: 'cloud_2',
         apiKey: 'key_2',
-        apiSecret: 'secret_2',
-        reservedCredits: 5
+        apiSecret: 'secret_2'
       }
     ]);
   });
 
-  it('ConfigStoreFromFile reads cloudinary_config sections with fallback reserved_credits', async () => {
+  it('ConfigStoreFromFile reads cloudinary_config sections', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pd-cld-cfg-'));
     const iniPath = path.join(tmpDir, 'config.ini');
     try {
@@ -125,24 +123,21 @@ describe('Cloudinary ConfigStore implementations', () => {
           name: 'Cloud One',
           cloudName: 'cloud_one',
           apiKey: 'k1',
-          apiSecret: 's1',
-          reservedCredits: 4.5
+          apiSecret: 's1'
         },
         {
           id: '507f1f77bcf86cd799439013',
           name: 'Cloud Two',
           cloudName: 'cloud_two',
           apiKey: 'k2',
-          apiSecret: 's2',
-          reservedCredits: 5
+          apiSecret: 's2'
         },
         {
           id: '507f1f77bcf86cd799439014',
           name: 'Cloud Three',
           cloudName: 'cloud_three',
           apiKey: 'k3',
-          apiSecret: 's3',
-          reservedCredits: 5
+          apiSecret: 's3'
         }
       ]);
     } finally {

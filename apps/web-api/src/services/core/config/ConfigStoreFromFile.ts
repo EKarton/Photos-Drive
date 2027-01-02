@@ -17,7 +17,6 @@ import {
   MarkGPhotosReauthRequiredRequest,
   MongoDbConfig,
   MongoDbVectorStoreConfig,
-  UpdateGPhotosConfigRequest,
   VectorStoreConfig
 } from './ConfigStore';
 
@@ -99,16 +98,12 @@ export class ConfigStoreFromFile implements ConfigStore {
       }
 
       const section = config[sectionId];
-      const rawReserved = section['reserved_credits'];
-      const parsedReserved =
-        rawReserved !== undefined ? Number.parseFloat(String(rawReserved)) : 5;
       configs.push({
         id: sectionId,
         name: section['name'] as string,
         cloudName: section['cloud_name'] as string,
         apiKey: section['api_key'] as string,
-        apiSecret: section['api_secret'] as string,
-        reservedCredits: Number.isFinite(parsedReserved) ? parsedReserved : 5
+        apiSecret: section['api_secret'] as string
       });
     }
 
@@ -119,24 +114,6 @@ export class ConfigStoreFromFile implements ConfigStore {
     const config = this.readConfigFromDisk();
     const section = this.requireGPhotosSection(config, id);
     return this.parseGPhotosSection(id, section);
-  }
-
-  async updateGPhotosConfig(
-    request: UpdateGPhotosConfigRequest
-  ): Promise<void> {
-    await this.withAtomicWrite((config) => {
-      const section = this.requireGPhotosSection(config, request.id);
-
-      if (!request.newCredentials) {
-        return false;
-      }
-
-      const currentVersion = this.parseIntField(section['token_version'], 0);
-      this.writeCanonicalCredentials(section, request.newCredentials);
-      section['token_version'] = String(currentVersion + 1);
-      section['auth_status'] = 'ACTIVE';
-      return true;
-    });
   }
 
   async commitRefreshedCredentials(

@@ -1,7 +1,7 @@
 import { MongoClient } from 'mongodb';
 import { MongoMemoryServer } from 'mongodb-memory-server';
-import { InMemoryMongoDbClientsRepository } from '../../../../src/services/core/databases/MongoDbClientsStore';
 import { MapCellsRepositoryImpl } from '../../../../src/services/features/maps/MapCellsRepositoryImpl';
+import { InMemoryMongoDbClientsRepository } from '../../../setup/InMemoryMongoDbClientsRepository';
 
 describe('MapCellsRepositoryImpl', () => {
   let mongoServer1: MongoMemoryServer;

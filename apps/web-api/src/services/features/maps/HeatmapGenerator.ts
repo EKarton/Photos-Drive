@@ -15,11 +15,10 @@ import {
   mediaIdToString,
   MediaItemId
 } from '../../core/media_items/MediaItems';
-import { CellId, MapCellsRepository } from './MapCellsRepository';
+import { MapCellsRepository } from './MapCellsRepository';
 
 /** Represents an entry to the heat map.  */
 export interface HeatmapPoint {
-  cellId: CellId;
   count: number;
   latitude: number;
   longitude: number;
@@ -27,7 +26,7 @@ export interface HeatmapPoint {
 }
 
 /** Represents a heat map. */
-export interface Heatmap {
+interface Heatmap {
   points: HeatmapPoint[];
 }
 
@@ -131,7 +130,6 @@ export class HeatmapGenerator {
         : cellToLatLng(heatmapCell.cellId);
 
       return {
-        cellId: heatmapCell.cellId,
         count: heatmapCell.count,
         latitude,
         longitude,

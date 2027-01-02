@@ -7,16 +7,8 @@ import {
 import { DistributedVectorStore } from '../../../../../src/services/features/llm/vector_stores/DistributedVectorStore';
 
 class FakeVectorStore implements BaseVectorStore {
-  constructor(private readonly storeId: string) {}
-
-  public getStoreId(): string {
-    return this.storeId;
-  }
-
   public getReleventMediaItemEmbeddings =
     jest.fn<BaseVectorStore['getReleventMediaItemEmbeddings']>();
-
-  public getEmbeddingById = jest.fn<BaseVectorStore['getEmbeddingById']>();
 }
 
 describe('DistributedVectorStore', () => {
@@ -48,11 +40,7 @@ describe('DistributedVectorStore', () => {
   };
 
   beforeAll(() => {
-    // Create instances of our fake stores
-    stores = [
-      new FakeVectorStore(mockStore1Id),
-      new FakeVectorStore(mockStore2Id)
-    ];
+    stores = [new FakeVectorStore(), new FakeVectorStore()];
     distributedStore = new DistributedVectorStore(stores);
   });
 
@@ -60,15 +48,8 @@ describe('DistributedVectorStore', () => {
     jest.clearAllMocks();
   });
 
-  it('getStoreId should throw an error', () => {
-    expect(() => distributedStore.getStoreId()).toThrow(
-      'There is no store ID for this distributed store'
-    );
-  });
-
   describe('getReleventMediaItemEmbeddings', () => {
     it('should call getReleventMediaItemEmbeddings on all sub-stores and combine results in descending order', async () => {
-      // Configure the fake stores to return specific data
       stores[0].getReleventMediaItemEmbeddings.mockResolvedValue([
         mockResult1,
         mockResult2
@@ -85,7 +66,6 @@ describe('DistributedVectorStore', () => {
       const results =
         await distributedStore.getReleventMediaItemEmbeddings(query);
 
-      // Verify calls to fakes
       expect(stores[0].getReleventMediaItemEmbeddings).toHaveBeenCalledWith(
         query,
         undefined
@@ -95,7 +75,6 @@ describe('DistributedVectorStore', () => {
         undefined
       );
 
-      // Verify the combined and sorted results
       expect(results).toEqual([mockResult3, mockResult1, mockResult2]);
       expect(results).toHaveLength(3);
     });
@@ -111,46 +90,9 @@ describe('DistributedVectorStore', () => {
         topK: 2
       };
 
-      // Ensure Promise.all rejects when one of the promises rejects
       await expect(
         distributedStore.getReleventMediaItemEmbeddings(query)
       ).rejects.toThrow('Network error');
-    });
-  });
-
-  describe('getEmbeddingById', () => {
-    it('should call getEmbeddingById on the correct sub-store', async () => {
-      const mockEmbedding = {
-        id: new MediaItemEmbeddingId(mockStore1Id, 'existingId'),
-        mediaItemId: { clientId: 'client1', objectId: 'obj1' }
-      };
-      const mockEmbedding2 = {
-        id: new MediaItemEmbeddingId(mockStore2Id, 'existingId'),
-        mediaItemId: { clientId: 'client2', objectId: 'obj2' }
-      };
-
-      // Configure the correct fake store to return a value
-      stores[0].getEmbeddingById.mockResolvedValue(mockEmbedding);
-      // Configure the other fake store to return nothing
-      stores[1].getEmbeddingById.mockResolvedValue(mockEmbedding2);
-
-      const embeddingId = new MediaItemEmbeddingId(mockStore1Id, 'existingId');
-      const result = await distributedStore.getEmbeddingById(embeddingId);
-
-      // Assert that the correct fake store was called and the other was not
-      expect(stores[0].getEmbeddingById).toHaveBeenCalledWith(
-        embeddingId,
-        undefined
-      );
-      expect(stores[1].getEmbeddingById).not.toHaveBeenCalled();
-      expect(result).toEqual(mockEmbedding);
-    });
-
-    it('should throw an error if the store is not found', async () => {
-      const embeddingId = new MediaItemEmbeddingId('non-existent-store', 'id');
-      await expect(
-        distributedStore.getEmbeddingById(embeddingId)
-      ).rejects.toThrow('Unable to find embedding non-existent-store');
     });
   });
 });

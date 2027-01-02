@@ -50,15 +50,7 @@ const gPhotosMediaItem = {
   mediaMetadata: {
     creationTime: '2022-01-01T00:00:00Z',
     width: '1920',
-    height: '1080',
-    photo: {
-      cameraMake: 'Canon',
-      cameraModel: 'EOS 5D',
-      focalLength: 50,
-      apertureFNumber: 1.8,
-      isoEquivalent: 400,
-      exposureTime: '1/250s'
-    }
+    height: '1080'
   },
   filename: 'mediaItem1.jpg'
 };
@@ -202,7 +194,7 @@ describe('GET /api/v1/media-items/:id/image', () => {
     const cloudinaryRepo = new CloudinaryClientsRepository();
     cloudinaryRepo.addCloudinaryClient(
       'cldClient1',
-      new CloudinaryClient('Cloud 1', 'demo_cloud', 'k', 's')
+      new CloudinaryClient('demo_cloud', 's')
     );
 
     const app = express();
@@ -235,7 +227,7 @@ describe('GET /api/v1/media-items/:id/image', () => {
     const cloudinaryRepo = new CloudinaryClientsRepository();
     cloudinaryRepo.addCloudinaryClient(
       'cldClient1',
-      new CloudinaryClient('Cloud 1', 'demo_cloud', 'k', 's')
+      new CloudinaryClient('demo_cloud', 's')
     );
 
     const app = express();

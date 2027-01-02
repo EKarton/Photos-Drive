@@ -20,7 +20,7 @@ export const OAUTH_LOGIN_STATE_AUDIENCE = 'Photos-Drive-CliLoginState';
 export const OAUTH_EXCHANGE_CODE_AUDIENCE = 'Photos-Drive-CliExchangeCode';
 
 /** Audience for stateless EdDSA-signed dynamic OAuth client_id tokens. */
-export const OAUTH_CLIENT_TOKEN_AUDIENCE = 'Photos-Drive-McpClient';
+const OAUTH_CLIENT_TOKEN_AUDIENCE = 'Photos-Drive-McpClient';
 
 /** Built-in static public OAuth 2.1 client ID for the Photos Drive Web UI. */
 export const WEB_UI_OAUTH_CLIENT_ID = 'photos-drive-web-ui';
@@ -29,16 +29,16 @@ export const WEB_UI_OAUTH_CLIENT_ID = 'photos-drive-web-ui';
 export const CLI_OAUTH_CLIENT_ID = 'photos-drive-cli';
 
 /** Fixed callback path on the Web UI origin for OAuth 2.1 redirects. */
-export const WEB_UI_OAUTH_CALLBACK_PATH = '/auth/v1/oauth/callback';
+const WEB_UI_OAUTH_CALLBACK_PATH = '/auth/v1/oauth/callback';
 
 /** How long a user has to complete Google Sign-In before the state expires. */
-export const OAUTH_LOGIN_STATE_TTL_SECONDS = 10 * 60;
+const OAUTH_LOGIN_STATE_TTL_SECONDS = 10 * 60;
 
 /** How long the signed exchange code can be redeemed for an access token. */
-export const OAUTH_EXCHANGE_CODE_TTL_SECONDS = 60;
+const OAUTH_EXCHANGE_CODE_TTL_SECONDS = 60;
 
 /** How long dynamically registered stateless OAuth clients stay valid. */
-export const OAUTH_CLIENT_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
+const OAUTH_CLIENT_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost']);
 

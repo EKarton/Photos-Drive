@@ -273,16 +273,25 @@ describe('TokenRefreshCoordinator', () => {
     ).rejects.toThrow(ReauthRequiredError);
 
     // User runs CLI `config reauthorize gphotos` (bumps token_version + resets ACTIVE).
-    await configStore.updateGPhotosConfig({
-      id: accountId,
-      newCredentials: {
-        token: 'reauthorized_at',
-        refreshToken: 'reauthorized_rt',
-        tokenUri: 'https://oauth2.googleapis.com/token',
-        clientId: 'cid',
-        clientSecret: 'csec'
-      }
-    });
+    await mongoClient
+      .db(DatabaseName)
+      .collection(DatabaseCollections.GPHOTOS_CONFIGS)
+      .updateOne(
+        { _id: new ObjectId(accountId) },
+        {
+          $set: {
+            read_write_credentials: {
+              token: 'reauthorized_at',
+              refresh_token: 'reauthorized_rt',
+              token_uri: 'https://oauth2.googleapis.com/token',
+              client_id: 'cid',
+              client_secret: 'csec'
+            },
+            auth_status: 'ACTIVE'
+          },
+          $inc: { token_version: 1 }
+        }
+      );
 
     // After cooldown expires (0ms on worker2), coordinator self-heals automatically.
     const recovered = await worker2.ensureFreshCredentials(

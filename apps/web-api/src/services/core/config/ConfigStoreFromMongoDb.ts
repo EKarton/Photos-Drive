@@ -15,7 +15,6 @@ import {
   MarkGPhotosReauthRequiredRequest,
   MongoDbConfig,
   MongoDbVectorStoreConfig,
-  UpdateGPhotosConfigRequest,
   VectorStoreConfig
 } from './ConfigStore';
 
@@ -31,7 +30,7 @@ export enum DatabaseCollections {
   DISTRIBUTED_LOCKS = 'distributed_locks'
 }
 
-export enum VECTOR_STORE_TYPES {
+enum VECTOR_STORE_TYPES {
   MONGO_DB = 'mongodb-vector-store-type'
 }
 
@@ -79,11 +78,7 @@ export class ConfigStoreFromMongoDb implements ConfigStore {
       name: doc['name'],
       cloudName: doc['cloud_name'],
       apiKey: doc['api_key'],
-      apiSecret: doc['api_secret'],
-      reservedCredits:
-        typeof doc['reserved_credits'] === 'number'
-          ? doc['reserved_credits']
-          : 5
+      apiSecret: doc['api_secret']
     }));
   }
 
@@ -98,39 +93,6 @@ export class ConfigStoreFromMongoDb implements ConfigStore {
     }
 
     return this.convertDocToGPhotosConfig(doc);
-  }
-
-  async updateGPhotosConfig(
-    request: UpdateGPhotosConfigRequest
-  ): Promise<void> {
-    const filter = { _id: new ObjectId(request.id) };
-    const setFields: Record<string, unknown> = {};
-    const update: Record<string, unknown> = { $set: setFields };
-
-    if (request.newCredentials) {
-      const credsDoc: Record<string, unknown> = {
-        token: request.newCredentials.token,
-        token_uri: request.newCredentials.tokenUri,
-        refresh_token: request.newCredentials.refreshToken,
-        client_id: request.newCredentials.clientId,
-        client_secret: request.newCredentials.clientSecret
-      };
-      if (request.newCredentials.expiresAt) {
-        credsDoc['expires_at'] = request.newCredentials.expiresAt;
-      }
-      setFields['read_write_credentials'] = credsDoc;
-      setFields['auth_status'] = 'ACTIVE';
-      update['$inc'] = { token_version: 1 };
-    }
-
-    const result = await this._client
-      .db(DatabaseName)
-      .collection(DatabaseCollections.GPHOTOS_CONFIGS)
-      .updateOne(filter, update);
-
-    if (result.matchedCount !== 1) {
-      throw new Error(`Could not find ${request.id} in config`);
-    }
   }
 
   async commitRefreshedCredentials(

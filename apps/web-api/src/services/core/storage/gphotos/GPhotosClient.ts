@@ -26,8 +26,8 @@ export type GPhotosCredentials = {
   expiresAt?: Date;
 };
 
-/** Optional coordination and timing settings for {@code GPhotosClient}. */
-export type GPhotosClientOptions = {
+/** Coordination and timing settings for {@code GPhotosClient}. */
+type GPhotosClientOptions = {
   /** Initial persisted tokenVersion for versioned pull checks. */
   tokenVersion?: number;
 
@@ -37,8 +37,8 @@ export type GPhotosClientOptions = {
   /** Timeout for upstream POST /token requests in ms (default: 10s). */
   oauthHttpTimeoutMs?: number;
 
-  /** Optional distributed refresh coordinator delegate. */
-  coordinatedRefresh?: (
+  /** Distributed refresh coordinator delegate. */
+  coordinatedRefresh: (
     failedVersion: number,
     doOAuthRefresh: (
       currentCredentials: GPhotosCredentials
@@ -60,20 +60,18 @@ export class GPhotosClient {
   private tokenVersion: number;
   private proactiveRefreshMarginMs: number;
   private oauthHttpTimeoutMs: number;
-  private coordinatedRefresh?: GPhotosClientOptions['coordinatedRefresh'];
-  private refreshListener?: RefreshCredentialsListener;
-  private inFlightLocalRefresh?: Promise<void>;
+  private coordinatedRefresh: GPhotosClientOptions['coordinatedRefresh'];
 
   /**
    * Constructs the {@code GPhotosClient} class.
    * @param name the name of the Google Photos account.
    * @param initialCredentials the initial account credentials.
-   * @param options optional coordination, timeout, and proactive-expiry settings.
+   * @param options coordination, timeout, and proactive-expiry settings.
    */
   constructor(
     name: string,
     initialCredentials: GPhotosCredentials,
-    options: GPhotosClientOptions = {}
+    options: GPhotosClientOptions
   ) {
     this.name = name;
     this.credentials = initialCredentials;
@@ -87,24 +85,9 @@ export class GPhotosClient {
     this.coordinatedRefresh = options.coordinatedRefresh;
   }
 
-  /** Returns the name of the Google Photos client */
-  public getName(): string {
-    return this.name;
-  }
-
   /** Returns the credentials. */
   public getCredentials(): GPhotosCredentials {
     return { ...this.credentials };
-  }
-
-  /** Sets the credentials. */
-  public setCredentials(newCredentials: GPhotosCredentials) {
-    this.credentials = newCredentials;
-  }
-
-  /** Sets the refresh listener. */
-  public setRefreshCredentialsListener(listener: RefreshCredentialsListener) {
-    this.refreshListener = listener;
   }
 
   private async exchangeRefreshToken(
@@ -164,48 +147,18 @@ export class GPhotosClient {
     );
   }
 
-  /** Refreshes the access token. */
+  /** Refreshes the access token via the distributed coordinator. */
   async refreshCredentials(failedVersion?: number): Promise<void> {
     const targetFailedVersion = failedVersion ?? this.tokenVersion;
 
-    if (this.coordinatedRefresh) {
-      const updated = await this.coordinatedRefresh(
-        targetFailedVersion,
-        (freshCreds) => this.exchangeRefreshToken(freshCreds)
-      );
-      const nextVersion = updated.tokenVersion ?? this.tokenVersion;
-      if (nextVersion >= this.tokenVersion) {
-        this.credentials = updated.credentials;
-        this.tokenVersion = nextVersion;
-      }
-      return;
-    }
-
-    if (this.tokenVersion > targetFailedVersion) {
-      return;
-    }
-
-    if (this.inFlightLocalRefresh) {
-      return this.inFlightLocalRefresh;
-    }
-
-    const refreshPromise = this.runLocalRefresh().finally(() => {
-      this.inFlightLocalRefresh = undefined;
-    });
-    this.inFlightLocalRefresh = refreshPromise;
-    return refreshPromise;
-  }
-
-  private async runLocalRefresh(): Promise<void> {
-    await this.refreshListener?.beforeRefresh();
-
-    try {
-      this.credentials = await this.exchangeRefreshToken(this.credentials);
-      this.tokenVersion += 1;
-      await this.refreshListener?.afterRefresh();
-    } catch (error) {
-      await this.refreshListener?.afterRefresh(error as Error);
-      throw error;
+    const updated = await this.coordinatedRefresh(
+      targetFailedVersion,
+      (freshCreds) => this.exchangeRefreshToken(freshCreds)
+    );
+    const nextVersion = updated.tokenVersion ?? this.tokenVersion;
+    if (nextVersion >= this.tokenVersion) {
+      this.credentials = updated.credentials;
+      this.tokenVersion = nextVersion;
     }
   }
 
@@ -254,21 +207,4 @@ export class GPhotosClient {
       throw error;
     }
   }
-}
-
-/** An event listener for whenever the GPhotosClient refreshes the access token. */
-export interface RefreshCredentialsListener {
-  /**
-   * Called right before refreshing the access token.
-   * It will wait until the return value resolves before refreshing the access token.
-   */
-  beforeRefresh: () => Promise<void>;
-
-  /**
-   * Called right after refreshing the access token.
-   * It will wait until the return value resolves before completing refreshing the access token.
-   *
-   * @param err If there was an error, it would pass the error here.
-   */
-  afterRefresh: (err?: Error) => Promise<void>;
 }

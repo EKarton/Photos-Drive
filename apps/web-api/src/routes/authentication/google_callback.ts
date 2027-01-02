@@ -14,10 +14,9 @@ import {
   WEB_UI_OAUTH_CLIENT_ID
 } from './tokens';
 
-export const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
+const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 
-export const GOOGLE_USER_INFO_URL =
-  'https://www.googleapis.com/oauth2/v2/userinfo';
+const GOOGLE_USER_INFO_URL = 'https://www.googleapis.com/oauth2/v2/userinfo';
 
 const callbackQuerySchema = z.object({
   state: z.string().min(1),

@@ -89,7 +89,6 @@ Registered in `vector_store_configs`. Each shard holds:
 | **Albums** | `GET /api/v1/albums`, `GET /api/v1/albums/:albumId` |
 | **Media Items** | `GET /api/v1/media-items/search`, `GET /api/v1/media-items/sample`, `POST /api/v1/media-items/bulk-get`, `POST /api/v1/media-items/vector-search`, `GET /api/v1/media-items/:id`, `GET /api/v1/media-items/:id/urls`, `GET /api/v1/media-items/:id/image` |
 | **Heatmap** | `GET /api/v1/maps/heatmap` |
-| **Storage** | `GET /api/v1/storage/gphotos/media-items/:gMediaItemId` (legacy) |
 
 ---
 
