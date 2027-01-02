@@ -9,6 +9,8 @@ import {
   MediaItemsStore
 } from '../../../src/services/core/media_items/BaseMediaItemsStore';
 import { MediaItem } from '../../../src/services/core/media_items/MediaItems';
+import { CloudinaryClient } from '../../../src/services/core/storage/cloudinary/CloudinaryClient';
+import { CloudinaryClientsRepository } from '../../../src/services/core/storage/cloudinary/CloudinaryClientsRepository';
 import { GPhotosClient } from '../../../src/services/core/storage/gphotos/GPhotosClient';
 import {
   GPhotosClientsRepository,
@@ -45,6 +47,119 @@ describe('GET /api/v1/media-items/:id/urls', () => {
 
   afterEach(() => {
     cleanupTestEnvFn();
+  });
+
+  it('returns 200 signed Cloudinary URLs for Cloudinary-only items and prefers Google Photos when both exist', async () => {
+    const mediaRepo = mock<MediaItemsStore>();
+    mediaRepo.getMediaItemById
+      .mockResolvedValueOnce({
+        ...baseMediaItem,
+        gphotos_client_id: undefined,
+        gphotos_media_item_id: undefined,
+        cloudinary_client_id: 'cld1',
+        cloudinary_media_item_id: 'image:pd_abc'
+      })
+      .mockResolvedValueOnce({
+        ...baseMediaItem,
+        gphotos_client_id: undefined,
+        gphotos_media_item_id: undefined,
+        cloudinary_client_id: 'cld1',
+        cloudinary_media_item_id: 'video:pd_vid'
+      })
+      .mockResolvedValueOnce({
+        ...baseMediaItem,
+        cloudinary_client_id: 'cld1',
+        cloudinary_media_item_id: 'image:pd_abc'
+      });
+
+    const gClient = mock<GPhotosClient>();
+    gClient.getMediaItem.mockResolvedValueOnce({
+      id: 'gp1',
+      productUrl: 'https://photos.google.com/1',
+      baseUrl: 'https://lh3.googleusercontent.com/preferred_gp',
+      mimeType: 'image/jpeg',
+      mediaMetadata: { width: '1920', height: '1080' },
+      filename: 'pic.jpg'
+    });
+    const gPhotosRepo = mock<GPhotosClientsRepository>();
+    gPhotosRepo.getGPhotosClientById.mockReturnValue(gClient);
+
+    const cldRepo = new CloudinaryClientsRepository();
+    cldRepo.addCloudinaryClient(
+      'cld1',
+      new CloudinaryClient('Cloud 1', 'demo_cloud', 'k1', 's1')
+    );
+
+    const app = express();
+    app.use(await getMediaItemUrls(mediaRepo, gPhotosRepo, cldRepo));
+
+    const imgRes = await request(app)
+      .get('/api/v1/media-items/db1:item1/urls')
+      .set('Authorization', `Bearer ${token}`);
+    expect(imgRes.statusCode).toEqual(200);
+    expect(imgRes.body.thumbnailUrl).toContain('res.cloudinary.com/demo_cloud');
+    expect(imgRes.body.fullUrl).toContain('/f_auto,q_auto/pd_abc.jpg');
+    expect(imgRes.body.downloadUrl).toContain('/fl_attachment/pd_abc.jpg');
+
+    const vidRes = await request(app)
+      .get('/api/v1/media-items/db1:item1/urls')
+      .set('Authorization', `Bearer ${token}`);
+    expect(vidRes.statusCode).toEqual(200);
+    expect(vidRes.body.thumbnailUrl).toContain('so_auto');
+    expect(vidRes.body.fullUrl).toContain('/f_mp4,q_auto/pd_vid.mp4');
+    expect(gPhotosRepo.getGPhotosClientById).not.toHaveBeenCalled();
+
+    const bothRes = await request(app)
+      .get('/api/v1/media-items/db1:item1/urls')
+      .set('Authorization', `Bearer ${token}`);
+    expect(bothRes.statusCode).toEqual(200);
+    expect(bothRes.body).toEqual({
+      thumbnailUrl: 'https://lh3.googleusercontent.com/preferred_gp',
+      fullUrl: 'https://lh3.googleusercontent.com/preferred_gp=w1920-h1080',
+      downloadUrl: 'https://lh3.googleusercontent.com/preferred_gp=d'
+    });
+    expect(gPhotosRepo.getGPhotosClientById).toHaveBeenCalledWith('gpClient1');
+  });
+
+  it('returns 404 when Cloudinary client is missing or item has no storage pointers', async () => {
+    const mediaRepo = mock<MediaItemsStore>();
+    mediaRepo.getMediaItemById
+      .mockResolvedValueOnce({
+        ...baseMediaItem,
+        gphotos_client_id: undefined,
+        gphotos_media_item_id: undefined,
+        cloudinary_client_id: 'missing_cld',
+        cloudinary_media_item_id: 'image:pd_abc'
+      })
+      .mockResolvedValueOnce({
+        ...baseMediaItem,
+        gphotos_client_id: undefined,
+        gphotos_media_item_id: undefined
+      });
+
+    const app = express();
+    app.use(
+      await getMediaItemUrls(
+        mediaRepo,
+        mock<GPhotosClientsRepository>(),
+        new CloudinaryClientsRepository()
+      )
+    );
+
+    expect(
+      (
+        await request(app)
+          .get('/api/v1/media-items/db1:item1/urls')
+          .set('Authorization', `Bearer ${token}`)
+      ).statusCode
+    ).toEqual(404);
+    expect(
+      (
+        await request(app)
+          .get('/api/v1/media-items/db1:item1/urls')
+          .set('Authorization', `Bearer ${token}`)
+      ).statusCode
+    ).toEqual(404);
   });
 
   it('returns 200 URLs for image, video, and legacy media items without dimensions', async () => {

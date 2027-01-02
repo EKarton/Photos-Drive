@@ -323,17 +323,27 @@ export class WebApiService {
   }
 
   private convertRawMediaItemToMediaItem(rawDoc: RawMediaItem): MediaItem {
-    return {
+    const mediaItem: MediaItem = {
       id: rawDoc.id,
       fileName: rawDoc.fileName,
       hashCode: rawDoc.hashCode,
-      gPhotosMediaItemId: rawDoc.gPhotosMediaItemId,
-      ...(rawDoc.urls ? { urls: rawDoc.urls } : {}),
       location: rawDoc.location,
       width: rawDoc.width,
       height: rawDoc.height,
       dateTaken: new Date(rawDoc.dateTaken),
       mimeType: rawDoc.mimeType,
     };
+
+    if (rawDoc.gPhotosMediaItemId !== undefined) {
+      mediaItem.gPhotosMediaItemId = rawDoc.gPhotosMediaItemId;
+    }
+    if (rawDoc.cloudinaryMediaItemId !== undefined) {
+      mediaItem.cloudinaryMediaItemId = rawDoc.cloudinaryMediaItemId;
+    }
+    if (rawDoc.urls) {
+      mediaItem.urls = rawDoc.urls;
+    }
+
+    return mediaItem;
   }
 }

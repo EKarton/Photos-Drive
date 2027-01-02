@@ -11,7 +11,8 @@ export interface RawMediaItem {
   fileName: string;
   hashCode: string;
   location?: GpsLocation;
-  gPhotosMediaItemId: string;
+  gPhotosMediaItemId?: string;
+  cloudinaryMediaItemId?: string;
   urls?: MediaItemUrls;
   width: number;
   height: number;
@@ -26,7 +27,8 @@ export interface MediaItem {
   fileName: string;
   hashCode: string;
   location?: GpsLocation;
-  gPhotosMediaItemId: string;
+  gPhotosMediaItemId?: string;
+  cloudinaryMediaItemId?: string;
   urls?: MediaItemUrls;
   width: number;
   height: number;

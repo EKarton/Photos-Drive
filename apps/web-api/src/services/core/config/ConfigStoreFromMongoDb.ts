@@ -7,6 +7,7 @@ import {
 } from 'mongodb';
 import { AlbumId } from '../albums/Albums';
 import {
+  CloudinaryConfig,
   CommitRefreshedCredentialsRequest,
   ConfigStore,
   GPhotosAuthStatus,
@@ -24,6 +25,7 @@ export const DatabaseName = 'photos_drive';
 export enum DatabaseCollections {
   MONGODB_CONFIGS = 'mongodb_configs',
   GPHOTOS_CONFIGS = 'gphotos_configs',
+  CLOUDINARY_CONFIGS = 'cloudinary_configs',
   ROOT_ALBUM = 'root_album',
   VECTOR_STORE_CONFIGS = 'vector_store_configs',
   DISTRIBUTED_LOCKS = 'distributed_locks'
@@ -63,6 +65,26 @@ export class ConfigStoreFromMongoDb implements ConfigStore {
       .toArray();
 
     return docs.map((doc) => this.convertDocToGPhotosConfig(doc));
+  }
+
+  async getCloudinaryConfigs(): Promise<CloudinaryConfig[]> {
+    const docs = await this._client
+      .db(DatabaseName)
+      .collection(DatabaseCollections.CLOUDINARY_CONFIGS)
+      .find()
+      .toArray();
+
+    return docs.map((doc) => ({
+      id: doc['_id'].toString(),
+      name: doc['name'],
+      cloudName: doc['cloud_name'],
+      apiKey: doc['api_key'],
+      apiSecret: doc['api_secret'],
+      reservedCredits:
+        typeof doc['reserved_credits'] === 'number'
+          ? doc['reserved_credits']
+          : 5
+    }));
   }
 
   async getGPhotosConfigById(id: string): Promise<GPhotosConfig> {
