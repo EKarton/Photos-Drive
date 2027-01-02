@@ -65,7 +65,12 @@
 
   @if (selectedMediaItemId(); as mediaItemId) {
     <app-content-media-viewer
-      [mediaItemId]="mediaItemId"
+      [mediaItemIds]="mediaItemIds()"
+      [initialMediaItemId]="mediaItemId"
+      [hasMore]="hasMore()"
+      [isLoadingMore]="isLoadingMore()"
+      [loadMoreError]="error()"
+      (loadMore)="loadMoreMediaItems()"
       (closed)="closeMediaViewer()"
     />
   }

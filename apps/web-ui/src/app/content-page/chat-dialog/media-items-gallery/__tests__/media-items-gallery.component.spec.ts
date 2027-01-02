@@ -127,7 +127,7 @@ describe('MediaItemsGalleryComponent (with real store, mock API)', () => {
     expect(fixture.debugElement.query(By.css('button'))).toBeNull();
   });
 
-  it('should open and close the media viewer when clicking an image', () => {
+  it('should open and close the media viewer with all gallery photos when clicking an image', () => {
     const items = Array.from({ length: 3 }, (_, i) =>
       makeMediaItem(`${i + 1}`),
     );
@@ -156,9 +156,9 @@ describe('MediaItemsGalleryComponent (with real store, mock API)', () => {
 
     expect(
       fixture.nativeElement
-        .querySelector('[data-testid="media-viewer-image"]')
-        .getAttribute('src'),
-    ).toEqual('https://www.google.com/photos/1=w4032-h3024');
+        .querySelector('[data-testid="media-viewer-counter"]')
+        .textContent.trim(),
+    ).toEqual('1 / 3');
 
     fixture.nativeElement
       .querySelector('[data-testid="media-viewer-close-button"]')

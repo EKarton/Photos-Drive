@@ -19,7 +19,8 @@
 
 @if (selectedMediaItemId(); as mediaItemId) {
   <app-content-media-viewer
-    [mediaItemId]="mediaItemId"
+    [mediaItemIds]="loadedMediaItemIds()"
+    [initialMediaItemId]="mediaItemId"
     (closed)="closeMediaViewer()"
   />
 }

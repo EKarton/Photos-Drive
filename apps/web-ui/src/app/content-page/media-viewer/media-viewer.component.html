@@ -3,54 +3,117 @@
   class="modal backdrop-blur-xl bg-white/70 dark:bg-gray-800/70"
   (cancel)="closeDialog()"
 >
-  @let mediaDetails = mediaDetailsResult();
+  @let mediaDetails = activeMediaDetailsResult();
 
   <!-- Top bar -->
   <div
-    class="flex justify-center items-center gap-4 w-full absolute top-0 left-0 pb-1 px-2 pt-3"
+    class="pointer-events-none absolute top-0 left-0 z-20 flex w-full items-center justify-center gap-2 px-3 pt-3 pb-1 sm:gap-4"
   >
-    @if (mediaDetails | hasSucceeded) {
-      <div
-        data-testid="media-viewer-formatted-date-text"
-        class="text-sm whitespace-nowrap"
-      >
-        {{ mediaDetails.data!.formattedDate }}
-      </div>
-    }
-
-    <div class="flex gap-2">
-      <!-- The open in new window button -->
-      @if (mediaDetails | hasSucceeded) {
-        <a
-          data-testid="media-viewer-new-window-button"
-          class="btn btn-circle btn-outline border-none btn-sm"
-          [href]="mediaDetails.data!.url"
-          target="_blank"
-          rel="noopener noreferrer"
+    <div class="pointer-events-auto flex items-center gap-2 sm:gap-4">
+      @if (
+        (displayedMediaItemIds().length > 1 || hasMore()) &&
+        !isOnLoadMoreSlide()
+      ) {
+        <div
+          data-testid="media-viewer-counter"
+          class="badge badge-neutral badge-sm font-medium whitespace-nowrap"
         >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke-width="1.5"
-            stroke="currentColor"
-            class="size-5"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              d="M13.5 6H5.25A2.25 2.25 0 0 0 3 8.25v10.5A2.25 2.25 0 0 0 5.25 21h10.5A2.25 2.25 0 0 0 18 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25"
-            />
-          </svg>
-        </a>
+          {{ counterText() }}
+        </div>
       }
 
-      <!-- The share button -->
-      @if (isShareSupported && (mediaDetails | hasSucceeded)) {
+      @if (mediaDetails | hasSucceeded) {
+        <div
+          data-testid="media-viewer-formatted-date-text"
+          class="text-sm whitespace-nowrap"
+        >
+          {{ mediaDetails.data!.formattedDate }}
+        </div>
+      }
+
+      <div class="flex gap-2">
+        <!-- The open in new window button -->
+        @if (mediaDetails | hasSucceeded) {
+          <a
+            data-testid="media-viewer-new-window-button"
+            class="btn btn-circle btn-outline border-none btn-sm"
+            [href]="mediaDetails.data!.url"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke-width="1.5"
+              stroke="currentColor"
+              class="size-5"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M13.5 6H5.25A2.25 2.25 0 0 0 3 8.25v10.5A2.25 2.25 0 0 0 5.25 21h10.5A2.25 2.25 0 0 0 18 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25"
+              />
+            </svg>
+          </a>
+        }
+
+        <!-- The share button -->
+        @if (isShareSupported && (mediaDetails | hasSucceeded)) {
+          <button
+            type="button"
+            data-testid="media-viewer-share-button"
+            class="btn btn-circle btn-outline border-none btn-sm"
+            (click)="share(mediaDetails.data!.url, mediaDetails.data!.fileName)"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke-width="1.5"
+              stroke="currentColor"
+              class="size-5"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M9 8.25H7.5a2.25 2.25 0 0 0-2.25 2.25v9a2.25 2.25 0 0 0 2.25 2.25h9a2.25 2.25 0 0 0 2.25-2.25v-9a2.25 2.25 0 0 0-2.25-2.25H15m0-3-3-3m0 0-3 3m3-3V15"
+              />
+            </svg>
+          </button>
+        }
+
+        <!-- The download button -->
+        @if (mediaDetails | hasSucceeded) {
+          <a
+            data-testid="media-viewer-download-button"
+            class="btn btn-circle btn-outline border-none btn-sm"
+            [href]="mediaDetails.data!.downloadUrl"
+            [download]="mediaDetails.data!.fileName"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke-width="1.5"
+              stroke="currentColor"
+              class="size-5"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3"
+              />
+            </svg>
+          </a>
+        }
+
+        <!-- The close dialog button -->
         <button
-          data-testid="media-viewer-share-button"
+          type="button"
+          data-testid="media-viewer-close-button"
           class="btn btn-circle btn-outline border-none btn-sm"
-          (click)="share(mediaDetails.data!.url, mediaDetails.data!.fileName)"
+          (click)="closeDialog()"
         >
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -63,136 +126,236 @@
             <path
               stroke-linecap="round"
               stroke-linejoin="round"
-              d="M9 8.25H7.5a2.25 2.25 0 0 0-2.25 2.25v9a2.25 2.25 0 0 0 2.25 2.25h9a2.25 2.25 0 0 0 2.25-2.25v-9a2.25 2.25 0 0 0-2.25-2.25H15m0-3-3-3m0 0-3 3m3-3V15"
+              d="M6 18 18 6M6 6l12 12"
             />
           </svg>
         </button>
-      }
-
-      <!-- The download button -->
-      @if (mediaDetails | hasSucceeded) {
-        <a
-          data-testid="media-viewer-download-button"
-          class="btn btn-circle btn-outline border-none btn-sm"
-          [href]="mediaDetails.data!.downloadUrl"
-          [download]="mediaDetails.data!.fileName"
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke-width="1.5"
-            stroke="currentColor"
-            class="size-5"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3"
-            />
-          </svg>
-        </a>
-      }
-
-      <!-- The close dialog button -->
-      <button
-        data-testid="media-viewer-close-button"
-        class="btn btn-circle btn-outline border-none btn-sm"
-        (click)="closeDialog()"
-      >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke-width="1.5"
-          stroke="currentColor"
-          class="size-5"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            d="M6 18 18 6M6 6l12 12"
-          />
-        </svg>
-      </button>
+      </div>
     </div>
   </div>
 
-  <!-- Middle content -->
-  @if (mediaDetails | isPending) {
-    <div class="modal-box w-auto h-auto bg-transparent shadow-none">
-      <span class="loading loading-spinner loading-lg"></span>
-    </div>
-  } @else if (mediaDetails | hasFailed) {
-    <div class="modal-box p-0 m-0">
-      <span data-testid="media-viewer-error"
-        >Error: {{ mediaDetails.error!.message }}</span
-      >
-    </div>
-  } @else {
-    @if (mediaDetails.data!.mimeType.startsWith('video')) {
-      <video
-        data-testid="media-viewer-video"
-        class="modal-box rounded-sm p-0 m-0 max-h-[calc(100vh-150px)] max-w-[100vw] w-auto h-auto"
-        controls
-      >
-        <source
-          [src]="mediaDetails.data!.url"
-          [type]="mediaDetails.data!.mimeType"
-        />
-        Your browser does not support the video tag.
-      </video>
-    } @else if (mediaDetails.data!.mimeType.startsWith('image')) {
-      <img
-        data-testid="media-viewer-image"
-        class="modal-box rounded-sm p-0 m-0 max-h-[calc(100vh-150px)] max-w-[100vw] w-auto h-auto"
-        [src]="mediaDetails.data!.url"
-        [alt]="mediaDetails.data!.imageAlt"
-      />
-    } @else {
-      <div class="modal-box p-0 m-0">
-        <span data-testid="media-viewer-unknown">
-          Unhandled media type: {{ mediaDetails.data!.mimeType }}
-        </span>
-      </div>
-    }
-  }
-  <form
-    method="dialog"
-    class="modal-backdrop"
-    (click)="closeDialog()"
-    (keydown.enter)="closeDialog()"
-  >
-    <button (click)="closeDialog()">close</button>
-  </form>
-
-  <!-- Bottom middle content -->
-  <div class="flex items-center gap-1 absolute bottom-2 m-4">
-    @if ((mediaDetails | hasSucceeded) && mediaDetails.data!.locationName) {
+  <!-- Previous photo button -->
+  @if (hasPrevious()) {
+    <button
+      type="button"
+      data-testid="media-viewer-prev-button"
+      aria-label="Previous photo"
+      class="btn btn-circle btn-sm md:btn-md absolute top-1/2 left-2 z-20 -translate-y-1/2 border border-base-content/10 bg-base-100/75 shadow-md backdrop-blur-md hover:bg-base-100/95 md:left-6"
+      (click)="showPrevious()"
+    >
       <svg
         xmlns="http://www.w3.org/2000/svg"
+        fill="none"
         viewBox="0 0 24 24"
-        fill="currentColor"
-        class="size-6"
+        stroke-width="2"
+        stroke="currentColor"
+        class="size-5"
       >
         <path
-          fill-rule="evenodd"
-          d="m11.54 22.351.07.04.028.016a.76.76 0 0 0 .723 0l.028-.015.071-.041a16.975 16.975 0 0 0 1.144-.742 19.58 19.58 0 0 0 2.683-2.282c1.944-1.99 3.963-4.98 3.963-8.827a8.25 8.25 0 0 0-16.5 0c0 3.846 2.02 6.837 3.963 8.827a19.58 19.58 0 0 0 2.682 2.282 16.975 16.975 0 0 0 1.145.742ZM12 13.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"
-          clip-rule="evenodd"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          d="M15.75 19.5 8.25 12l7.5-7.5"
         />
       </svg>
+    </button>
+  }
 
-      <span>
-        <a
-          data-testid="media-viewer-location-text"
-          class="link link-hover"
-          [href]="mediaDetails.data!.locationUrl"
-          target="_blank"
-          rel="noopener noreferrer"
+  <!-- Next photo button -->
+  @if (hasNext()) {
+    <button
+      type="button"
+      data-testid="media-viewer-next-button"
+      aria-label="Next photo"
+      class="btn btn-circle btn-sm md:btn-md absolute top-1/2 right-2 z-20 -translate-y-1/2 border border-base-content/10 bg-base-100/75 shadow-md backdrop-blur-md hover:bg-base-100/95 md:right-6"
+      (click)="showNext()"
+    >
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        fill="none"
+        viewBox="0 0 24 24"
+        stroke-width="2"
+        stroke="currentColor"
+        class="size-5"
+      >
+        <path
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          d="m8.25 4.5 7.5 7.5-7.5 7.5"
+        />
+      </svg>
+    </button>
+  }
+
+  <!-- Horizontal scrollable carousel -->
+  <div
+    #carouselContainer
+    data-testid="media-viewer-carousel"
+    class="media-viewer-carousel relative col-start-1 row-start-1 z-10 flex h-full w-full min-h-0 min-w-0 snap-x snap-mandatory overflow-x-auto overflow-y-hidden"
+    (scroll)="syncActiveIndexFromScroll()"
+    (pointerdown)="clearProgrammaticScroll()"
+    (wheel)="clearProgrammaticScroll()"
+  >
+    @for (slide of slides(); track slide.id) {
+      <div
+        data-testid="media-viewer-slide"
+        class="relative flex h-full w-full shrink-0 snap-center snap-always items-center justify-center px-4 py-16 md:px-16"
+      >
+        <button
+          type="button"
+          tabindex="-1"
+          aria-label="Close media viewer"
+          data-testid="media-viewer-backdrop"
+          class="absolute inset-0 h-full w-full cursor-default"
+          (click)="closeDialog()"
+        ></button>
+
+        @if (slide.isWithinWindow) {
+          @let slideDetails = slide.detailsResult;
+          @if (slideDetails | isPending) {
+            <div
+              class="relative z-10 flex items-center justify-center bg-transparent"
+            >
+              <span class="loading loading-spinner loading-lg"></span>
+            </div>
+          } @else if (slideDetails | hasFailed) {
+            <div class="relative z-10 rounded-lg bg-base-100 p-4 shadow-lg">
+              <span
+                [attr.data-testid]="
+                  slide.isActive ? 'media-viewer-error' : null
+                "
+                >Error: {{ slideDetails.error!.message }}</span
+              >
+            </div>
+          } @else {
+            @if (slideDetails.data!.mimeType.startsWith('video')) {
+              <video
+                [attr.data-testid]="
+                  slide.isActive
+                    ? 'media-viewer-video'
+                    : 'media-viewer-adjacent-video'
+                "
+                class="relative z-10 h-auto max-h-full w-auto max-w-full rounded-sm shadow-2xl"
+                controls
+              >
+                <source
+                  [src]="slideDetails.data!.url"
+                  [type]="slideDetails.data!.mimeType"
+                />
+                Your browser does not support the video tag.
+              </video>
+            } @else if (slideDetails.data!.mimeType.startsWith('image')) {
+              <img
+                [attr.data-testid]="
+                  slide.isActive
+                    ? 'media-viewer-image'
+                    : 'media-viewer-adjacent-image'
+                "
+                class="relative z-10 h-auto max-h-full w-auto max-w-full rounded-sm object-contain shadow-2xl select-none"
+                [src]="slideDetails.data!.url"
+                [alt]="slideDetails.data!.imageAlt"
+                draggable="false"
+              />
+            } @else {
+              <div class="relative z-10 rounded-lg bg-base-100 p-4 shadow-lg">
+                <span
+                  [attr.data-testid]="
+                    slide.isActive ? 'media-viewer-unknown' : null
+                  "
+                >
+                  Unhandled media type: {{ slideDetails.data!.mimeType }}
+                </span>
+              </div>
+            }
+          }
+        }
+      </div>
+    }
+
+    @if (hasMore()) {
+      <div
+        data-testid="media-viewer-load-more-slide"
+        class="relative flex h-full w-full shrink-0 snap-center snap-always items-center justify-center px-4 py-16 md:px-16"
+      >
+        <button
+          type="button"
+          tabindex="-1"
+          aria-label="Close media viewer"
+          class="absolute inset-0 h-full w-full cursor-default"
+          (click)="closeDialog()"
+        ></button>
+
+        <div
+          class="relative z-10 flex flex-col items-center justify-center gap-4 rounded-xl bg-base-100/90 px-6 py-5 text-center shadow-lg backdrop-blur-md"
         >
-          {{ mediaDetails.data!.locationName }}</a
+          @if (isLoadingMore()) {
+            <span
+              data-testid="media-viewer-load-more-loading"
+              class="loading loading-spinner loading-lg"
+            ></span>
+            <p class="text-sm font-medium">Loading more photos...</p>
+          } @else if (loadMoreError()) {
+            <p
+              data-testid="media-viewer-load-more-error"
+              class="text-sm text-error"
+              role="alert"
+            >
+              Failed to load more photos: {{ loadMoreError()!.message }}
+            </p>
+            <button
+              type="button"
+              data-testid="media-viewer-load-more-button"
+              class="btn btn-sm btn-primary"
+              (click)="requestMore()"
+            >
+              Retry
+            </button>
+          } @else {
+            <p class="text-sm font-medium">More photos available</p>
+            <button
+              type="button"
+              data-testid="media-viewer-load-more-button"
+              class="btn btn-sm btn-primary"
+              (click)="requestMore()"
+            >
+              Load more photos
+            </button>
+          }
+        </div>
+      </div>
+    }
+  </div>
+
+  <!-- Bottom middle content -->
+  <div
+    class="pointer-events-none absolute bottom-2 left-0 z-20 flex w-full items-center justify-center px-4 pb-2"
+  >
+    @if ((mediaDetails | hasSucceeded) && mediaDetails.data!.locationName) {
+      <div class="pointer-events-auto flex items-center gap-1">
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="currentColor"
+          class="size-6"
         >
-      </span>
+          <path
+            fill-rule="evenodd"
+            d="m11.54 22.351.07.04.028.016a.76.76 0 0 0 .723 0l.028-.015.071-.041a16.975 16.975 0 0 0 1.144-.742 19.58 19.58 0 0 0 2.683-2.282c1.944-1.99 3.963-4.98 3.963-8.827a8.25 8.25 0 0 0-16.5 0c0 3.846 2.02 6.837 3.963 8.827a19.58 19.58 0 0 0 2.682 2.282 16.975 16.975 0 0 0 1.145.742ZM12 13.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"
+            clip-rule="evenodd"
+          />
+        </svg>
+
+        <span>
+          <a
+            data-testid="media-viewer-location-text"
+            class="link link-hover"
+            [href]="mediaDetails.data!.locationUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {{ mediaDetails.data!.locationName }}</a
+          >
+        </span>
+      </div>
     }
   </div>
 </dialog>
