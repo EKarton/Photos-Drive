@@ -117,7 +117,6 @@ def clean(
             map_cells_repo,
             vector_store,
             storage_repo,
-            mongodb_clients_repo,
         )
         items_to_delete = cleaner.find_item_to_delete()
         pretty_print_items_to_delete(items_to_delete)

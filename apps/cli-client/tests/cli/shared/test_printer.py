@@ -7,7 +7,7 @@ from bson import ObjectId
 
 from photos_drive.backup.diffs import Diff
 from photos_drive.backup.processed_diffs import ProcessedDiff
-from photos_drive.clean.clean_system import GPhotosMediaItemKey, ItemsToDelete
+from photos_drive.clean.clean_system import ItemsToDelete
 from photos_drive.cli.shared.printer import (
     pretty_print_diffs,
     pretty_print_items_to_delete,
@@ -16,6 +16,7 @@ from photos_drive.cli.shared.printer import (
 from photos_drive.shared.core.albums.album_id import AlbumId
 from photos_drive.shared.core.media_items.gps_location import GpsLocation
 from photos_drive.shared.core.media_items.media_item_id import MediaItemId
+from photos_drive.shared.core.storage.repository.base import StorageMediaItemKey
 from photos_drive.shared.features.llm.models.testing.fake_image_captions import (
     FAKE_CAPTIONS,
 )
@@ -99,7 +100,7 @@ class TestPrettyPrintItemsToDelete(unittest.TestCase):
         media_item_id = MediaItemId(ObjectId(), ObjectId())
         map_cell_media_item_id = MediaItemId(ObjectId(), ObjectId())
         embedding_id = MediaItemEmbeddingId(ObjectId(), ObjectId())
-        gphotos_key = GPhotosMediaItemKey(ObjectId(), 'gphoto-123')
+        gphotos_key = StorageMediaItemKey(ObjectId(), 'gphoto-123')
 
         pretty_print_items_to_delete(
             ItemsToDelete(

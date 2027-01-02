@@ -25,7 +25,6 @@ from photos_drive.shared.core.media_items.repository.union import (
 
 logger = logging.getLogger(__name__)
 
-app = typer.Typer()
 config_exclusivity_callback = createMutuallyExclusiveGroup(2)
 
 BATCH_SIZE = 500
@@ -47,7 +46,6 @@ def _flush_batch(
     return modified_count
 
 
-@app.command()
 def backfill_map_cells_dates(
     config_file: Annotated[
         str | None,

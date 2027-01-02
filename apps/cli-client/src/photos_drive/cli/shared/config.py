@@ -50,17 +50,3 @@ def build_lock_store_from_config(config: Config) -> DistributedLockStore:
     if isinstance(config, ConfigFromFile):
         return DistributedLockFromFile(config.get_config_file_path())
     return InMemoryDistributedLockStore()
-
-
-def build_lock_store_from_options(
-    config_file: str | None, config_mongodb: str | None
-) -> DistributedLockStore:
-    '''
-    Builds a DistributedLockStore directly from CLI config options.
-    '''
-    if config_file:
-        return DistributedLockFromFile(config_file)
-    elif config_mongodb:
-        return DistributedLockFromMongoDb(MongoClient(config_mongodb))
-    else:
-        raise ValueError('Unknown arg type')

@@ -25,8 +25,6 @@ from photos_drive.shared.core.config.config import (
     UpdateCloudinaryConfigRequest,
     UpdateGPhotosConfigRequest,
     UpdateMongoDbConfigRequest,
-    UpdateMongoDbVectorStoreConfigRequest,
-    UpdateVectorStoreConfigRequest,
     VectorStoreConfig,
 )
 
@@ -457,40 +455,3 @@ class ConfigFromMongoDb(Config):
             read_write_connection_string=request.read_write_connection_string,
             read_only_connection_string=request.read_only_connection_string,
         )
-
-    @override
-    def update_vector_store_config(self, request: UpdateVectorStoreConfigRequest):
-        if isinstance(request, UpdateMongoDbVectorStoreConfigRequest):
-            self.__update_mongodb_vector_store_config(request)
-        else:
-            raise NotImplementedError(
-                f'Updating vector store config {type(request)} not supported'
-            )
-
-    def __update_mongodb_vector_store_config(
-        self, request: UpdateMongoDbVectorStoreConfigRequest
-    ):
-        filter_query: Mapping = {"_id": request.id}
-        set_query: Mapping = {"$set": {}}
-
-        if request.new_name:
-            set_query["$set"]['name'] = request.new_name
-
-        if request.new_read_write_connection_string:
-            set_query["$set"][
-                'read_write_connection_string'
-            ] = request.new_read_write_connection_string
-
-        if request.new_read_only_connection_string:
-            set_query["$set"][
-                'read_only_connection_string'
-            ] = request.new_read_only_connection_string
-
-        result = self.__vector_store_collection.update_one(
-            filter=filter_query, update=set_query, upsert=False
-        )
-
-        if result.matched_count != 1:
-            raise ValueError(
-                f"Unable to update MongoDB Vector Store config {request.id}"
-            )

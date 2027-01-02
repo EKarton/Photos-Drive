@@ -119,11 +119,9 @@ class DiffsProcessor:
         processed_diffs = self.__populate_processed_diffs_with_exif_metadata(
             diffs, processed_diffs
         )
-        processed_diffs = self.__populate_processed_diffs_with_captions(
-            diffs, processed_diffs
-        )
+        processed_diffs = self.__populate_processed_diffs_with_captions(processed_diffs)
         processed_diffs = self.__populate_processed_diffs_with_embeddings(
-            diffs, processed_diffs
+            processed_diffs
         )
 
         return processed_diffs
@@ -335,7 +333,7 @@ class DiffsProcessor:
         return metadatas
 
     def __populate_processed_diffs_with_captions(
-        self, diffs: list[Diff], processed_diffs: list[ProcessedDiff]
+        self, processed_diffs: list[ProcessedDiff]
     ) -> list[ProcessedDiff]:
         diffs_to_process: list[Tuple[int, ProcessedDiff]] = [
             (i, processed_diff)
@@ -372,7 +370,7 @@ class DiffsProcessor:
         return updated_processed_diffs
 
     def __populate_processed_diffs_with_embeddings(
-        self, diffs: list[Diff], processed_diffs: list[ProcessedDiff]
+        self, processed_diffs: list[ProcessedDiff]
     ) -> list[ProcessedDiff]:
         diffs_to_process: list[Tuple[int, ProcessedDiff]] = [
             (i, processed_diff)

@@ -26,11 +26,9 @@ from photos_drive.shared.features.maps.repository.union import (
 
 logger = logging.getLogger(__name__)
 
-app = typer.Typer()
 config_exclusivity_callback = createMutuallyExclusiveGroup(2)
 
 
-@app.command()
 def initialize_map_cells_db(
     config_file: Annotated[
         str | None,

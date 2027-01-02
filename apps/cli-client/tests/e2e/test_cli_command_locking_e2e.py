@@ -226,8 +226,8 @@ class TestCliCommandLockingE2E(unittest.TestCase):
         #    at the same time while `clean` still holds `cli_write` and `teardown` is
         #    blocked. Both must succeed immediately without waiting.
         view_proc = self._spawn(
-            "photos_drive.cli.commands.config.view",
-            ["--config-mongodb", self.mongo_uri],
+            "photos_drive.cli.commands.config",
+            ["view", "--config-mongodb", self.mongo_uri],
         )
         usage_proc = self._spawn(
             "photos_drive.cli.commands.usage",
@@ -317,8 +317,8 @@ class TestCliCommandLockingE2E(unittest.TestCase):
             # 3. Simultaneously run two non-competing commands (`config view` + `usage`)
             #    against the same config.ini while `clean_1` holds the lock.
             view_proc = self._spawn(
-                "photos_drive.cli.commands.config.view",
-                ["--config-file", ini_path],
+                "photos_drive.cli.commands.config",
+                ["view", "--config-file", ini_path],
             )
             usage_proc = self._spawn(
                 "photos_drive.cli.commands.usage",
@@ -351,8 +351,8 @@ class TestCliCommandLockingE2E(unittest.TestCase):
 
         # Launch two non-competing commands at the exact same time.
         view_proc = self._spawn(
-            "photos_drive.cli.commands.config.view",
-            ["--config-mongodb", self.mongo_uri],
+            "photos_drive.cli.commands.config",
+            ["view", "--config-mongodb", self.mongo_uri],
         )
         usage_proc = self._spawn(
             "photos_drive.cli.commands.usage",

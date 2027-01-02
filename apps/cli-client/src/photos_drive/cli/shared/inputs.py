@@ -124,10 +124,7 @@ def prompt_user_for_gphotos_credentials(
     return credentials
 
 
-def prompt_user_for_cloudinary_credentials(
-    existing_cloud_name: Optional[str] = None,
-    existing_api_key: Optional[str] = None,
-) -> tuple[str, str, str, float]:
+def prompt_user_for_cloudinary_credentials() -> tuple[str, str, str, float]:
     """
     Prompts the user for Cloudinary credentials (cloud name, API key, API secret,
     and optional reserved monthly credits) and verifies connectivity via `/usage`.
@@ -136,16 +133,10 @@ def prompt_user_for_cloudinary_credentials(
         tuple[str, str, str, float]: (cloud_name, api_key, api_secret, reserved_credits)
     """
     while True:
-        cloud_name = (
-            existing_cloud_name
-            if existing_cloud_name
-            else prompt_user_for_non_empty_input_string("Enter Cloudinary Cloud Name: ")
+        cloud_name = prompt_user_for_non_empty_input_string(
+            "Enter Cloudinary Cloud Name: "
         )
-        api_key = (
-            existing_api_key
-            if existing_api_key
-            else prompt_user_for_non_empty_password("Enter Cloudinary API Key: ")
-        )
+        api_key = prompt_user_for_non_empty_password("Enter Cloudinary API Key: ")
         api_secret = prompt_user_for_non_empty_password("Enter Cloudinary API Secret: ")
         reserved_credits = prompt_user_for_reserved_credits()
 

@@ -6,7 +6,6 @@ from pymongo import MongoClient
 from photos_drive.cli.shared.config import (
     build_config_from_options,
     build_lock_store_from_config,
-    build_lock_store_from_options,
 )
 from photos_drive.shared.core.config.config_from_file import (
     ConfigFromFile,
@@ -87,22 +86,3 @@ class TestBuildConfigFromOptions(unittest.TestCase):
             build_lock_store_from_config(InMemoryConfig()),
             InMemoryDistributedLockStore,
         )
-
-    @patch.object(MongoClient, '__init__', return_value=None)
-    @patch.object(MongoClient, '__new__', return_value=Mock(spec=MongoClient))
-    def test_build_lock_store_from_options(self, mock_mongo_client, _):
-        self.assertIsInstance(
-            build_lock_store_from_options(config_file="test.ini", config_mongodb=None),
-            DistributedLockFromFile,
-        )
-        self.assertIsInstance(
-            build_lock_store_from_options(
-                config_file=None, config_mongodb="mongodb://localhost:27017"
-            ),
-            DistributedLockFromMongoDb,
-        )
-        mock_mongo_client.assert_called_once_with(
-            MongoClient, "mongodb://localhost:27017"
-        )
-        with self.assertRaises(ValueError):
-            build_lock_store_from_options(config_file=None, config_mongodb=None)

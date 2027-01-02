@@ -49,11 +49,9 @@ from photos_drive.shared.features.llm.vector_stores.vector_store_builder import 
 
 logger = logging.getLogger(__name__)
 
-app = typer.Typer()
 config_exclusivity_callback = createMutuallyExclusiveGroup(2)
 
 
-@app.command()
 def generate_embeddings(
     config_file: Annotated[
         str | None,

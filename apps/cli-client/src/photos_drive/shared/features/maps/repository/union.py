@@ -1,5 +1,3 @@
-from typing import Mapping
-
 from bson.objectid import ObjectId
 
 from photos_drive.shared.core.databases.mongodb import MongoDBClientsRepository
@@ -9,8 +7,6 @@ from photos_drive.shared.features.maps.repository.base import MapCellsRepository
 from photos_drive.shared.features.maps.repository.mongodb import (
     MongoDBMapCellsRepository,
 )
-
-MAX_CELL_RESOLUTION = 15
 
 
 class UnionMapCellsRepository(MapCellsRepository):
@@ -26,9 +22,6 @@ class UnionMapCellsRepository(MapCellsRepository):
             repositories (list[MapCellsRepository]): A list of repositories to federate.
         """
         self._repositories = repositories
-        self._client_id_to_repo: Mapping[ObjectId, MapCellsRepository] = {
-            repo.get_client_id(): repo for repo in repositories
-        }
 
     def get_client_id(self) -> ObjectId:
         raise NotImplementedError("Union repository does not have a single client ID")
