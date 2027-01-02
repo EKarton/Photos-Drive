@@ -28,7 +28,6 @@ describe('MediaItemsGalleryComponent (with real store, mock API)', () => {
   const makeMediaItem = (id: string): MediaItem => ({
     id,
     fileName: `${id}.jpg`,
-    hashCode: `hash-${id}`,
     gPhotosMediaItemId: `g-${id}`,
     width: 400,
     height: 300,

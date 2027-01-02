@@ -1,9 +1,4 @@
-import {
-  initializeTheme,
-  loadSavedTheme,
-  setTheme,
-  toggleTheme,
-} from '../theme.actions';
+import { initializeTheme, loadSavedTheme, toggleTheme } from '../theme.actions';
 
 describe('Theme Actions', () => {
   it('should create an action to load saved theme', () => {
@@ -25,14 +20,5 @@ describe('Theme Actions', () => {
     const action = toggleTheme();
 
     expect(action.type).toBe('[Theme] Toggle theme');
-  });
-
-  it('should create an action to set theme', () => {
-    const isDark = true;
-
-    const action = setTheme({ isDark });
-
-    expect(action.type).toBe('[Theme] Set theme');
-    expect(action.isDark).toBe(isDark);
   });
 });

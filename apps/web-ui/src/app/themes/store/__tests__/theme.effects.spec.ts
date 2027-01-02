@@ -157,8 +157,8 @@ describe('ThemeEffects', () => {
   });
 
   describe('persistTheme$', () => {
-    it('should persist "dark" in localStorage when setTheme sets dark mode', (done) => {
-      const action = themeActions.setTheme({ isDark: true });
+    it('should persist "dark" in localStorage when toggleTheme switches to dark mode', (done) => {
+      const action = themeActions.toggleTheme();
       actions$ = of(action);
       store.select.and.returnValue(of(true));
 

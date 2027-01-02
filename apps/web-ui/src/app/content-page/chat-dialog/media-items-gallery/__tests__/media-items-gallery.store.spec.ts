@@ -21,7 +21,6 @@ const fakeToken = 'fake-auth-token';
 const mediaItem1: MediaItem = {
   id: '1',
   fileName: 'file1.jpg',
-  hashCode: 'hash1',
   location: { latitude: 1, longitude: 2 },
   gPhotosMediaItemId: 'g1',
   width: 100,
@@ -33,7 +32,6 @@ const mediaItem1: MediaItem = {
 const mediaItem2: MediaItem = {
   id: '2',
   fileName: 'file2.jpg',
-  hashCode: 'hash2',
   location: { latitude: 3, longitude: 4 },
   gPhotosMediaItemId: 'g2',
   width: 300,

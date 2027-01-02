@@ -7,9 +7,6 @@ import {
   WorkerPort,
   WorkerTerminationReason,
 } from './clip-worker-client';
-import { MODEL_NAME } from './open-clip-embedder.protocol';
-
-export { MODEL_NAME };
 
 const MOBILE_USER_AGENT_PATTERN =
   /Android|iPhone|iPad|iPod|Opera Mini|IEMobile|WPDesktop/i;

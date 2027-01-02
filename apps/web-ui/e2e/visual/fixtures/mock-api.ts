@@ -17,7 +17,6 @@ interface MockAlbum {
 interface MockMediaItem {
   id: string;
   fileName: string;
-  hashCode: string;
   gPhotosMediaItemId: string;
   width: number;
   height: number;
@@ -70,7 +69,6 @@ export const MOCK_MEDIA_ITEMS: MockMediaItem[] = [
   {
     id: 'media-1',
     fileName: 'IMG_20250714_kyoto_sunrise.jpg',
-    hashCode: 'hash-1',
     gPhotosMediaItemId: 'gp-1',
     width: 800,
     height: 600,
@@ -81,7 +79,6 @@ export const MOCK_MEDIA_ITEMS: MockMediaItem[] = [
   {
     id: 'media-2',
     fileName: 'IMG_20250716_pacific_coast.jpg',
-    hashCode: 'hash-2',
     gPhotosMediaItemId: 'gp-2',
     width: 600,
     height: 800,
@@ -92,7 +89,6 @@ export const MOCK_MEDIA_ITEMS: MockMediaItem[] = [
   {
     id: 'media-3',
     fileName: 'IMG_20250720_alpine_ridge.jpg',
-    hashCode: 'hash-3',
     gPhotosMediaItemId: 'gp-3',
     width: 900,
     height: 600,
@@ -103,7 +99,6 @@ export const MOCK_MEDIA_ITEMS: MockMediaItem[] = [
   {
     id: 'media-4',
     fileName: 'IMG_20250802_desert_dunes.jpg',
-    hashCode: 'hash-4',
     gPhotosMediaItemId: 'gp-4',
     width: 750,
     height: 950,
@@ -114,7 +109,6 @@ export const MOCK_MEDIA_ITEMS: MockMediaItem[] = [
   {
     id: 'media-5',
     fileName: 'IMG_20250810_emerald_valley.jpg',
-    hashCode: 'hash-5',
     gPhotosMediaItemId: 'gp-5',
     width: 800,
     height: 550,
@@ -125,7 +119,6 @@ export const MOCK_MEDIA_ITEMS: MockMediaItem[] = [
   {
     id: 'media-6',
     fileName: 'IMG_20250819_harbor_lights.jpg',
-    hashCode: 'hash-6',
     gPhotosMediaItemId: 'gp-6',
     width: 700,
     height: 700,
@@ -418,33 +411,7 @@ export async function installAppMocks(page: Page): Promise<void> {
     return route.fulfill({ status: 404, body: 'Not found' });
   });
 
-  // 4. Mock legacy Google Photos item details route
-  await page.route(
-    `${WEB_API_ORIGIN}/api/v1/storage/gphotos/media-items/**`,
-    (route) => {
-      const url = new URL(route.request().url());
-      const gpId = decodeURIComponent(url.pathname.split('/').pop() ?? 'gp-1');
-      const item =
-        MOCK_MEDIA_ITEMS.find((m) => m.gPhotosMediaItemId === gpId) ??
-        MOCK_MEDIA_ITEMS[0];
-
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          baseUrl: `${MOCK_PHOTOS_ORIGIN}/${item.id}.svg`,
-          mimeType: item.mimeType,
-          mediaMetadata: {
-            creationTime: item.dateTaken,
-            width: String(item.width),
-            height: String(item.height),
-          },
-        }),
-      });
-    },
-  );
-
-  // 5. Serve deterministic SVG fixture photos & avatar from disk (handles Google Photos =w..-h.. / =d suffixes)
+  // 4. Serve deterministic SVG fixture photos & avatar from disk (handles Google Photos =w..-h.. / =d suffixes)
   await page.route(`${MOCK_PHOTOS_ORIGIN}/**`, (route) => {
     const url = new URL(route.request().url());
     const rawFile = url.pathname.split('/').pop() ?? '';
@@ -457,7 +424,7 @@ export async function installAppMocks(page: Page): Promise<void> {
     });
   });
 
-  // 6. Mock heatmap tiles API
+  // 5. Mock heatmap tiles API
   await page.route(`${WEB_API_ORIGIN}/api/v1/maps/heatmap**`, (route) => {
     const points = MOCK_MEDIA_ITEMS.filter((item) => !!item.location).map(
       (item, idx) => ({
@@ -475,7 +442,7 @@ export async function installAppMocks(page: Page): Promise<void> {
     });
   });
 
-  // 7. Mock Mapbox GL styles, session auth, and telemetry
+  // 6. Mock Mapbox GL styles, session auth, and telemetry
   await page.route('https://api.mapbox.com/map-sessions/**', (route) =>
     route.fulfill({
       status: 200,
@@ -497,7 +464,7 @@ export async function installAppMocks(page: Page): Promise<void> {
     route.fulfill({ status: 204, body: '' }),
   );
 
-  // 8. Mock Gemini API responses for ChatDialogComponent
+  // 7. Mock Gemini API responses for ChatDialogComponent
   await page.route('https://generativelanguage.googleapis.com/**', (route) => {
     const structuredAnswer = JSON.stringify({
       output:

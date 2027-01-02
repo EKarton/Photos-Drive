@@ -36,11 +36,7 @@ export class ThemeEffects {
   applyTheme$ = createEffect(
     () => {
       return this.actions$.pipe(
-        ofType(
-          themeActions.initializeTheme,
-          themeActions.setTheme,
-          themeActions.toggleTheme,
-        ),
+        ofType(themeActions.initializeTheme, themeActions.toggleTheme),
         concatLatestFrom(() => this.store.select(selectIsDarkMode)),
         tap(([, isDark]) => {
           const theme = isDark ? 'dark' : 'light';
@@ -58,7 +54,7 @@ export class ThemeEffects {
   persistTheme$ = createEffect(
     () => {
       return this.actions$.pipe(
-        ofType(themeActions.setTheme, themeActions.toggleTheme),
+        ofType(themeActions.toggleTheme),
         concatLatestFrom(() => this.store.select(selectIsDarkMode)),
         tap(([, isDark]) => {
           this.window.localStorage.setItem('theme', isDark ? 'dark' : 'light');

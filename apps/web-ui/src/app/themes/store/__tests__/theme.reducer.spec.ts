@@ -30,20 +30,4 @@ describe('Theme Reducer', () => {
 
     expect(result.isDarkMode).toBe(false);
   });
-
-  it('should set isDarkMode to true when setTheme action is dispatched with true', () => {
-    const action = themeActions.setTheme({ isDark: true });
-
-    const result = themeReducer(initialState, action);
-
-    expect(result.isDarkMode).toBe(true);
-  });
-
-  it('should set isDarkMode to false when setTheme action is dispatched with false', () => {
-    const action = themeActions.setTheme({ isDark: false });
-
-    const result = themeReducer(initialState, action);
-
-    expect(result.isDarkMode).toBe(false);
-  });
 });

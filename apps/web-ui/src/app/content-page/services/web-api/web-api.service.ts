@@ -10,10 +10,6 @@ import {
   BulkGetMediaItemsByIdsRequest,
   BulkGetMediaItemsByIdsResponse,
 } from './types/bulk-get-media-items-by-ids';
-import {
-  GetGPhotosMediaItemDetailsRequest,
-  GetGPhotosMediaItemDetailsResponse,
-} from './types/gphotos-media-item';
 import { GetHeatmapRequest, GetHeatmapResponse } from './types/heatmap';
 import { ListAlbumsRequest, ListAlbumsResponse } from './types/list-albums';
 import {
@@ -69,21 +65,6 @@ export class WebApiService {
         },
       })
       .pipe(map(this.convertRawMediaItemToMediaItem), toResult());
-  }
-
-  /** Fetches the details of a gphotos media item. */
-  getGPhotosMediaItem(
-    accessToken: string,
-    request: GetGPhotosMediaItemDetailsRequest,
-  ): Observable<Result<GetGPhotosMediaItemDetailsResponse>> {
-    const url = `${environment.webApiEndpoint}/api/v1/storage/gphotos/media-items/${request.gPhotosMediaItemId}`;
-    return this.httpClient
-      .get<GetGPhotosMediaItemDetailsResponse>(url, {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-        },
-      })
-      .pipe(toResult());
   }
 
   /** Fetches direct media URLs (thumbnail, full, download) for a media item. */
@@ -326,7 +307,6 @@ export class WebApiService {
     const mediaItem: MediaItem = {
       id: rawDoc.id,
       fileName: rawDoc.fileName,
-      hashCode: rawDoc.hashCode,
       location: rawDoc.location,
       width: rawDoc.width,
       height: rawDoc.height,
@@ -339,9 +319,6 @@ export class WebApiService {
     }
     if (rawDoc.cloudinaryMediaItemId !== undefined) {
       mediaItem.cloudinaryMediaItemId = rawDoc.cloudinaryMediaItemId;
-    }
-    if (rawDoc.urls) {
-      mediaItem.urls = rawDoc.urls;
     }
 
     return mediaItem;
