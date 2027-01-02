@@ -30,6 +30,7 @@ import { DistributedLockStore } from './services/core/locks/DistributedLockStore
 import { MediaItemsStore } from './services/core/media_items/BaseMediaItemsStore';
 import { DistributedMediaItemsStore } from './services/core/media_items/DistributedMediaItemsStore';
 import { MongoDbMediaItemsStore } from './services/core/media_items/MongoDbMediaItemsStore';
+import { CloudinaryClientsRepository } from './services/core/storage/cloudinary/CloudinaryClientsRepository';
 import { GPhotosClientsRepository } from './services/core/storage/gphotos/GPhotosClientsRepository';
 import { configToVectorStore } from './services/features/llm/vector_stores/configToVectorStore';
 import { DistributedVectorStore } from './services/features/llm/vector_stores/DistributedVectorStore';
@@ -48,6 +49,7 @@ export class App {
   private vaultMongoClient?: MongoClient;
   private mongoDbClientsRepository?: MongoDbClientsStore;
   private gPhotosClientsRepository?: GPhotosClientsRepository;
+  private cloudinaryClientsRepository?: CloudinaryClientsRepository;
   private albumsStore?: AlbumsStore;
   private mediaItemsStore?: MediaItemsStore;
   private mapCellsRepository?: MapCellsRepository;
@@ -83,6 +85,8 @@ export class App {
         this.config,
         this.lockStore
       );
+    this.cloudinaryClientsRepository =
+      await CloudinaryClientsRepository.buildFromVault(this.config);
 
     this.albumsStore = new DistributedAlbumsStore(
       this.mongoDbClientsRepository
@@ -153,7 +157,8 @@ export class App {
         this.albumsStore,
         this.mediaItemsStore,
         this.gPhotosClientsRepository,
-        this.vectorStore
+        this.vectorStore,
+        this.cloudinaryClientsRepository
       )
     );
     this.app.use(await storageRouter(this.gPhotosClientsRepository));

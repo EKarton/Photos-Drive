@@ -284,8 +284,6 @@ export class MongoDbMediaItemsStore implements MediaItemsStore {
     const mediaItem: MediaItem = {
       id,
       file_name: doc['file_name'],
-      gphotos_client_id: doc['gphotos_client_id'],
-      gphotos_media_item_id: doc['gphotos_media_item_id'],
       album_id: convertStringToAlbumId(doc['album_id']),
       width: doc['width'] || 0,
       height: doc['height'] || 0,
@@ -293,6 +291,18 @@ export class MongoDbMediaItemsStore implements MediaItemsStore {
       mime_type: doc['mime_type'] || 'none'
     };
 
+    if (doc['gphotos_client_id'] !== undefined) {
+      mediaItem.gphotos_client_id = doc['gphotos_client_id'];
+    }
+    if (doc['gphotos_media_item_id'] !== undefined) {
+      mediaItem.gphotos_media_item_id = doc['gphotos_media_item_id'];
+    }
+    if (doc['cloudinary_client_id'] !== undefined) {
+      mediaItem.cloudinary_client_id = doc['cloudinary_client_id'];
+    }
+    if (doc['cloudinary_media_item_id'] !== undefined) {
+      mediaItem.cloudinary_media_item_id = doc['cloudinary_media_item_id'];
+    }
     if (doc['location']) {
       mediaItem.location = {
         longitude: doc['location']['coordinates'][0],

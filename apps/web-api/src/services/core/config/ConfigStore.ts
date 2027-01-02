@@ -4,6 +4,27 @@ import { GPhotosCredentials } from '../storage/gphotos/GPhotosClient';
 /** Lifecycle status for stored Google Photos OAuth2 credentials. */
 export type GPhotosAuthStatus = 'ACTIVE' | 'REAUTH_REQUIRED';
 
+/** Represents a Cloudinary storage account config. */
+export interface CloudinaryConfig {
+  /** Unique ID for this Cloudinary config. */
+  id: string;
+
+  /** Human-readable name for this Cloudinary account. */
+  name: string;
+
+  /** Cloudinary cloud name. */
+  cloudName: string;
+
+  /** Cloudinary API key. */
+  apiKey: string;
+
+  /** Cloudinary API secret. */
+  apiSecret: string;
+
+  /** Monthly credits reserved for bandwidth and transformations. */
+  reservedCredits?: number;
+}
+
 /** Represents a Google Photos config. */
 export interface GPhotosConfig {
   /** Unique ID for this Google Photos config. */
@@ -96,6 +117,11 @@ export interface ConfigStore {
    * Returns a list of GPhotos configs.
    */
   getGPhotosConfigs(): Promise<GPhotosConfig[]>;
+
+  /**
+   * Returns a list of Cloudinary storage configs.
+   */
+  getCloudinaryConfigs(): Promise<CloudinaryConfig[]>;
 
   /**
    * Returns a single GPhotos config by ID.
