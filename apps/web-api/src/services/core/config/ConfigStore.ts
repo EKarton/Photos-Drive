@@ -20,9 +20,6 @@ export interface CloudinaryConfig {
 
   /** Cloudinary API secret. */
   apiSecret: string;
-
-  /** Monthly credits reserved for bandwidth and transformations. */
-  reservedCredits?: number;
 }
 
 /** Represents a Google Photos config. */
@@ -56,15 +53,6 @@ export interface MongoDbConfig {
 
   /** The connection string to this MongoDB config. */
   connectionString: string;
-}
-
-/** Represents a request to update the GPhotos Config. */
-export interface UpdateGPhotosConfigRequest {
-  /** The ID of the config you want to update. */
-  id: string;
-
-  /** New credentials, if they exist. */
-  newCredentials?: GPhotosCredentials;
 }
 
 /** Request to atomically commit refreshed credentials guarded by version & fencing token. */
@@ -129,13 +117,6 @@ export interface ConfigStore {
    * @throws Error if no config exists for the given ID.
    */
   getGPhotosConfigById(id: string): Promise<GPhotosConfig>;
-
-  /**
-   * Updates a GPhotos config.
-   *
-   * @param request The request to update a particular config.
-   */
-  updateGPhotosConfig(request: UpdateGPhotosConfigRequest): Promise<void>;
 
   /**
    * Atomically commits refreshed credentials if tokenVersion matches and

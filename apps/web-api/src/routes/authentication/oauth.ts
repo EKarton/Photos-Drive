@@ -26,8 +26,7 @@ import {
   WEB_UI_OAUTH_CLIENT_ID
 } from './tokens';
 
-export const GOOGLE_LOGIN_PAGE_URL =
-  'https://accounts.google.com/o/oauth2/v2/auth';
+const GOOGLE_LOGIN_PAGE_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 
 const registerRequestSchema = z.object({
   client_name: z.string().max(256).optional(),

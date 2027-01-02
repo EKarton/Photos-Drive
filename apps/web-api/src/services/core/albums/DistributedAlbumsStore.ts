@@ -166,10 +166,6 @@ export class DistributedAlbumsStore implements AlbumsStore {
     this.descendantAlbumIdsCache.set(cacheKey, results);
     return [...results];
   }
-
-  clearDescendantCache(): void {
-    this.descendantAlbumIdsCache.clear();
-  }
 }
 
 /** Returns -1 if a should go before b; else 1 based on {@code SortBy} */

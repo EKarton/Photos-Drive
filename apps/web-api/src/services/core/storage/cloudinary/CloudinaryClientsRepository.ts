@@ -13,12 +13,7 @@ export class CloudinaryClientsRepository {
     configs.forEach((config) => {
       repo.addCloudinaryClient(
         config.id,
-        new CloudinaryClient(
-          config.name,
-          config.cloudName,
-          config.apiKey,
-          config.apiSecret
-        )
+        new CloudinaryClient(config.cloudName, config.apiSecret)
       );
     });
     return repo;
@@ -28,20 +23,12 @@ export class CloudinaryClientsRepository {
     this.idToClient.set(id, client);
   }
 
-  hasCloudinaryClient(id: string): boolean {
-    return this.idToClient.has(id);
-  }
-
   getCloudinaryClientById(id: string): CloudinaryClient {
     const client = this.idToClient.get(id);
     if (!client) {
       throw new NoCloudinaryClientFoundError(id);
     }
     return client;
-  }
-
-  getCloudinaryClients(): [string, CloudinaryClient][] {
-    return Array.from(this.idToClient.entries());
   }
 }
 

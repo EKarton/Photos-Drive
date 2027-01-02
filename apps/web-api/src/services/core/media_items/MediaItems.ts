@@ -35,9 +35,6 @@ export type MediaItem = {
   /** The file name of the media item. */
   file_name: string;
 
-  /** The hash code of the media item. */
-  hash_code?: string;
-
   /** The GPS location of the media item. */
   location?: GpsLocation;
 
@@ -70,7 +67,7 @@ export type MediaItem = {
 };
 
 /** Represents a GPS location. */
-export type GpsLocation = {
+type GpsLocation = {
   /** Represents the latitude of a GPS location. */
   latitude: number;
 

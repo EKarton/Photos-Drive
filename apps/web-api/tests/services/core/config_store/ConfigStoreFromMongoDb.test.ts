@@ -1,6 +1,5 @@
 import { MongoClient, ObjectId } from 'mongodb';
 import { MongoMemoryServer } from 'mongodb-memory-server';
-import { UpdateGPhotosConfigRequest } from '../../../../src/services/core/config/ConfigStore';
 import {
   ConfigStoreFromMongoDb,
   DatabaseCollections,
@@ -168,107 +167,6 @@ describe('ConfigStoreFromMongoDb', () => {
       const missingId = new ObjectId().toString();
       await expect(vaultStore.getGPhotosConfigById(missingId)).rejects.toThrow(
         `Could not find ${missingId} in config`
-      );
-    });
-  });
-
-  describe('updateGPhotosConfig', () => {
-    it('should update GPhotos config with new credentials, bump token_version, and reset auth_status', async () => {
-      const testConfig = {
-        _id: new ObjectId(),
-        name: 'test@gmail.com',
-        read_write_credentials: {
-          token: 'old_token',
-          token_uri: 'old_uri',
-          refresh_token: 'old_refresh',
-          client_id: 'old_id',
-          client_secret: 'old_secret'
-        },
-        auth_status: 'REAUTH_REQUIRED'
-      };
-      await mongoClient
-        .db(DatabaseName)
-        .collection(DatabaseCollections.GPHOTOS_CONFIGS)
-        .insertOne(testConfig);
-
-      const expiresAt = new Date('2026-12-26T06:00:00.000Z');
-      const request: UpdateGPhotosConfigRequest = {
-        id: testConfig._id.toString(),
-        newCredentials: {
-          token: 'new_token',
-          tokenUri: 'new_uri',
-          refreshToken: 'new_refresh',
-          clientId: 'new_id',
-          clientSecret: 'new_secret',
-          expiresAt
-        }
-      };
-      await vaultStore.updateGPhotosConfig(request);
-
-      const updatedConfig = await mongoClient
-        .db(DatabaseName)
-        .collection(DatabaseCollections.GPHOTOS_CONFIGS)
-        .findOne({ _id: testConfig._id });
-      expect(updatedConfig).toBeDefined();
-      expect(updatedConfig?.read_write_credentials).toEqual({
-        token: 'new_token',
-        token_uri: 'new_uri',
-        refresh_token: 'new_refresh',
-        client_id: 'new_id',
-        client_secret: 'new_secret',
-        expires_at: expiresAt
-      });
-      expect(updatedConfig?.token_version).toBe(1);
-      expect(updatedConfig?.auth_status).toBe('ACTIVE');
-    });
-
-    it('should throw an error when config is not found', async () => {
-      const nonExistentId = new ObjectId();
-      const request: UpdateGPhotosConfigRequest = {
-        id: nonExistentId.toString(),
-        newCredentials: {
-          token: 'new_token',
-          tokenUri: 'new_uri',
-          refreshToken: 'new_refresh',
-          clientId: 'new_id',
-          clientSecret: 'new_secret'
-        }
-      };
-
-      await expect(vaultStore.updateGPhotosConfig(request)).rejects.toThrow(
-        `Could not find ${nonExistentId.toString()} in config`
-      );
-    });
-
-    it('should not update if newCredentials is not provided', async () => {
-      const testConfig = {
-        _id: new ObjectId(),
-        name: 'test@gmail.com',
-        read_write_credentials: {
-          token: 'old_token',
-          token_uri: 'old_uri',
-          refresh_token: 'old_refresh',
-          client_id: 'old_id',
-          client_secret: 'old_secret'
-        }
-      };
-      await mongoClient
-        .db(DatabaseName)
-        .collection(DatabaseCollections.GPHOTOS_CONFIGS)
-        .insertOne(testConfig);
-
-      const request: UpdateGPhotosConfigRequest = {
-        id: testConfig._id.toString()
-      };
-      await vaultStore.updateGPhotosConfig(request);
-
-      const updatedConfig = await mongoClient
-        .db(DatabaseName)
-        .collection(DatabaseCollections.GPHOTOS_CONFIGS)
-        .findOne({ _id: testConfig._id });
-      expect(updatedConfig).toBeDefined();
-      expect(updatedConfig?.read_write_credentials).toEqual(
-        testConfig.read_write_credentials
       );
     });
   });

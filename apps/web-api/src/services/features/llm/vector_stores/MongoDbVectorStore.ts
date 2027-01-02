@@ -3,8 +3,7 @@ import {
   Collection,
   Filter,
   MongoClient,
-  Document as MongoDBDocument,
-  ObjectId
+  Document as MongoDBDocument
 } from 'mongodb';
 import {
   convertStringToMediaItemId,
@@ -36,28 +35,6 @@ export class MongoDbVectorStore extends BaseVectorStore {
     this._storeId = storeId;
     this._collection = mongoClient.db(dbName).collection(collectionName);
     this._embeddingIndexName = embeddingIndexName;
-  }
-
-  override getStoreId(): string {
-    return this._storeId;
-  }
-
-  override async getEmbeddingById(
-    id: MediaItemEmbeddingId,
-    options?: { abortController?: AbortController }
-  ): Promise<MediaItemEmbedding> {
-    const doc = await this._collection.findOne(
-      {
-        _id: new ObjectId(id.objectId)
-      },
-      { signal: options?.abortController?.signal }
-    );
-
-    if (!doc) {
-      throw new Error(`Cannot find embedding for id ${id.toString()}`);
-    }
-
-    return this.parseDocumentToMediaItemEmbedding(doc);
   }
 
   override async getReleventMediaItemEmbeddings(

@@ -3,7 +3,6 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { UpdateGPhotosConfigRequest } from '../../../../src/services/core/config/ConfigStore';
 import {
   ConfigStoreFromFile,
   SectionTypes
@@ -136,113 +135,44 @@ describe('ConfigStoreFromFile', () => {
       const config = await vaultStore.getGPhotosConfigById('2');
       expect(config.tokenVersion).toBe(0);
     });
-  });
 
-  describe('updateGPhotosConfig', () => {
-    it('should update GPhotos config atomically using canonical read_write_* keys', async () => {
-      const expiresAt = new Date('2026-12-26T06:00:00.000Z');
-      const request: UpdateGPhotosConfigRequest = {
-        id: '2',
-        newCredentials: {
-          token: 'new_access_token',
-          refreshToken: 'new_refresh_token',
-          tokenUri: 'https://new.oauth2.googleapis.com/token',
-          clientId: 'new_client_id',
-          clientSecret: 'new_client_secret',
-          expiresAt
-        }
-      };
+    it('throws for non-existent or non-GPhotos config IDs', async () => {
+      await expect(
+        vaultStore.getGPhotosConfigById('non-existent')
+      ).rejects.toThrow('Cannot find config non-existent');
 
-      await vaultStore.updateGPhotosConfig(request);
-
-      const updatedConfigs = await vaultStore.getGPhotosConfigs();
-      expect(updatedConfigs.length).toEqual(1);
-      expect(updatedConfigs[0]).toEqual({
-        id: '2',
-        name: 'sam@gmail.com',
-        credentials: request.newCredentials,
-        tokenVersion: 1,
-        lastFencingToken: 0,
-        authStatus: 'ACTIVE'
-      });
-
-      const fileContent = fs.readFileSync(tempConfigPath, 'utf-8');
-      expect(fileContent).toEqual(
-        '[1]\n' +
-          'type=mongodb_config\n' +
-          'name=bob@gmail.com\n' +
-          'read_only_connection_string=localhost:8080\n' +
-          '\n' +
-          '[2]\n' +
-          'type=gphotos_config\n' +
-          'name=sam@gmail.com\n' +
-          'read_write_token=new_access_token\n' +
-          'read_write_refresh_token=new_refresh_token\n' +
-          'read_write_token_uri=https://new.oauth2.googleapis.com/token\n' +
-          'read_write_client_id=new_client_id\n' +
-          'read_write_client_secret=new_client_secret\n' +
-          `read_write_expires_at=${expiresAt.toISOString()}\n` +
-          'token_version=1\n' +
-          'auth_status=ACTIVE\n' +
-          '\n' +
-          '[3]\n' +
-          'type=root_album\n' +
-          'client_id=1\n' +
-          'object_id=123\n' +
-          '\n' +
-          '[4]\n' +
-          'type=invalid-section\n'
-      );
-    });
-
-    it('should throw an error for non-existent config', async () => {
-      const request: UpdateGPhotosConfigRequest = {
-        id: 'non-existent',
-        newCredentials: {
-          token: 'new_token',
-          refreshToken: 'new_refresh_token',
-          tokenUri: 'https://new.oauth2.googleapis.com/token',
-          clientId: 'new_client_id',
-          clientSecret: 'new_client_secret'
-        }
-      };
-
-      await expect(vaultStore.updateGPhotosConfig(request)).rejects.toThrow(
-        'Cannot find config non-existent'
-      );
-    });
-
-    it('should throw an error for non-GPhotos config', async () => {
-      const request: UpdateGPhotosConfigRequest = {
-        id: '1',
-        newCredentials: {
-          token: 'new_token',
-          refreshToken: 'new_refresh_token',
-          tokenUri: 'https://new.oauth2.googleapis.com/token',
-          clientId: 'new_client_id',
-          clientSecret: 'new_client_secret'
-        }
-      };
-
-      await expect(vaultStore.updateGPhotosConfig(request)).rejects.toThrow(
+      await expect(vaultStore.getGPhotosConfigById('1')).rejects.toThrow(
         '1 is not a GPhotos config'
       );
-    });
-
-    it('should not update if newCredentials is not provided', async () => {
-      await vaultStore.updateGPhotosConfig({ id: '2' });
-
-      const updatedConfigs = await vaultStore.getGPhotosConfigs();
-      expect(updatedConfigs[0].credentials.token).toEqual('test_access_token');
-      expect(updatedConfigs[0].tokenVersion).toEqual(0);
     });
   });
 
   describe('commitRefreshedCredentials & markGPhotosReauthRequired', () => {
-    it('commits fenced refresh, rejects stale version/fencingToken, and marks REAUTH_REQUIRED', async () => {
-      const ok = await vaultStore.commitRefreshedCredentials({
+    it('commits fenced refresh with and without expiresAt, rejects stale version/fencingToken, and marks REAUTH_REQUIRED', async () => {
+      const expiresAt = new Date('2026-12-26T06:00:00.000Z');
+      const okWithExpiry = await vaultStore.commitRefreshedCredentials({
         id: '2',
         expectedTokenVersion: 0,
+        fencingToken: 2,
+        newCredentials: {
+          token: 'fresh_at_1',
+          refreshToken: 'fresh_rt_1',
+          tokenUri: 'https://oauth2.googleapis.com/token',
+          clientId: 'test_client_id',
+          clientSecret: 'test_client_secret',
+          expiresAt
+        }
+      });
+      expect(okWithExpiry).toBe(true);
+
+      const afterFirst = await vaultStore.getGPhotosConfigById('2');
+      expect(afterFirst.tokenVersion).toBe(1);
+      expect(afterFirst.lastFencingToken).toBe(2);
+      expect(afterFirst.credentials.expiresAt).toEqual(expiresAt);
+
+      const ok = await vaultStore.commitRefreshedCredentials({
+        id: '2',
+        expectedTokenVersion: 1,
         fencingToken: 3,
         newCredentials: {
           token: 'fresh_at',
@@ -255,7 +185,7 @@ describe('ConfigStoreFromFile', () => {
       expect(ok).toBe(true);
 
       const after = await vaultStore.getGPhotosConfigById('2');
-      expect(after.tokenVersion).toBe(1);
+      expect(after.tokenVersion).toBe(2);
       expect(after.lastFencingToken).toBe(3);
       expect(after.credentials.token).toBe('fresh_at');
       expect(after.credentials.expiresAt).toBeUndefined();
@@ -264,7 +194,7 @@ describe('ConfigStoreFromFile', () => {
       expect(
         await vaultStore.commitRefreshedCredentials({
           id: '2',
-          expectedTokenVersion: 0,
+          expectedTokenVersion: 1,
           fencingToken: 9,
           newCredentials: after.credentials
         })
@@ -274,7 +204,7 @@ describe('ConfigStoreFromFile', () => {
       expect(
         await vaultStore.commitRefreshedCredentials({
           id: '2',
-          expectedTokenVersion: 1,
+          expectedTokenVersion: 2,
           fencingToken: 3,
           newCredentials: after.credentials
         })
@@ -283,7 +213,7 @@ describe('ConfigStoreFromFile', () => {
       // markGPhotosReauthRequired ignores mismatched version and marks matching version.
       await vaultStore.markGPhotosReauthRequired({
         id: '2',
-        expectedTokenVersion: 0
+        expectedTokenVersion: 1
       });
       expect((await vaultStore.getGPhotosConfigById('2')).authStatus).toBe(
         'ACTIVE'
@@ -291,7 +221,7 @@ describe('ConfigStoreFromFile', () => {
 
       await vaultStore.markGPhotosReauthRequired({
         id: '2',
-        expectedTokenVersion: 1
+        expectedTokenVersion: 2
       });
       expect((await vaultStore.getGPhotosConfigById('2')).authStatus).toBe(
         'REAUTH_REQUIRED'
@@ -303,7 +233,7 @@ describe('ConfigStoreFromFile', () => {
         .mockRejectedValueOnce(new Error('transient release error'));
       await vaultStore.markGPhotosReauthRequired({
         id: '2',
-        expectedTokenVersion: 1
+        expectedTokenVersion: 2
       });
       releaseSpy.mockRestore();
       // Clean up the unreleased lock dir from the mocked release rejection.

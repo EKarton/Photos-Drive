@@ -5,7 +5,6 @@ import {
   AlbumId,
   albumIdToString
 } from '../../../../src/services/core/albums/Albums';
-import { InMemoryMongoDbClientsRepository } from '../../../../src/services/core/databases/MongoDbClientsStore';
 import { DistributedMediaItemsStore } from '../../../../src/services/core/media_items/DistributedMediaItemsStore';
 import {
   mediaIdToString,
@@ -18,6 +17,7 @@ import {
   tileZoomToH3Resolution
 } from '../../../../src/services/features/maps/HeatmapGenerator';
 import { MapCellsRepositoryImpl } from '../../../../src/services/features/maps/MapCellsRepositoryImpl';
+import { InMemoryMongoDbClientsRepository } from '../../../setup/InMemoryMongoDbClientsRepository';
 
 const MEDIA_ITEM_ID_1: MediaItemId = {
   clientId: 'client1',
@@ -109,7 +109,6 @@ describe('HeatmapGenerator', () => {
       (point) => point.sampledMediaItemId.objectId == MEDIA_ITEM_ID_1.objectId
     );
     expect(point1).toEqual({
-      cellId: '882a10705bfffff',
       count: 1,
       latitude: expect.closeTo(40.72, 10),
       longitude: expect.closeTo(-74.05, 10),
@@ -119,7 +118,6 @@ describe('HeatmapGenerator', () => {
       (point) => point.sampledMediaItemId.objectId == MEDIA_ITEM_ID_3.objectId
     );
     expect(point2).toEqual({
-      cellId: '882a107247fffff',
       count: 1,
       latitude: expect.closeTo(40.77004083960827, 10),
       longitude: expect.closeTo(-74.02383582932607, 10),
@@ -149,7 +147,6 @@ describe('HeatmapGenerator', () => {
 
     expect(result.points.length).toEqual(1);
     expect(result.points[0]).toEqual({
-      cellId: '882a107247fffff',
       count: 1,
       latitude: expect.closeTo(40.77004083960827, 10),
       longitude: expect.closeTo(-74.02383582932607, 10),
@@ -195,7 +192,6 @@ describe('HeatmapGenerator', () => {
 
     expect(result.points).toHaveLength(1);
     expect(result.points[0]).toEqual({
-      cellId: '882a10705bfffff',
       count: 1,
       latitude: expect.closeTo(40.71906772293747, 10),
       longitude: expect.closeTo(-74.05082492547461, 10),
