@@ -11,14 +11,10 @@ export const themeReducer = createReducer(
     isDarkMode: !state.isDarkMode,
   })),
 
-  on(
-    themeActions.initializeTheme,
-    themeActions.setTheme,
-    (state, { isDark }): ThemeState => ({
-      ...state,
-      isDarkMode: isDark,
-    }),
-  ),
+  on(themeActions.initializeTheme, (state, { isDark }): ThemeState => ({
+    ...state,
+    isDarkMode: isDark,
+  })),
 );
 
 export const themeFeature = createFeature({

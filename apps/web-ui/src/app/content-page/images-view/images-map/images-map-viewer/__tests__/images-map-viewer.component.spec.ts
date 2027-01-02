@@ -41,7 +41,6 @@ const HEATMAP: Heatmap = {
 const MEDIA_ITEM_1: MediaItem = {
   id: 'client1:photos1',
   fileName: 'cat.png',
-  hashCode: '',
   gPhotosMediaItemId: 'gPhotosClient1:gPhotosMediaItem1',
   width: 200,
   height: 300,
@@ -56,7 +55,6 @@ const MEDIA_ITEM_1: MediaItem = {
 const MEDIA_ITEM_2: MediaItem = {
   id: 'client1:photos2',
   fileName: 'dog.png',
-  hashCode: '',
   gPhotosMediaItemId: 'gPhotosClient1:gPhotosMediaItem2',
   width: 200,
   height: 300,

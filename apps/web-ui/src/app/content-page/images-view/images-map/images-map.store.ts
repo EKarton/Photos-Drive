@@ -48,8 +48,6 @@ export interface LoadTilesRequest {
   locationRange?: ListMediaItemsLocationRange;
 }
 
-export const DEFAULT_DELAY_BETWEEN_PAGES = 150;
-
 export const MAX_CONCURRENCY = 4;
 
 @Injectable()

@@ -8,7 +8,6 @@ import { TestBed } from '@angular/core/testing';
 import { environment } from '../../../../../environments/environment';
 import { toSuccess } from '../../../../shared/results/results';
 import { GetAlbumDetailsResponse } from '../types/album';
-import { GetGPhotosMediaItemDetailsResponse } from '../types/gphotos-media-item';
 import { GetHeatmapRequest, Heatmap } from '../types/heatmap';
 import {
   ListAlbumsRequest,
@@ -77,7 +76,6 @@ describe('WebApiService', () => {
       const mockResponse = {
         id: mediaItemId,
         fileName: 'test.jpg',
-        hashCode: 'abc123',
         gPhotosMediaItemId: 'client1:gphoto123',
         width: 200,
         height: 300,
@@ -92,7 +90,6 @@ describe('WebApiService', () => {
             toSuccess({
               id: mediaItemId,
               fileName: 'test.jpg',
-              hashCode: 'abc123',
               gPhotosMediaItemId: 'client1:gphoto123',
               location: undefined,
               width: 200,
@@ -105,44 +102,6 @@ describe('WebApiService', () => {
 
       const req = httpMock.expectOne(
         `${environment.webApiEndpoint}/api/v1/media-items/${mediaItemId}`,
-      );
-      expect(req.request.method).toBe('GET');
-      expect(req.request.headers.get('Authorization')).toEqual(
-        'Bearer authToken123',
-      );
-      req.flush(mockResponse);
-    });
-  });
-
-  describe('getGPhotosMediaItem', () => {
-    it('should fetch GPhotos media item details', () => {
-      const gPhotosMediaItemId = 'client1:gphoto123';
-      const mockResponse: GetGPhotosMediaItemDetailsResponse = {
-        baseUrl: 'https://example.com/media-item.jpg',
-        mimeType: 'image/jpeg',
-        mediaMetadata: {
-          creationTime: '2025-01-01T00:00:00Z',
-          width: '1920',
-          height: '1080',
-          photo: {
-            cameraMake: 'Canon',
-            cameraModel: 'EOS 5D Mark IV',
-            focalLength: 50,
-            apertureFNumber: 1.4,
-            isoEquivalent: 800,
-            exposureTime: '1/500s',
-          },
-        },
-      };
-
-      service
-        .getGPhotosMediaItem('authToken123', { gPhotosMediaItemId })
-        .subscribe((response) => {
-          expect(response).toEqual(toSuccess(mockResponse));
-        });
-
-      const req = httpMock.expectOne(
-        `${environment.webApiEndpoint}/api/v1/storage/gphotos/media-items/${gPhotosMediaItemId}`,
       );
       expect(req.request.method).toBe('GET');
       expect(req.request.headers.get('Authorization')).toEqual(
@@ -176,48 +135,6 @@ describe('WebApiService', () => {
       req.flush(mockResponse);
     });
 
-    it('should preserve inline urls on getMediaItem responses', () => {
-      const inlineUrls = {
-        thumbnailUrl: 'https://example.com/thumb.jpg',
-        fullUrl: 'https://example.com/full.jpg',
-        downloadUrl: 'https://example.com/download.jpg',
-      };
-
-      service
-        .getMediaItem('authToken123', 'mediaWithUrls')
-        .subscribe((response) => {
-          expect(response).toEqual(
-            toSuccess({
-              id: 'mediaWithUrls',
-              fileName: 'test.jpg',
-              hashCode: 'abc123',
-              gPhotosMediaItemId: 'client1:gphoto123',
-              urls: inlineUrls,
-              location: undefined,
-              width: 200,
-              height: 300,
-              dateTaken: new Date('2024-05-27T13:17:46.000Z'),
-              mimeType: 'image/jpeg',
-            }),
-          );
-        });
-
-      const req = httpMock.expectOne(
-        `${environment.webApiEndpoint}/api/v1/media-items/mediaWithUrls`,
-      );
-      req.flush({
-        id: 'mediaWithUrls',
-        fileName: 'test.jpg',
-        hashCode: 'abc123',
-        gPhotosMediaItemId: 'client1:gphoto123',
-        urls: inlineUrls,
-        width: 200,
-        height: 300,
-        dateTaken: '2024-05-27T13:17:46.000Z',
-        mimeType: 'image/jpeg',
-      });
-    });
-
     it('should preserve cloudinaryMediaItemId for Cloudinary-only items', () => {
       service
         .getMediaItem('authToken123', 'mediaCloud')
@@ -226,7 +143,6 @@ describe('WebApiService', () => {
             toSuccess({
               id: 'mediaCloud',
               fileName: 'cloud.jpg',
-              hashCode: 'def456',
               cloudinaryMediaItemId: 'cld1:image:pd_abc',
               location: undefined,
               width: 400,
@@ -243,7 +159,6 @@ describe('WebApiService', () => {
       req.flush({
         id: 'mediaCloud',
         fileName: 'cloud.jpg',
-        hashCode: 'def456',
         cloudinaryMediaItemId: 'cld1:image:pd_abc',
         width: 400,
         height: 600,
@@ -263,7 +178,6 @@ describe('WebApiService', () => {
           {
             id: '1',
             fileName: 'photo.jpg',
-            hashCode: 'abc',
             gPhotosMediaItemId: 'g1',
             width: 200,
             height: 300,
@@ -281,7 +195,6 @@ describe('WebApiService', () => {
               {
                 id: '1',
                 fileName: 'photo.jpg',
-                hashCode: 'abc',
                 gPhotosMediaItemId: 'g1',
                 location: undefined,
                 width: 200,
@@ -372,7 +285,6 @@ describe('WebApiService', () => {
           {
             id: '1',
             fileName: 'sample.jpg',
-            hashCode: 'xyz',
             gPhotosMediaItemId: 'g1',
             width: 100,
             height: 200,
@@ -389,7 +301,6 @@ describe('WebApiService', () => {
               {
                 id: '1',
                 fileName: 'sample.jpg',
-                hashCode: 'xyz',
                 gPhotosMediaItemId: 'g1',
                 location: undefined,
                 width: 100,
@@ -629,7 +540,6 @@ describe('WebApiService', () => {
           {
             id: '1',
             fileName: 'beach.jpg',
-            hashCode: 'abc',
             gPhotosMediaItemId: 'g1',
             width: 1920,
             height: 1080,
@@ -648,7 +558,6 @@ describe('WebApiService', () => {
                 {
                   id: '1',
                   fileName: 'beach.jpg',
-                  hashCode: 'abc',
                   gPhotosMediaItemId: 'g1',
                   location: undefined,
                   width: 1920,
@@ -735,7 +644,6 @@ describe('WebApiService', () => {
           {
             id: '1',
             fileName: 'photo1.jpg',
-            hashCode: 'abc1',
             gPhotosMediaItemId: 'g1',
             width: 100,
             height: 200,
@@ -745,7 +653,6 @@ describe('WebApiService', () => {
           {
             id: '2',
             fileName: 'photo2.jpg',
-            hashCode: 'abc2',
             gPhotosMediaItemId: 'g2',
             width: 300,
             height: 400,
@@ -764,7 +671,6 @@ describe('WebApiService', () => {
                 {
                   id: '1',
                   fileName: 'photo1.jpg',
-                  hashCode: 'abc1',
                   gPhotosMediaItemId: 'g1',
                   location: undefined,
                   width: 100,
@@ -775,7 +681,6 @@ describe('WebApiService', () => {
                 {
                   id: '2',
                   fileName: 'photo2.jpg',
-                  hashCode: 'abc2',
                   gPhotosMediaItemId: 'g2',
                   location: undefined,
                   width: 300,
