@@ -20,6 +20,7 @@ import { ListMediaItemsResponse } from '../types/list-media-items';
 import { ListMediaItemsRequest } from '../types/list-media-items';
 import { ListMediaItemsSortDirection } from '../types/list-media-items';
 import { ListMediaItemsSortByFields } from '../types/list-media-items';
+import { GetMediaItemUrlsResponse } from '../types/media-item';
 import { SampleMediaItemsResponse } from '../types/sample-media-items';
 import { SampleMediaItemsRequest } from '../types/sample-media-items';
 import { WebApiService } from '../web-api.service';
@@ -148,6 +149,73 @@ describe('WebApiService', () => {
         'Bearer authToken123',
       );
       req.flush(mockResponse);
+    });
+  });
+
+  describe('getMediaItemUrls', () => {
+    it('should fetch direct media item URLs', () => {
+      const mockResponse: GetMediaItemUrlsResponse = {
+        thumbnailUrl: 'https://example.com/thumb.jpg',
+        fullUrl: 'https://example.com/full.jpg',
+        downloadUrl: 'https://example.com/download.jpg',
+      };
+
+      service
+        .getMediaItemUrls('authToken123', 'client1:media123')
+        .subscribe((response) => {
+          expect(response).toEqual(toSuccess(mockResponse));
+        });
+
+      const req = httpMock.expectOne(
+        `${environment.webApiEndpoint}/api/v1/media-items/client1:media123/urls`,
+      );
+      expect(req.request.method).toBe('GET');
+      expect(req.request.headers.get('Authorization')).toEqual(
+        'Bearer authToken123',
+      );
+      req.flush(mockResponse);
+    });
+
+    it('should preserve inline urls on getMediaItem responses', () => {
+      const inlineUrls = {
+        thumbnailUrl: 'https://example.com/thumb.jpg',
+        fullUrl: 'https://example.com/full.jpg',
+        downloadUrl: 'https://example.com/download.jpg',
+      };
+
+      service
+        .getMediaItem('authToken123', 'mediaWithUrls')
+        .subscribe((response) => {
+          expect(response).toEqual(
+            toSuccess({
+              id: 'mediaWithUrls',
+              fileName: 'test.jpg',
+              hashCode: 'abc123',
+              gPhotosMediaItemId: 'client1:gphoto123',
+              urls: inlineUrls,
+              location: undefined,
+              width: 200,
+              height: 300,
+              dateTaken: new Date('2024-05-27T13:17:46.000Z'),
+              mimeType: 'image/jpeg',
+            }),
+          );
+        });
+
+      const req = httpMock.expectOne(
+        `${environment.webApiEndpoint}/api/v1/media-items/mediaWithUrls`,
+      );
+      req.flush({
+        id: 'mediaWithUrls',
+        fileName: 'test.jpg',
+        hashCode: 'abc123',
+        gPhotosMediaItemId: 'client1:gphoto123',
+        urls: inlineUrls,
+        width: 200,
+        height: 300,
+        dateTaken: '2024-05-27T13:17:46.000Z',
+        mimeType: 'image/jpeg',
+      });
     });
   });
 

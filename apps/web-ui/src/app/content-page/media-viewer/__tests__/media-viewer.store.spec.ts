@@ -5,12 +5,10 @@ import { of } from 'rxjs';
 import { authState } from '../../../auth/store';
 import { toFailure, toSuccess } from '../../../shared/results/results';
 import {
-  GetGPhotosMediaItemDetailsResponse,
-  GPhotosMediaItem,
-} from '../../services/web-api/types/gphotos-media-item';
-import {
+  GetMediaItemUrlsResponse,
   MediaItem,
   MediaItemDetailsApiResponse,
+  MediaItemUrls,
 } from '../../services/web-api/types/media-item';
 import { WebApiService } from '../../services/web-api/web-api.service';
 import { INITIAL_STATE, MediaViewerStore } from '../media-viewer.store';
@@ -48,30 +46,22 @@ describe('MediaViewerStore', () => {
     mimeType: 'image/png',
   };
 
-  const fakeGPhotosDetails1: GPhotosMediaItem = {
-    baseUrl: 'http://www.google.com/photos/1',
-    mimeType: 'image/png',
-    mediaMetadata: {
-      creationTime: '',
-      width: '200',
-      height: '300',
-    },
+  const fakeMediaItemUrls1: MediaItemUrls = {
+    thumbnailUrl: 'http://www.google.com/photos/1',
+    fullUrl: 'http://www.google.com/photos/1=w200-h300',
+    downloadUrl: 'http://www.google.com/photos/1=d',
   };
 
-  const fakeGPhotosDetails2: GPhotosMediaItem = {
-    baseUrl: 'http://www.google.com/photos/2',
-    mimeType: 'image/png',
-    mediaMetadata: {
-      creationTime: '',
-      width: '400',
-      height: '300',
-    },
+  const fakeMediaItemUrls2: MediaItemUrls = {
+    thumbnailUrl: 'http://www.google.com/photos/2',
+    fullUrl: 'http://www.google.com/photos/2=w400-h300',
+    downloadUrl: 'http://www.google.com/photos/2=d',
   };
 
   beforeEach(() => {
     const webApiSpy = jasmine.createSpyObj('WebApiService', [
       'getMediaItem',
-      'getGPhotosMediaItem',
+      'getMediaItemUrls',
     ]);
 
     TestBed.configureTestingModule({
@@ -99,7 +89,7 @@ describe('MediaViewerStore', () => {
     expect(store.items()).toEqual(INITIAL_STATE.items);
   });
 
-  it('should load media and gPhotos item details successfully for multiple items', () => {
+  it('should load media item details and URLs in parallel for multiple items', () => {
     webApiService.getMediaItem.and.callFake((_, id) =>
       of(
         toSuccess(
@@ -109,12 +99,10 @@ describe('MediaViewerStore', () => {
         ),
       ),
     );
-    webApiService.getGPhotosMediaItem.and.callFake((_, req) =>
+    webApiService.getMediaItemUrls.and.callFake((_, id) =>
       of(
         toSuccess(
-          req.gPhotosMediaItemId === fakeMediaItemDetails1.gPhotosMediaItemId
-            ? fakeGPhotosDetails1
-            : fakeGPhotosDetails2,
+          id === fakeMediaItemId1 ? fakeMediaItemUrls1 : fakeMediaItemUrls2,
         ),
       ),
     );
@@ -124,11 +112,11 @@ describe('MediaViewerStore', () => {
 
     expect(store.items()[fakeMediaItemId1]).toEqual({
       mediaItemResult: toSuccess(fakeMediaItemDetails1),
-      gMediaItemResult: toSuccess(fakeGPhotosDetails1),
+      mediaItemUrlsResult: toSuccess(fakeMediaItemUrls1),
     });
     expect(store.items()[fakeMediaItemId2]).toEqual({
       mediaItemResult: toSuccess(fakeMediaItemDetails2),
-      gMediaItemResult: toSuccess(fakeGPhotosDetails2),
+      mediaItemUrlsResult: toSuccess(fakeMediaItemUrls2),
     });
     expect(webApiService.getMediaItem).toHaveBeenCalledWith(
       fakeAuthToken,
@@ -138,9 +126,13 @@ describe('MediaViewerStore', () => {
       fakeAuthToken,
       fakeMediaItemId2,
     );
-    expect(webApiService.getGPhotosMediaItem).toHaveBeenCalledWith(
+    expect(webApiService.getMediaItemUrls).toHaveBeenCalledWith(
       fakeAuthToken,
-      { gPhotosMediaItemId: 'gPhotosClientId1:gPhotosMediaItem1' },
+      fakeMediaItemId1,
+    );
+    expect(webApiService.getMediaItemUrls).toHaveBeenCalledWith(
+      fakeAuthToken,
+      fakeMediaItemId2,
     );
   });
 
@@ -148,46 +140,48 @@ describe('MediaViewerStore', () => {
     webApiService.getMediaItem.and.returnValue(
       of(toSuccess(fakeMediaItemDetails1)),
     );
-    webApiService.getGPhotosMediaItem.and.returnValue(
-      of(toSuccess(fakeGPhotosDetails1)),
+    webApiService.getMediaItemUrls.and.returnValue(
+      of(toSuccess(fakeMediaItemUrls1)),
     );
 
     store.loadDetails(fakeMediaItemId1);
     store.loadDetails(fakeMediaItemId1);
 
     expect(webApiService.getMediaItem).toHaveBeenCalledTimes(1);
-    expect(webApiService.getGPhotosMediaItem).toHaveBeenCalledTimes(1);
+    expect(webApiService.getMediaItemUrls).toHaveBeenCalledTimes(1);
   });
 
-  it('should propagate error when first API call fails', () => {
+  it('should handle error when getMediaItem fails', () => {
     const error = new Error('API fail');
     webApiService.getMediaItem.and.returnValue(
       of(toFailure<MediaItemDetailsApiResponse>(error)),
+    );
+    webApiService.getMediaItemUrls.and.returnValue(
+      of(toSuccess(fakeMediaItemUrls1)),
     );
 
     store.loadDetails(fakeMediaItemId1);
 
     expect(store.items()[fakeMediaItemId1]).toEqual({
       mediaItemResult: toFailure(error),
-      gMediaItemResult: toFailure(error),
+      mediaItemUrlsResult: toSuccess(fakeMediaItemUrls1),
     });
-    expect(webApiService.getGPhotosMediaItem).not.toHaveBeenCalled();
   });
 
-  it('should handle error when second API call fails', () => {
-    const error = new Error('gPhotos fail');
+  it('should handle error when getMediaItemUrls fails', () => {
+    const error = new Error('urls fail');
     webApiService.getMediaItem.and.returnValue(
       of(toSuccess(fakeMediaItemDetails1)),
     );
-    webApiService.getGPhotosMediaItem.and.returnValue(
-      of(toFailure<GetGPhotosMediaItemDetailsResponse>(error)),
+    webApiService.getMediaItemUrls.and.returnValue(
+      of(toFailure<GetMediaItemUrlsResponse>(error)),
     );
 
     store.loadDetails(fakeMediaItemId1);
 
     expect(store.items()[fakeMediaItemId1]).toEqual({
       mediaItemResult: toSuccess(fakeMediaItemDetails1),
-      gMediaItemResult: toFailure(error),
+      mediaItemUrlsResult: toFailure(error),
     });
   });
 });

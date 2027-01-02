@@ -9,46 +9,21 @@ import {
   toSuccess,
 } from '../../../../../../shared/results/results';
 import {
-  GetGPhotosMediaItemDetailsResponse,
-  GPhotosMediaItem,
-} from '../../../../../services/web-api/types/gphotos-media-item';
-import {
-  MediaItem,
-  MediaItemDetailsApiResponse,
+  GetMediaItemUrlsResponse,
+  MediaItemUrls,
 } from '../../../../../services/web-api/types/media-item';
 import { WebApiService } from '../../../../../services/web-api/web-api.service';
 import { ImageMapMarkerStore, INITIAL_STATE } from '../image-map-marker.store';
 
 const MEDIA_ITEM_ID = 'client1:photos1';
 
-const GPHOTOS_MEDIA_ITEM_ID = 'gPhotosClient1:gPhotosMediaItem1';
-
-const MEDIA_ITEM: MediaItem = {
-  id: MEDIA_ITEM_ID,
-  fileName: 'cat.png',
-  hashCode: '',
-  gPhotosMediaItemId: GPHOTOS_MEDIA_ITEM_ID,
-  width: 200,
-  height: 300,
-  location: {
-    latitude: -79,
-    longitude: 80,
-  },
-  dateTaken: new Date('2024-05-27T13:17:46.000Z'),
-  mimeType: 'image/png',
+const MEDIA_ITEM_URLS: MediaItemUrls = {
+  thumbnailUrl: 'http://www.google.com/photos/1',
+  fullUrl: 'http://www.google.com/photos/1=w4032-h3024',
+  downloadUrl: 'http://www.google.com/photos/1=d',
 };
 
-const GPHOTOS_MEDIA_ITEM: GPhotosMediaItem = {
-  baseUrl: 'http://www.google.com/photos/1',
-  mimeType: 'image/png',
-  mediaMetadata: {
-    creationTime: '',
-    width: '4032',
-    height: '3024',
-  },
-};
-
-describe('ImageStore', () => {
+describe('ImageMapMarkerStore', () => {
   let store: ImageMapMarkerStore;
   let webApiService: jasmine.SpyObj<WebApiService>;
 
@@ -56,8 +31,7 @@ describe('ImageStore', () => {
 
   beforeEach(() => {
     const webApiServiceSpy = jasmine.createSpyObj('WebApiService', [
-      'getMediaItem',
-      'getGPhotosMediaItem',
+      'getMediaItemUrls',
     ]);
 
     TestBed.configureTestingModule({
@@ -82,44 +56,35 @@ describe('ImageStore', () => {
   });
 
   it('should initialize with pending state', () => {
-    webApiService.getMediaItem.and.returnValue(
-      of(toPending<MediaItemDetailsApiResponse>()),
-    );
-    webApiService.getGPhotosMediaItem.and.returnValue(
-      of(toPending<GetGPhotosMediaItemDetailsResponse>()),
+    webApiService.getMediaItemUrls.and.returnValue(
+      of(toPending<GetMediaItemUrlsResponse>()),
     );
 
-    expect(store.gPhotosMediaItem()).toEqual(INITIAL_STATE.gPhotosMediaItem);
+    expect(store.mediaItemUrls()).toEqual(INITIAL_STATE.mediaItemUrls);
   });
 
   it('should load and update state on success', () => {
-    webApiService.getMediaItem.and.returnValue(of(toSuccess(MEDIA_ITEM)));
-    webApiService.getGPhotosMediaItem.and.returnValue(
-      of(toSuccess(GPHOTOS_MEDIA_ITEM)),
+    webApiService.getMediaItemUrls.and.returnValue(
+      of(toSuccess(MEDIA_ITEM_URLS)),
     );
 
-    store.loadGPhotosMediaItem(MEDIA_ITEM_ID);
+    store.loadMediaItemUrls(MEDIA_ITEM_ID);
 
-    expect(webApiService.getMediaItem).toHaveBeenCalledWith(
+    expect(webApiService.getMediaItemUrls).toHaveBeenCalledWith(
       fakeAuthToken,
       MEDIA_ITEM_ID,
     );
-    expect(webApiService.getGPhotosMediaItem).toHaveBeenCalledWith(
-      fakeAuthToken,
-      { gPhotosMediaItemId: GPHOTOS_MEDIA_ITEM_ID },
-    );
-    expect(store.gPhotosMediaItem()).toEqual(toSuccess(GPHOTOS_MEDIA_ITEM));
+    expect(store.mediaItemUrls()).toEqual(toSuccess(MEDIA_ITEM_URLS));
   });
 
   it('should update state to failure on API error', () => {
     const error = new Error('API failed');
-    webApiService.getMediaItem.and.returnValue(of(toSuccess(MEDIA_ITEM)));
-    webApiService.getGPhotosMediaItem.and.returnValue(
-      of(toFailure<GetGPhotosMediaItemDetailsResponse>(error)),
+    webApiService.getMediaItemUrls.and.returnValue(
+      of(toFailure<GetMediaItemUrlsResponse>(error)),
     );
 
-    store.loadGPhotosMediaItem(MEDIA_ITEM_ID);
+    store.loadMediaItemUrls(MEDIA_ITEM_ID);
 
-    expect(store.gPhotosMediaItem()).toEqual(toFailure(error));
+    expect(store.mediaItemUrls()).toEqual(toFailure(error));
   });
 });

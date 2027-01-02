@@ -7,6 +7,7 @@ import { BaseVectorStore } from '../../services/features/llm/vector_stores/BaseV
 import bulkGetMediaItemDetails from './bulk_get_media_item_details';
 import getMediaItemDetails from './get_media_item_details';
 import getMediaItemImage from './get_media_item_image';
+import getMediaItemUrls from './get_media_item_urls';
 import sampleMediaItems from './sample_media_items';
 import searchMediaItems from './search_media_items';
 import vectorSearchMediaItems from './vector_search_media_items';
@@ -26,6 +27,7 @@ export default async function (
   router.use(await vectorSearchMediaItems(mediaItemsRepo, vectorStore));
   router.use(await getMediaItemDetails(mediaItemsRepo));
   router.use(await getMediaItemImage(mediaItemsRepo, gPhotoClientRepo));
+  router.use(await getMediaItemUrls(mediaItemsRepo, gPhotoClientRepo));
 
   return router;
 }

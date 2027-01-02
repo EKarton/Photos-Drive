@@ -5,64 +5,63 @@ import { switchMap, tap } from 'rxjs/operators';
 
 import { authState } from '../../../../auth/store';
 import { Result, toPending } from '../../../../shared/results/results';
-import { GetGPhotosMediaItemDetailsResponse } from '../../../services/web-api/types/gphotos-media-item';
-import { GPhotosMediaItem } from '../../../services/web-api/types/gphotos-media-item';
+import {
+  GetMediaItemUrlsResponse,
+  MediaItemUrls,
+} from '../../../services/web-api/types/media-item';
 import { WebApiService } from '../../../services/web-api/web-api.service';
 
 /** State definition for {@code ImageStore}. */
 export interface ImageState {
-  gPhotosMediaItem: Result<GPhotosMediaItem>;
+  mediaItemUrls: Result<MediaItemUrls>;
 }
 
 /** Initial state for {@code ImageStore}. */
 export const INITIAL_STATE: ImageState = {
-  gPhotosMediaItem: toPending(),
+  mediaItemUrls: toPending(),
 };
 
 /** Component store for {@code ImageComponent}. */
 @Injectable()
 export class ImageStore extends ComponentStore<ImageState> {
-  private webApiService = inject(WebApiService);
-  private store = inject(Store);
+  private readonly store = inject(Store);
+  private readonly webApiService = inject(WebApiService);
 
   constructor() {
     super(INITIAL_STATE);
   }
 
-  readonly gPhotosMediaItem = this.selectSignal(
-    (state) => state.gPhotosMediaItem,
-  );
+  readonly mediaItemUrls = this.selectSignal((state) => state.mediaItemUrls);
 
-  readonly loadGPhotosMediaItemDetails = this.effect<string>(
-    (gPhotoMediaItemId$) =>
-      gPhotoMediaItemId$.pipe(
-        switchMap((gPhotosMediaItemId) => {
-          this.clearStates();
+  readonly loadMediaItemUrls = this.effect<string>((mediaItemId$) =>
+    mediaItemId$.pipe(
+      switchMap((mediaItemId) => {
+        this.clearStates();
 
-          return this.store.select(authState.selectAuthToken).pipe(
-            switchMap((accessToken) => {
-              return this.webApiService
-                .getGPhotosMediaItem(accessToken, {
-                  gPhotosMediaItemId,
-                })
-                .pipe(tap((response) => this.setGPhotosMediaItem(response)));
-            }),
+        return this.store
+          .select(authState.selectAuthToken)
+          .pipe(
+            switchMap((accessToken) =>
+              this.webApiService
+                .getMediaItemUrls(accessToken, mediaItemId)
+                .pipe(tap((response) => this.setMediaItemUrls(response))),
+            ),
           );
-        }),
-      ),
+      }),
+    ),
   );
 
   private readonly clearStates = this.updater((): ImageState => ({
     ...INITIAL_STATE,
   }));
 
-  private readonly setGPhotosMediaItem = this.updater(
+  private readonly setMediaItemUrls = this.updater(
     (
       state: ImageState,
-      response: Result<GetGPhotosMediaItemDetailsResponse>,
+      response: Result<GetMediaItemUrlsResponse>,
     ): ImageState => ({
       ...state,
-      gPhotosMediaItem: response,
+      mediaItemUrls: response,
     }),
   );
 }

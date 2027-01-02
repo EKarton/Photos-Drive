@@ -4,8 +4,10 @@ import { of } from 'rxjs';
 
 import { authState } from '../../../../../auth/store';
 import { toFailure, toSuccess } from '../../../../../shared/results/results';
-import { GetGPhotosMediaItemDetailsResponse } from '../../../../services/web-api/types/gphotos-media-item';
-import { GPhotosMediaItem } from '../../../../services/web-api/types/gphotos-media-item';
+import {
+  GetMediaItemUrlsResponse,
+  MediaItemUrls,
+} from '../../../../services/web-api/types/media-item';
 import { WebApiService } from '../../../../services/web-api/web-api.service';
 import { ImageStore, INITIAL_STATE } from '../image.store';
 
@@ -14,20 +16,16 @@ describe('ImageStore', () => {
   let webApiService: jasmine.SpyObj<WebApiService>;
 
   const fakeAuthToken = 'auth-token';
-  const gPhotoId = 'photo-123';
-  const gPhotosMediaItem: GPhotosMediaItem = {
-    baseUrl: 'http://www.google.com/photos/1',
-    mimeType: 'image/jpeg',
-    mediaMetadata: {
-      creationTime: '',
-      width: '4032',
-      height: '3024',
-    },
+  const mediaItemId = 'db1:photo-123';
+  const mediaItemUrls: MediaItemUrls = {
+    thumbnailUrl: 'http://www.google.com/photos/1',
+    fullUrl: 'http://www.google.com/photos/1=w4032-h3024',
+    downloadUrl: 'http://www.google.com/photos/1=d',
   };
 
   beforeEach(() => {
     const webApiServiceSpy = jasmine.createSpyObj('WebApiService', [
-      'getGPhotosMediaItem',
+      'getMediaItemUrls',
     ]);
 
     TestBed.configureTestingModule({
@@ -52,57 +50,50 @@ describe('ImageStore', () => {
   });
 
   it('should initialize with pending state', () => {
-    expect(store.gPhotosMediaItem()).toEqual(INITIAL_STATE.gPhotosMediaItem);
+    expect(store.mediaItemUrls()).toEqual(INITIAL_STATE.mediaItemUrls);
   });
 
   it('should load and update state on success', () => {
-    webApiService.getGPhotosMediaItem.and.returnValue(
-      of(toSuccess(gPhotosMediaItem)),
+    webApiService.getMediaItemUrls.and.returnValue(
+      of(toSuccess(mediaItemUrls)),
     );
 
-    store.loadGPhotosMediaItemDetails(gPhotoId);
+    store.loadMediaItemUrls(mediaItemId);
 
-    expect(webApiService.getGPhotosMediaItem).toHaveBeenCalledWith(
+    expect(webApiService.getMediaItemUrls).toHaveBeenCalledWith(
       fakeAuthToken,
-      { gPhotosMediaItemId: gPhotoId },
+      mediaItemId,
     );
-
-    const result = store.gPhotosMediaItem();
-    expect(result).toEqual(toSuccess(gPhotosMediaItem));
+    expect(store.mediaItemUrls()).toEqual(toSuccess(mediaItemUrls));
   });
 
   it('should update state to failure on API error', () => {
     const error = new Error('API failed');
-    webApiService.getGPhotosMediaItem.and.returnValue(
-      of(toFailure<GetGPhotosMediaItemDetailsResponse>(error)),
+    webApiService.getMediaItemUrls.and.returnValue(
+      of(toFailure<GetMediaItemUrlsResponse>(error)),
     );
 
-    store.loadGPhotosMediaItemDetails(gPhotoId);
+    store.loadMediaItemUrls('db1:photo-err');
 
-    const result = store.gPhotosMediaItem();
-    expect(result).toEqual(toFailure(error));
+    expect(store.mediaItemUrls()).toEqual(toFailure(error));
   });
 
   it('should reset state before each load', () => {
-    const secondImage: GPhotosMediaItem = {
-      baseUrl: 'http://www.google.com/photos/2',
-      mimeType: 'video/mp4',
-      mediaMetadata: {
-        creationTime: '',
-        width: '4032',
-        height: '3024',
-      },
+    const secondUrls: MediaItemUrls = {
+      thumbnailUrl: 'https://example.com/thumb.jpg',
+      fullUrl: 'https://example.com/full.mp4',
+      downloadUrl: 'https://example.com/dl.mp4',
     };
 
-    webApiService.getGPhotosMediaItem.and.returnValues(
-      of(toSuccess(gPhotosMediaItem)),
-      of(toSuccess(secondImage)),
+    webApiService.getMediaItemUrls.and.returnValues(
+      of(toSuccess(mediaItemUrls)),
+      of(toSuccess(secondUrls)),
     );
 
-    store.loadGPhotosMediaItemDetails('1');
-    expect(store.gPhotosMediaItem()).toEqual(toSuccess(gPhotosMediaItem));
+    store.loadMediaItemUrls('1');
+    expect(store.mediaItemUrls()).toEqual(toSuccess(mediaItemUrls));
 
-    store.loadGPhotosMediaItemDetails('2');
-    expect(store.gPhotosMediaItem()).toEqual(toSuccess(secondImage));
+    store.loadMediaItemUrls('2');
+    expect(store.mediaItemUrls()).toEqual(toSuccess(secondUrls));
   });
 });
