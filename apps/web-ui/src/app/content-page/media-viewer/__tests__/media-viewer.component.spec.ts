@@ -21,7 +21,6 @@ import { MediaViewerComponent } from '../media-viewer.component';
 const MEDIA_ITEM_IMAGE: MediaItem = {
   id: 'mediaItem1',
   fileName: 'dog.png',
-  hashCode: '1234',
   location: {
     latitude: 123,
     longitude: 456,
@@ -42,7 +41,6 @@ const GPHOTOS_MEDIA_ITEM_IMAGE: MediaItemUrls = {
 const MEDIA_ITEM_VIDEO: MediaItem = {
   id: 'mediaItem2',
   fileName: 'dog.mp4',
-  hashCode: '1234',
   location: {
     latitude: 123,
     longitude: 456,
@@ -63,7 +61,6 @@ const GPHOTOS_MEDIA_ITEM_VIDEO: MediaItemUrls = {
 const MEDIA_ITEM_AUDIO: MediaItem = {
   id: 'mediaItem3',
   fileName: 'dog.mp3',
-  hashCode: '1234',
   gPhotosMediaItemId: 'gPhotosClientId1:gPhotosMediaItem3',
   width: 200,
   height: 300,
@@ -80,7 +77,6 @@ const GPHOTOS_MEDIA_ITEM_AUDIO: MediaItemUrls = {
 const MEDIA_ITEM_IMAGE_4: MediaItem = {
   id: 'mediaItem4',
   fileName: 'cat.png',
-  hashCode: '5678',
   location: {
     latitude: 10,
     longitude: 20,

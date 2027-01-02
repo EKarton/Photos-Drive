@@ -34,7 +34,6 @@ describe('MediaItem model conversions', () => {
         height: 1080,
         location: { latitude: 12.34, longitude: 56.78 },
         dateTaken: new Date('2024-01-01T00:00:00.000Z'),
-        hashCode: 'abc', // extra fields should be ignored
         mimeType: 'image/jpeg',
       };
 
@@ -62,7 +61,6 @@ describe('MediaItem model conversions', () => {
         height: 600,
         location: undefined,
         dateTaken: new Date('2024-02-01T12:34:56Z'),
-        hashCode: 'def',
         mimeType: 'image/jpeg',
       };
 
@@ -82,7 +80,6 @@ describe('MediaItem model conversions', () => {
         height: 480,
         location: undefined,
         dateTaken: '2024-03-01T08:00:00Z' as unknown as Date,
-        hashCode: 'ghi',
         mimeType: 'image/jpeg',
       };
 

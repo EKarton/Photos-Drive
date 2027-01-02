@@ -63,7 +63,6 @@ const PAGE_1: ListMediaItemsResponse = {
     {
       id: 'photos1',
       fileName: 'dog.png',
-      hashCode: '',
       gPhotosMediaItemId: 'gPhotosClient1:gPhotosMediaItem1',
       width: 200,
       height: 300,
@@ -73,7 +72,6 @@ const PAGE_1: ListMediaItemsResponse = {
     {
       id: 'photos2',
       fileName: 'cat.png',
-      hashCode: '',
       gPhotosMediaItemId: 'gPhotosClient1:gPhotosMediaItem2',
       width: 200,
       height: 300,

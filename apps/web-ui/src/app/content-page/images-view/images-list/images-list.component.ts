@@ -21,19 +21,10 @@ import {
   ListMediaItemsLocationRange,
   ListMediaItemsSortBy,
 } from '../../services/web-api/types/list-media-items';
-import { MediaItemUrls } from '../../services/web-api/types/media-item';
 import { ImageComponent } from './image/image.component';
 import { ImagesListStore } from './images-list.store';
 
 const DEFAULT_PAGE_SIZE = 50;
-
-export interface Image {
-  id: string;
-  fileName: string;
-  width: number;
-  height: number;
-  urls?: MediaItemUrls;
-}
 
 @Component({
   standalone: true,
@@ -69,7 +60,6 @@ export class ImagesListComponent implements AfterViewInit, OnDestroy {
 
   private observer?: ResizeObserver;
   private readonly gutterSizePx = 10;
-  private readonly numColumns = signal(3);
   private readonly columnWidth = signal(200);
 
   readonly isLoading = this.componentStore.isLoading;
@@ -117,7 +107,6 @@ export class ImagesListComponent implements AfterViewInit, OnDestroy {
       fileName: mediaItem.fileName,
       width: this.columnWidth(),
       height: (mediaItem.height / mediaItem.width) * this.columnWidth(),
-      urls: mediaItem.urls,
     }));
   });
 
@@ -132,7 +121,6 @@ export class ImagesListComponent implements AfterViewInit, OnDestroy {
         const newColumnWidth = Math.floor(availableSpace / numColumns);
 
         this.columnWidth.set(newColumnWidth);
-        this.numColumns.set(numColumns);
 
         this.ngxMasonryComponent?.reloadItems();
         this.ngxMasonryComponent?.layout();

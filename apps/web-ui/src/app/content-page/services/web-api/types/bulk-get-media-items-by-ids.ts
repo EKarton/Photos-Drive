@@ -1,11 +1,7 @@
-import { MediaItem, RawMediaItem } from './media-item';
+import { MediaItem } from './media-item';
 
 export interface BulkGetMediaItemsByIdsRequest {
   mediaItemIds: string[];
-}
-
-export interface RawBulkGetMediaItemsByIdsResponse {
-  mediaItems: RawMediaItem[];
 }
 
 export interface BulkGetMediaItemsByIdsResponse {

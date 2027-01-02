@@ -27,7 +27,6 @@ describe('ImagesListStore', () => {
     {
       id: '1',
       fileName: 'dog.png',
-      hashCode: '123',
       gPhotosMediaItemId: 'gMediaItem1',
       width: 200,
       height: 300,
@@ -37,7 +36,6 @@ describe('ImagesListStore', () => {
     {
       id: '2',
       fileName: 'cat.png',
-      hashCode: 'xyz',
       gPhotosMediaItemId: 'gMediaItem2',
       width: 200,
       height: 300,
@@ -160,7 +158,6 @@ describe('ImagesListStore', () => {
         {
           id: '3',
           fileName: 'lizard.png',
-          hashCode: 'wasd',
           gPhotosMediaItemId: 'gMediaItem3',
           width: 200,
           height: 300,

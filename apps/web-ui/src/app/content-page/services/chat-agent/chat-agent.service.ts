@@ -39,8 +39,6 @@ export const ResponseFormatSchema = z.object({
     ),
 });
 
-export type ResponseFormatType = z.infer<typeof ResponseFormatSchema>;
-
 /** The chat agent used to interface with the UI */
 @Injectable({ providedIn: 'root' })
 export class ChatAgentService {

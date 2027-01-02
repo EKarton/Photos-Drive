@@ -7,8 +7,6 @@ export const DEFAULT_CLIP_MODEL = 'Xenova/clip-vit-large-patch14';
 
 export type ClipDType = 'fp32' | 'fp16' | 'q8' | 'int8' | 'uint8' | 'q4';
 
-export type McpTransportMode = 'stdio' | 'http';
-
 export interface BaseConfig {
   /** The base URL of the Photos Drive Web API (no trailing slash). */
   readonly apiUrl: string;

@@ -23,7 +23,6 @@ describe('MediaViewerStore', () => {
   const fakeMediaItemDetails1: MediaItem = {
     id: fakeMediaItemId1,
     fileName: 'dog.png',
-    hashCode: '1234',
     location: {
       latitude: 123,
       longitude: 456,
@@ -38,7 +37,6 @@ describe('MediaViewerStore', () => {
   const fakeMediaItemDetails2: MediaItem = {
     id: fakeMediaItemId2,
     fileName: 'cat.png',
-    hashCode: '5678',
     gPhotosMediaItemId: 'gPhotosClientId1:gPhotosMediaItem2',
     width: 400,
     height: 300,
