@@ -10,7 +10,11 @@ import { authState } from '../../../auth/store';
 import { MockMapboxFactory } from '../../../shared/mapbox-factory/__mocks__/MockMapboxFactory';
 import { toSuccess } from '../../../shared/results/results';
 import { themeState } from '../../../themes/store';
-import { ListMediaItemsResponse } from '../../services/web-api/types/list-media-items';
+import {
+  ListMediaItemsResponse,
+  ListMediaItemsSortByFields,
+  ListMediaItemsSortDirection,
+} from '../../services/web-api/types/list-media-items';
 import { WebApiService } from '../../services/web-api/web-api.service';
 import { albumsState } from '../../store/albums';
 import { dialogsState } from '../../store/dialogs';
@@ -108,6 +112,37 @@ describe('ImagesViewComponent', () => {
     expect(
       fixture.nativeElement.querySelector('[data-testid="photos-filter-bar"]'),
     ).toBeNull();
+    expect(
+      (
+        fixture.nativeElement.querySelector(
+          '[data-testid="sort-by-date-taken-radio-button"]',
+        ) as HTMLInputElement
+      ).checked,
+    ).toBeTrue();
+    expect(
+      (
+        fixture.nativeElement.querySelector(
+          '[data-testid="sort-descending-radio-button"]',
+        ) as HTMLInputElement
+      ).checked,
+    ).toBeTrue();
+    expect(
+      (
+        fixture.nativeElement.querySelector(
+          '[data-testid="sort-ascending-radio-button"]',
+        ) as HTMLInputElement
+      ).checked,
+    ).toBeFalse();
+    expect(mockWebApiService.listMediaItems).toHaveBeenCalledWith(
+      'mockAccessToken',
+      jasmine.objectContaining({
+        albumId: 'album1',
+        sortBy: {
+          field: ListMediaItemsSortByFields.DATE_TAKEN,
+          direction: ListMediaItemsSortDirection.DESCENDING,
+        },
+      }),
+    );
   });
 
   it('should hydrate filters from URL query params, update URL on apply, and clear filters via DOM', async () => {
