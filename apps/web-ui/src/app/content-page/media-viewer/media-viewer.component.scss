@@ -1,0 +1,8 @@
+.media-viewer-carousel {
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}

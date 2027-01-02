@@ -282,7 +282,7 @@ describe('ImagesListComponent', () => {
     expect(errorEl.textContent).toContain('Server unavailable');
   });
 
-  it('should open and close the media viewer when clicking an image', () => {
+  it('should open media viewer, lazy-load next page on navigation, and close cleanly', () => {
     const fixture = TestBed.createComponent(ImagesListComponent);
     fixture.componentRef.setInput('albumId', ['album1']);
     fixture.componentRef.setInput('sortBy', {
@@ -295,9 +295,12 @@ describe('ImagesListComponent', () => {
       fixture.nativeElement.querySelector('app-content-media-viewer'),
     ).toBeNull();
 
-    fixture.debugElement
-      .query(By.css('app-image [inViewport]'))
-      .triggerEventHandler('inViewportAction', { visible: true });
+    const firstImageContainer = fixture.debugElement.query(
+      By.css('app-image [inViewport]'),
+    );
+    firstImageContainer.triggerEventHandler('inViewportAction', {
+      visible: true,
+    });
     fixture.detectChanges();
 
     fixture.nativeElement
@@ -305,12 +308,48 @@ describe('ImagesListComponent', () => {
       .dispatchEvent(new MouseEvent('click'));
     fixture.detectChanges();
 
+    // Media viewer opens at photo 1 with Next button
     expect(
       fixture.nativeElement
         .querySelector('[data-testid="media-viewer-image"]')
         .getAttribute('src'),
     ).toEqual('https://www.google.com/photos/1=w4032-h3024');
+    expect(
+      fixture.nativeElement.querySelector(
+        '[data-testid="media-viewer-next-button"]',
+      ),
+    ).toBeTruthy();
 
+    // Navigate to photo 2 -> automatically triggers loadMoreMediaItems() and loads PAGE_2 (photos3)
+    fixture.nativeElement
+      .querySelector('[data-testid="media-viewer-next-button"]')
+      .click();
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement
+        .querySelector('[data-testid="media-viewer-image"]')
+        .getAttribute('src'),
+    ).toEqual('https://www.google.com/photos/2=w4032-h3024');
+
+    // Navigate to newly loaded photo 3
+    fixture.nativeElement
+      .querySelector('[data-testid="media-viewer-next-button"]')
+      .click();
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement
+        .querySelector('[data-testid="media-viewer-image"]')
+        .getAttribute('src'),
+    ).toEqual('https://www.google.com/photos/3=w4032-h3024');
+    expect(
+      fixture.nativeElement.querySelector(
+        '[data-testid="media-viewer-next-button"]',
+      ),
+    ).toBeNull();
+
+    // Close media viewer -> unmounted from DOM
     fixture.nativeElement
       .querySelector('[data-testid="media-viewer-close-button"]')
       .click();

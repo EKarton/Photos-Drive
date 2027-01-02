@@ -72,7 +72,9 @@ export class ImagesListComponent implements AfterViewInit, OnDestroy {
   private readonly columnWidth = signal(200);
 
   readonly isLoading = this.componentStore.isLoading;
+  readonly isLoadingMore = this.componentStore.isLoadingMore;
   readonly hasLoaded = this.componentStore.hasLoaded;
+  readonly hasMore = this.componentStore.hasMore;
   readonly error = this.componentStore.error;
   readonly selectedMediaItemId = signal<string | null>(null);
 
@@ -103,6 +105,10 @@ export class ImagesListComponent implements AfterViewInit, OnDestroy {
       this.ngxMasonryComponent?.layout();
     });
   }
+
+  readonly mediaItemIds = computed(() =>
+    this.componentStore.mediaItems().map((mediaItem) => mediaItem.id),
+  );
 
   readonly images = computed(() => {
     return this.componentStore.mediaItems().map((mediaItem) => ({

@@ -1,10 +1,15 @@
 import { inject, Injectable } from '@angular/core';
 import { ComponentStore } from '@ngrx/component-store';
 import { Store } from '@ngrx/store';
-import { EMPTY, switchMap, tap, withLatestFrom } from 'rxjs';
+import { EMPTY, startWith, switchMap, tap, withLatestFrom } from 'rxjs';
 
 import { authState } from '../../../auth/store';
-import { hasFailed, isPending, Result } from '../../../shared/results/results';
+import {
+  hasFailed,
+  isPending,
+  Result,
+  toPending,
+} from '../../../shared/results/results';
 import {
   ListMediaItemsLocationRange,
   ListMediaItemsRequest,
@@ -24,6 +29,7 @@ export interface ImagesListState {
   nextPageToken?: string;
   isAtEndOfList: boolean;
   isLoading: boolean;
+  isLoadingMore: boolean;
   hasLoaded: boolean;
   error?: Error;
   pageSize?: number;
@@ -40,6 +46,7 @@ export const INITIAL_STATE: ImagesListState = {
   nextPageToken: undefined,
   isAtEndOfList: false,
   isLoading: false,
+  isLoadingMore: false,
   hasLoaded: false,
   error: undefined,
   pageSize: undefined,
@@ -67,7 +74,11 @@ export class ImagesListStore extends ComponentStore<ImagesListState> {
 
   readonly mediaItems = this.selectSignal((state) => state.mediaItems);
   readonly isLoading = this.selectSignal((state) => state.isLoading);
+  readonly isLoadingMore = this.selectSignal((state) => state.isLoadingMore);
   readonly hasLoaded = this.selectSignal((state) => state.hasLoaded);
+  readonly hasMore = this.selectSignal(
+    (state) => state.hasLoaded && !state.isAtEndOfList,
+  );
   readonly error = this.selectSignal((state) => state.error);
 
   private readonly setNewPage = this.updater(
@@ -92,6 +103,7 @@ export class ImagesListStore extends ComponentStore<ImagesListState> {
           nextPageToken: undefined,
           isAtEndOfList: false,
           isLoading: true,
+          isLoadingMore: false,
           hasLoaded: false,
           error: undefined,
           pageSize: request.pageSize,
@@ -110,6 +122,7 @@ export class ImagesListStore extends ComponentStore<ImagesListState> {
           nextPageToken: undefined,
           isAtEndOfList: true,
           isLoading: false,
+          isLoadingMore: false,
           hasLoaded: true,
           error: response.error,
           pageSize: request.pageSize,
@@ -128,6 +141,7 @@ export class ImagesListStore extends ComponentStore<ImagesListState> {
         nextPageToken: newPage.nextPageToken,
         isAtEndOfList: newPage.nextPageToken === undefined,
         isLoading: false,
+        isLoadingMore: false,
         hasLoaded: true,
         error: undefined,
         pageSize: request.pageSize,
@@ -142,11 +156,11 @@ export class ImagesListStore extends ComponentStore<ImagesListState> {
       response: Result<ListMediaItemsResponse>,
     ): ImagesListState => {
       if (isPending(response)) {
-        return { ...state };
+        return { ...state, isLoadingMore: true, error: undefined };
       }
 
       if (hasFailed(response)) {
-        return { ...state, error: response.error };
+        return { ...state, isLoadingMore: false, error: response.error };
       }
 
       const newPage = response.data!;
@@ -155,6 +169,7 @@ export class ImagesListStore extends ComponentStore<ImagesListState> {
         mediaItems: state.mediaItems.concat(...newPage.mediaItems),
         nextPageToken: newPage.nextPageToken,
         isAtEndOfList: newPage.nextPageToken === undefined,
+        isLoadingMore: false,
         error: undefined,
       };
     },
@@ -210,7 +225,10 @@ export class ImagesListStore extends ComponentStore<ImagesListState> {
             };
             return this.webApiService
               .listMediaItems(accessToken, apiRequest)
-              .pipe(tap((response) => this.appendMediaItems(response)));
+              .pipe(
+                startWith(toPending<ListMediaItemsResponse>()),
+                tap((response) => this.appendMediaItems(response)),
+              );
           }),
         );
       }),

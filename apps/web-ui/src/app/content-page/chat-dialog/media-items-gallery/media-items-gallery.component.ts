@@ -26,6 +26,10 @@ export class MediaItemsGalleryComponent {
 
   private readonly componentStore = inject(MediaItemsGalleryStore);
 
+  readonly loadedMediaItemIds = computed(() =>
+    this.componentStore.mediaItems().map((mediaItem) => mediaItem.id),
+  );
+
   readonly mediaItemsToDisplay: Signal<MediaItem[]> = computed(() => {
     const mediaItems = this.componentStore.mediaItems();
 
