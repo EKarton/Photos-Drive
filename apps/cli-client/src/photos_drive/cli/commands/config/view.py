@@ -62,6 +62,8 @@ def view(
     print("Photo accounts:")
     for gPhotosConfig in config.get_gphotos_configs():
         richPrint(Pretty(asdict(gPhotosConfig)))
+    for cloudinaryConfig in config.get_cloudinary_configs():
+        richPrint(Pretty(asdict(cloudinaryConfig)))
 
     print("Vector Database accounts")
     for vectorStoreConfig in config.get_vector_store_configs():

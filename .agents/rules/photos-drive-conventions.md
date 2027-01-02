@@ -4,6 +4,11 @@ description: Project-wide coding, testing, API, and release conventions for Phot
 
 # Photos-Drive Engineering Conventions
 
+## Code Organization (Newspaper Metaphor)
+- **Read top-down like a newspaper (Stepdown Rule)**: Organize every source file so high-level public APIs, classes, route/command handlers, and orchestration entry points appear at the top, followed immediately below in top-down call order by private helpers, with low-level utilities (parsing, signing, formatting, error mapping) at the bottom.
+- **Consistent abstraction levels**: Extract small, descriptive helpers below long handlers or methods so each top-level function reads like a concise summary rather than mixing orchestration with low-level details.
+- **Class and store ordering**: Place fields/signals and constructors first, then public methods/effects, then private helpers/updaters below their callers.
+
 ## Angular (`apps/web-ui`)
 
 ### Naming & Architecture

@@ -6,16 +6,19 @@ from typing_extensions import override
 
 from photos_drive.shared.core.albums.album_id import AlbumId
 from photos_drive.shared.core.config.config import (
+    AddCloudinaryConfigRequest,
     AddGPhotosConfigRequest,
     AddMongoDbConfigRequest,
     AddMongoDbVectorStoreConfigRequest,
     AddVectorStoreConfigRequest,
+    CloudinaryConfig,
     CommitRefreshedCredentialsRequest,
     Config,
     GPhotosConfig,
     MarkGPhotosReauthRequiredRequest,
     MongoDbConfig,
     MongoDbVectorStoreConfig,
+    UpdateCloudinaryConfigRequest,
     UpdateGPhotosConfigRequest,
     UpdateMongoDbConfigRequest,
     VectorStoreConfig,
@@ -29,6 +32,7 @@ class InMemoryConfig(Config):
         self.__lock = threading.RLock()
         self.__id_to_mongodb_config: Dict[ObjectId, MongoDbConfig] = {}
         self.__id_to_gphotos_config: Dict[ObjectId, GPhotosConfig] = {}
+        self.__id_to_cloudinary_config: Dict[ObjectId, CloudinaryConfig] = {}
         self.__id_to_vector_store_config: Dict[ObjectId, VectorStoreConfig] = {}
         self.__root_album_id: AlbumId | None = None
 
@@ -175,6 +179,67 @@ class InMemoryConfig(Config):
             )
 
     @override
+    def get_cloudinary_configs(self) -> list[CloudinaryConfig]:
+        with self.__lock:
+            return [item for _, item in self.__id_to_cloudinary_config.items()]
+
+    @override
+    def get_cloudinary_config_by_id(self, id: ObjectId) -> CloudinaryConfig:
+        with self.__lock:
+            if id not in self.__id_to_cloudinary_config:
+                raise ValueError(f"Cloudinary Config ID {id} does not exist")
+            return self.__id_to_cloudinary_config[id]
+
+    @override
+    def add_cloudinary_config(
+        self, request: AddCloudinaryConfigRequest
+    ) -> CloudinaryConfig:
+        with self.__lock:
+            new_id = self.__generate_unique_object_id()
+            config = CloudinaryConfig(
+                id=new_id,
+                name=request.name,
+                cloud_name=request.cloud_name,
+                api_key=request.api_key,
+                api_secret=request.api_secret,
+                reserved_credits=float(request.reserved_credits),
+            )
+            self.__id_to_cloudinary_config[new_id] = config
+            return config
+
+    @override
+    def update_cloudinary_config(self, request: UpdateCloudinaryConfigRequest):
+        with self.__lock:
+            if request.id not in self.__id_to_cloudinary_config:
+                raise ValueError(f"Cloudinary Config ID {request.id} does not exist")
+
+            old = self.__id_to_cloudinary_config[request.id]
+            self.__id_to_cloudinary_config[request.id] = CloudinaryConfig(
+                id=old.id,
+                name=request.new_name if request.new_name is not None else old.name,
+                cloud_name=(
+                    request.new_cloud_name
+                    if request.new_cloud_name is not None
+                    else old.cloud_name
+                ),
+                api_key=(
+                    request.new_api_key
+                    if request.new_api_key is not None
+                    else old.api_key
+                ),
+                api_secret=(
+                    request.new_api_secret
+                    if request.new_api_secret is not None
+                    else old.api_secret
+                ),
+                reserved_credits=(
+                    float(request.new_reserved_credits)
+                    if request.new_reserved_credits is not None
+                    else old.reserved_credits
+                ),
+            )
+
+    @override
     def get_root_album_id(self) -> AlbumId:
         with self.__lock:
             if self.__root_album_id:
@@ -256,7 +321,11 @@ class InMemoryConfig(Config):
 
     def __generate_unique_object_id(self) -> ObjectId:
         id = ObjectId()
-        while id in self.__id_to_gphotos_config or id in self.__id_to_mongodb_config:
+        while (
+            id in self.__id_to_gphotos_config
+            or id in self.__id_to_cloudinary_config
+            or id in self.__id_to_mongodb_config
+        ):
             id = ObjectId()
 
         return id

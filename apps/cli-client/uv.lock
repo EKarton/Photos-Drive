@@ -1912,7 +1912,7 @@ wheels = [
 
 [[package]]
 name = "photos-drive"
-version = "9.4.6"
+version = "9.5.0"
 source = { editable = "." }
 dependencies = [
     { name = "backoff" },

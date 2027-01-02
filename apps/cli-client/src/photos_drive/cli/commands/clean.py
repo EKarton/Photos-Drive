@@ -24,8 +24,14 @@ from photos_drive.shared.core.locks.cli_write_lock import acquire_cli_write_lock
 from photos_drive.shared.core.media_items.repository.union import (
     create_union_media_items_repository_from_db_clients,
 )
+from photos_drive.shared.core.storage.cloudinary.clients_repository import (
+    CloudinaryClientsRepository,
+)
 from photos_drive.shared.core.storage.gphotos.clients_repository import (
     GPhotosClientsRepository,
+)
+from photos_drive.shared.core.storage.repository.union import (
+    create_union_storage_repository_from_clients,
 )
 from photos_drive.shared.features.llm.vector_stores import vector_store_builder
 from photos_drive.shared.features.llm.vector_stores.distributed_vector_store import (
@@ -82,7 +88,11 @@ def clean(
     lock_store = build_lock_store_from_config(config)
     with acquire_cli_write_lock(lock_store, "clean") as write_lock:
         mongodb_clients_repo = MongoDBClientsRepository.build_from_config(config)
-        gphoto_clients_repo = GPhotosClientsRepository.build_from_config(config)
+        gphotos_clients_repo = GPhotosClientsRepository.build_from_config(config)
+        cloudinary_clients_repo = CloudinaryClientsRepository.build_from_config(config)
+        storage_repo = create_union_storage_repository_from_clients(
+            gphotos_clients_repo, cloudinary_clients_repo
+        )
         albums_repo = create_union_albums_repository_from_db_clients(
             mongodb_clients_repo
         )
@@ -106,7 +116,7 @@ def clean(
             media_items_repo,
             map_cells_repo,
             vector_store,
-            gphoto_clients_repo,
+            storage_repo,
             mongodb_clients_repo,
         )
         items_to_delete = cleaner.find_item_to_delete()

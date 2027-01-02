@@ -34,8 +34,14 @@ from photos_drive.shared.core.locks.cli_write_lock import acquire_cli_write_lock
 from photos_drive.shared.core.media_items.repository.union import (
     create_union_media_items_repository_from_db_clients,
 )
+from photos_drive.shared.core.storage.cloudinary.clients_repository import (
+    CloudinaryClientsRepository,
+)
 from photos_drive.shared.core.storage.gphotos.clients_repository import (
     GPhotosClientsRepository,
+)
+from photos_drive.shared.core.storage.repository.union import (
+    create_union_storage_repository_from_clients,
 )
 from photos_drive.shared.features.llm.models.blip_image_captions import (
     BlipImageCaptions,
@@ -84,13 +90,6 @@ def add(
             help="Whether to show all logging debug statements or not",
         ),
     ] = False,
-    parallelize_uploads: Annotated[
-        bool,
-        typer.Option(
-            "--parallelize-uploads",
-            help="Whether to parallelize uploads or not",
-        ),
-    ] = False,
 ):
     setup_logging(verbose)
 
@@ -100,8 +99,7 @@ def add(
         + f" path: {path}\n"
         + f" config_file: {config_file}\n"
         + f" config_mongodb={config_mongodb}\n"
-        + f" verbose={verbose}\n"
-        + f" parallelize_uploads={parallelize_uploads}"
+        + f" verbose={verbose}"
     )
 
     # Set up the repos
@@ -109,7 +107,11 @@ def add(
     lock_store = build_lock_store_from_config(config)
     with acquire_cli_write_lock(lock_store, "add") as write_lock:
         mongodb_clients_repo = MongoDBClientsRepository.build_from_config(config)
-        gphoto_clients_repo = GPhotosClientsRepository.build_from_config(config)
+        gphotos_clients_repo = GPhotosClientsRepository.build_from_config(config)
+        cloudinary_clients_repo = CloudinaryClientsRepository.build_from_config(config)
+        storage_repo = create_union_storage_repository_from_clients(
+            gphotos_clients_repo, cloudinary_clients_repo
+        )
         albums_repo = create_union_albums_repository_from_db_clients(
             mongodb_clients_repo
         )
@@ -153,9 +155,8 @@ def add(
             media_items_repo,
             map_cells_repository,
             vector_store,
-            gphoto_clients_repo,
+            storage_repo,
             mongodb_clients_repo,
-            parallelize_uploads,
         )
         backup_results = backup_service.backup(processed_diffs)
         logger.debug(f"Backup results: {backup_results}")

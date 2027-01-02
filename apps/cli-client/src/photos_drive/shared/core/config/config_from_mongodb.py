@@ -9,10 +9,12 @@ from typing_extensions import override
 
 from photos_drive.shared.core.albums.album_id import AlbumId
 from photos_drive.shared.core.config.config import (
+    AddCloudinaryConfigRequest,
     AddGPhotosConfigRequest,
     AddMongoDbConfigRequest,
     AddMongoDbVectorStoreConfigRequest,
     AddVectorStoreConfigRequest,
+    CloudinaryConfig,
     CommitRefreshedCredentialsRequest,
     Config,
     GPhotosAuthStatus,
@@ -20,6 +22,7 @@ from photos_drive.shared.core.config.config import (
     MarkGPhotosReauthRequiredRequest,
     MongoDbConfig,
     MongoDbVectorStoreConfig,
+    UpdateCloudinaryConfigRequest,
     UpdateGPhotosConfigRequest,
     UpdateMongoDbConfigRequest,
     UpdateMongoDbVectorStoreConfigRequest,
@@ -265,6 +268,80 @@ class ConfigFromMongoDb(Config):
             filter={"_id": request.id, **version_filter},
             update={"$set": {"auth_status": "REAUTH_REQUIRED"}},
             upsert=False,
+        )
+
+    @override
+    def get_cloudinary_configs(self) -> list[CloudinaryConfig]:
+        collection = self.__mongodb_client["photos_drive"]["cloudinary_configs"]
+        return [
+            self.__parse_cloudinary_config(document) for document in collection.find({})
+        ]
+
+    @override
+    def get_cloudinary_config_by_id(self, id: ObjectId) -> CloudinaryConfig:
+        collection = self.__mongodb_client["photos_drive"]["cloudinary_configs"]
+        document = collection.find_one({"_id": id})
+        if document is None:
+            raise ValueError(f"Cannot find Cloudinary config {id}")
+        return self.__parse_cloudinary_config(document)
+
+    @override
+    def add_cloudinary_config(
+        self, request: AddCloudinaryConfigRequest
+    ) -> CloudinaryConfig:
+        collection = self.__mongodb_client["photos_drive"]["cloudinary_configs"]
+        result = collection.insert_one(
+            {
+                "name": request.name,
+                "cloud_name": request.cloud_name,
+                "api_key": request.api_key,
+                "api_secret": request.api_secret,
+                "reserved_credits": float(request.reserved_credits),
+            }
+        )
+        return CloudinaryConfig(
+            id=cast(ObjectId, result.inserted_id),
+            name=request.name,
+            cloud_name=request.cloud_name,
+            api_key=request.api_key,
+            api_secret=request.api_secret,
+            reserved_credits=float(request.reserved_credits),
+        )
+
+    @override
+    def update_cloudinary_config(self, request: UpdateCloudinaryConfigRequest):
+        set_fields: Dict[str, Any] = {}
+        if request.new_name is not None:
+            set_fields["name"] = request.new_name
+        if request.new_cloud_name is not None:
+            set_fields["cloud_name"] = request.new_cloud_name
+        if request.new_api_key is not None:
+            set_fields["api_key"] = request.new_api_key
+        if request.new_api_secret is not None:
+            set_fields["api_secret"] = request.new_api_secret
+        if request.new_reserved_credits is not None:
+            set_fields["reserved_credits"] = float(request.new_reserved_credits)
+
+        collection = self.__mongodb_client["photos_drive"]["cloudinary_configs"]
+        result = collection.update_one(
+            filter={"_id": request.id},
+            update={"$set": set_fields},
+            upsert=False,
+        )
+        if result.matched_count != 1:
+            raise ValueError(f"Cannot find Cloudinary config {request.id}")
+
+    def __parse_cloudinary_config(
+        self, document: Mapping[str, Any]
+    ) -> CloudinaryConfig:
+        raw_reserved = document.get("reserved_credits", 5.0)
+        return CloudinaryConfig(
+            id=document["_id"],
+            name=document["name"],
+            cloud_name=document["cloud_name"],
+            api_key=document["api_key"],
+            api_secret=document["api_secret"],
+            reserved_credits=float(raw_reserved),
         )
 
     def __build_version_filter(self, expected_token_version: int) -> Dict[str, Any]:
