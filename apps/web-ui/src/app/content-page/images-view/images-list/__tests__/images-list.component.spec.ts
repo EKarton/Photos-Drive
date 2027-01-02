@@ -308,12 +308,17 @@ describe('ImagesListComponent', () => {
       .dispatchEvent(new MouseEvent('click'));
     fixture.detectChanges();
 
-    // Media viewer opens at 1 / 2+
+    // Media viewer opens at photo 1 with Next button
     expect(
       fixture.nativeElement
-        .querySelector('[data-testid="media-viewer-counter"]')
-        .textContent.trim(),
-    ).toEqual('1 / 2+');
+        .querySelector('[data-testid="media-viewer-image"]')
+        .getAttribute('src'),
+    ).toEqual('https://www.google.com/photos/1=w4032-h3024');
+    expect(
+      fixture.nativeElement.querySelector(
+        '[data-testid="media-viewer-next-button"]',
+      ),
+    ).toBeTruthy();
 
     // Navigate to photo 2 -> automatically triggers loadMoreMediaItems() and loads PAGE_2 (photos3)
     fixture.nativeElement
@@ -323,9 +328,9 @@ describe('ImagesListComponent', () => {
 
     expect(
       fixture.nativeElement
-        .querySelector('[data-testid="media-viewer-counter"]')
-        .textContent.trim(),
-    ).toEqual('2 / 3');
+        .querySelector('[data-testid="media-viewer-image"]')
+        .getAttribute('src'),
+    ).toEqual('https://www.google.com/photos/2=w4032-h3024');
 
     // Navigate to newly loaded photo 3
     fixture.nativeElement
@@ -335,14 +340,14 @@ describe('ImagesListComponent', () => {
 
     expect(
       fixture.nativeElement
-        .querySelector('[data-testid="media-viewer-counter"]')
-        .textContent.trim(),
-    ).toEqual('3 / 3');
-    expect(
-      fixture.nativeElement
         .querySelector('[data-testid="media-viewer-image"]')
         .getAttribute('src'),
     ).toEqual('https://www.google.com/photos/3=w4032-h3024');
+    expect(
+      fixture.nativeElement.querySelector(
+        '[data-testid="media-viewer-next-button"]',
+      ),
+    ).toBeNull();
 
     // Close media viewer -> unmounted from DOM
     fixture.nativeElement

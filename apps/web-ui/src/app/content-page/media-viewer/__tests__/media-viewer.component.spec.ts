@@ -297,11 +297,6 @@ describe('MediaViewerComponent', () => {
 
     expect(
       fixture.nativeElement.querySelector(
-        '[data-testid="media-viewer-counter"]',
-      ),
-    ).toBeNull();
-    expect(
-      fixture.nativeElement.querySelector(
         '[data-testid="media-viewer-prev-button"]',
       ),
     ).toBeNull();
@@ -390,7 +385,7 @@ describe('MediaViewerComponent', () => {
     ).toBe(1);
     expect(
       fixture.nativeElement.querySelector(
-        '[data-testid="media-viewer-counter"]',
+        '[data-testid="media-viewer-next-button"]',
       ),
     ).toBeNull();
   });
@@ -403,12 +398,7 @@ describe('MediaViewerComponent', () => {
       'mediaItem1',
     );
 
-    // At first photo (1 / 3): no prev button, next button visible, adjacent video preloaded
-    expect(
-      fixture.nativeElement
-        .querySelector('[data-testid="media-viewer-counter"]')
-        .textContent.trim(),
-    ).toEqual('1 / 3');
+    // At first photo: no prev button, next button visible, adjacent video preloaded
     expect(
       fixture.nativeElement.querySelector(
         '[data-testid="media-viewer-prev-button"]',
@@ -432,17 +422,12 @@ describe('MediaViewerComponent', () => {
     // Third item is outside the preload window initially
     expect(mockWebApiService.getMediaItem).toHaveBeenCalledTimes(2);
 
-    // Click next -> move to photo 2 / 3 (video)
+    // Click next -> move to photo 2 (video)
     fixture.nativeElement
       .querySelector('[data-testid="media-viewer-next-button"]')
       .click();
     fixture.detectChanges();
 
-    expect(
-      fixture.nativeElement
-        .querySelector('[data-testid="media-viewer-counter"]')
-        .textContent.trim(),
-    ).toEqual('2 / 3');
     expect(
       fixture.nativeElement.querySelector('[data-testid="media-viewer-video"]'),
     ).toBeTruthy();
@@ -468,18 +453,13 @@ describe('MediaViewerComponent', () => {
     );
     const pauseSpy = spyOn(videoEl, 'pause');
 
-    // Click next -> move to photo 3 / 3 (cat.png), pausing video
+    // Click next -> move to photo 3 (cat.png), pausing video
     fixture.nativeElement
       .querySelector('[data-testid="media-viewer-next-button"]')
       .click();
     fixture.detectChanges();
 
     expect(pauseSpy).toHaveBeenCalled();
-    expect(
-      fixture.nativeElement
-        .querySelector('[data-testid="media-viewer-counter"]')
-        .textContent.trim(),
-    ).toEqual('3 / 3');
     expect(
       fixture.nativeElement
         .querySelector('[data-testid="media-viewer-image"]')
@@ -491,17 +471,15 @@ describe('MediaViewerComponent', () => {
       ),
     ).toBeNull();
 
-    // Click previous -> back to 2 / 3
+    // Click previous -> back to video slide
     fixture.nativeElement
       .querySelector('[data-testid="media-viewer-prev-button"]')
       .click();
     fixture.detectChanges();
 
     expect(
-      fixture.nativeElement
-        .querySelector('[data-testid="media-viewer-counter"]')
-        .textContent.trim(),
-    ).toEqual('2 / 3');
+      fixture.nativeElement.querySelector('[data-testid="media-viewer-video"]'),
+    ).toBeTruthy();
   });
 
   it('should navigate with ArrowLeft and ArrowRight keys', () => {
@@ -514,45 +492,45 @@ describe('MediaViewerComponent', () => {
     fixture.detectChanges();
     expect(
       fixture.nativeElement
-        .querySelector('[data-testid="media-viewer-counter"]')
-        .textContent.trim(),
-    ).toEqual('1 / 2');
+        .querySelector('[data-testid="media-viewer-image"]')
+        .getAttribute('src'),
+    ).toEqual('http://www.google.com/photos/1=w200-h300');
 
     // Unrelated key does nothing
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'KeyA' }));
     fixture.detectChanges();
     expect(
       fixture.nativeElement
-        .querySelector('[data-testid="media-viewer-counter"]')
-        .textContent.trim(),
-    ).toEqual('1 / 2');
+        .querySelector('[data-testid="media-viewer-image"]')
+        .getAttribute('src'),
+    ).toEqual('http://www.google.com/photos/1=w200-h300');
 
-    // ArrowRight navigates to 2 / 2
+    // ArrowRight navigates to second photo
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
     fixture.detectChanges();
     expect(
       fixture.nativeElement
-        .querySelector('[data-testid="media-viewer-counter"]')
-        .textContent.trim(),
-    ).toEqual('2 / 2');
+        .querySelector('[data-testid="media-viewer-image"]')
+        .getAttribute('src'),
+    ).toEqual('http://www.google.com/photos/4=w400-h300');
 
-    // ArrowRight at end stays on 2 / 2
+    // ArrowRight at end stays on second photo
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
     fixture.detectChanges();
     expect(
       fixture.nativeElement
-        .querySelector('[data-testid="media-viewer-counter"]')
-        .textContent.trim(),
-    ).toEqual('2 / 2');
+        .querySelector('[data-testid="media-viewer-image"]')
+        .getAttribute('src'),
+    ).toEqual('http://www.google.com/photos/4=w400-h300');
 
-    // ArrowLeft navigates back to 1 / 2
+    // ArrowLeft navigates back to first photo
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
     fixture.detectChanges();
     expect(
       fixture.nativeElement
-        .querySelector('[data-testid="media-viewer-counter"]')
-        .textContent.trim(),
-    ).toEqual('1 / 2');
+        .querySelector('[data-testid="media-viewer-image"]')
+        .getAttribute('src'),
+    ).toEqual('http://www.google.com/photos/1=w200-h300');
   });
 
   it('should update active photo when user horizontally scrolls the carousel and align on resize', () => {
@@ -568,10 +546,8 @@ describe('MediaViewerComponent', () => {
     );
 
     expect(
-      fixture.nativeElement
-        .querySelector('[data-testid="media-viewer-counter"]')
-        .textContent.trim(),
-    ).toEqual('2 / 3');
+      fixture.nativeElement.querySelector('[data-testid="media-viewer-video"]'),
+    ).toBeTruthy();
 
     const slideWidth = carousel.clientWidth;
     expect(slideWidth).toBeGreaterThan(0);
@@ -584,21 +560,14 @@ describe('MediaViewerComponent', () => {
     carousel.dispatchEvent(new Event('scroll'));
     fixture.detectChanges();
     expect(
-      fixture.nativeElement
-        .querySelector('[data-testid="media-viewer-counter"]')
-        .textContent.trim(),
-    ).toEqual('2 / 3');
+      fixture.nativeElement.querySelector('[data-testid="media-viewer-video"]'),
+    ).toBeTruthy();
 
     // User scrolls horizontally to slide 3 (index 2)
     carousel.scrollLeft = 2 * slideWidth;
     carousel.dispatchEvent(new Event('scroll'));
     fixture.detectChanges();
 
-    expect(
-      fixture.nativeElement
-        .querySelector('[data-testid="media-viewer-counter"]')
-        .textContent.trim(),
-    ).toEqual('3 / 3');
     expect(
       fixture.nativeElement
         .querySelector('[data-testid="media-viewer-image"]')
@@ -611,28 +580,22 @@ describe('MediaViewerComponent', () => {
       .click();
     fixture.detectChanges();
     expect(
-      fixture.nativeElement
-        .querySelector('[data-testid="media-viewer-counter"]')
-        .textContent.trim(),
-    ).toEqual('2 / 3');
+      fixture.nativeElement.querySelector('[data-testid="media-viewer-video"]'),
+    ).toBeTruthy();
 
     carousel.scrollLeft = Math.round(1.8 * slideWidth);
     carousel.dispatchEvent(new Event('scroll'));
     fixture.detectChanges();
     expect(
-      fixture.nativeElement
-        .querySelector('[data-testid="media-viewer-counter"]')
-        .textContent.trim(),
-    ).toEqual('2 / 3');
+      fixture.nativeElement.querySelector('[data-testid="media-viewer-video"]'),
+    ).toBeTruthy();
 
     carousel.scrollLeft = slideWidth;
     carousel.dispatchEvent(new Event('scroll'));
     fixture.detectChanges();
     expect(
-      fixture.nativeElement
-        .querySelector('[data-testid="media-viewer-counter"]')
-        .textContent.trim(),
-    ).toEqual('2 / 3');
+      fixture.nativeElement.querySelector('[data-testid="media-viewer-video"]'),
+    ).toBeTruthy();
 
     // Manual pointer/wheel interrupts programmatic scroll immediately
     fixture.nativeElement
@@ -646,9 +609,9 @@ describe('MediaViewerComponent', () => {
     fixture.detectChanges();
     expect(
       fixture.nativeElement
-        .querySelector('[data-testid="media-viewer-counter"]')
-        .textContent.trim(),
-    ).toEqual('3 / 3');
+        .querySelector('[data-testid="media-viewer-image"]')
+        .getAttribute('src'),
+    ).toEqual('http://www.google.com/photos/4=w400-h300');
   });
 
   it('should call navigator api correctly when user clicks on share button on an image', () => {
@@ -755,15 +718,15 @@ describe('MediaViewerComponent', () => {
     fixture.componentRef.setInput('hasMore', true);
     fixture.detectChanges();
 
-    // Photo 1 / 2+: loadMore is not emitted yet
+    // Photo 1: loadMore is not emitted yet
     expect(
       fixture.nativeElement
-        .querySelector('[data-testid="media-viewer-counter"]')
-        .textContent.trim(),
-    ).toEqual('1 / 2+');
+        .querySelector('[data-testid="media-viewer-image"]')
+        .getAttribute('src'),
+    ).toEqual('http://www.google.com/photos/1=w200-h300');
     expect(loadMoreSpy).not.toHaveBeenCalled();
 
-    // Navigate to photo 2 / 2+ (end of currently loaded items) -> emits loadMore
+    // Navigate to photo 2 (end of currently loaded items) -> emits loadMore
     fixture.nativeElement
       .querySelector('[data-testid="media-viewer-next-button"]')
       .click();
@@ -771,10 +734,8 @@ describe('MediaViewerComponent', () => {
 
     expect(loadMoreSpy).toHaveBeenCalledTimes(1);
     expect(
-      fixture.nativeElement
-        .querySelector('[data-testid="media-viewer-counter"]')
-        .textContent.trim(),
-    ).toEqual('2 / 2+');
+      fixture.nativeElement.querySelector('[data-testid="media-viewer-video"]'),
+    ).toBeTruthy();
 
     // Advance onto trailing load-more slide while request is pending
     fixture.nativeElement
@@ -782,11 +743,6 @@ describe('MediaViewerComponent', () => {
       .click();
     fixture.detectChanges();
 
-    expect(
-      fixture.nativeElement.querySelector(
-        '[data-testid="media-viewer-counter"]',
-      ),
-    ).toBeNull();
     expect(
       fixture.nativeElement.querySelector(
         '[data-testid="media-viewer-load-more-loading"]',
@@ -803,11 +759,6 @@ describe('MediaViewerComponent', () => {
     fixture.componentRef.setInput('hasMore', false);
     fixture.detectChanges();
 
-    expect(
-      fixture.nativeElement
-        .querySelector('[data-testid="media-viewer-counter"]')
-        .textContent.trim(),
-    ).toEqual('3 / 3');
     expect(
       fixture.nativeElement
         .querySelector('[data-testid="media-viewer-image"]')
@@ -891,11 +842,6 @@ describe('MediaViewerComponent', () => {
       '[data-testid="media-viewer-carousel"]',
     );
     expect(carousel.scrollLeft).toEqual(carousel.clientWidth);
-    expect(
-      fixture.nativeElement
-        .querySelector('[data-testid="media-viewer-counter"]')
-        .textContent.trim(),
-    ).toEqual('2 / 2');
     expect(
       fixture.nativeElement.querySelector('[data-testid="media-viewer-video"]'),
     ).toBeTruthy();

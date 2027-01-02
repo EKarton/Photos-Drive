@@ -7,21 +7,9 @@
 
   <!-- Top bar -->
   <div
-    class="pointer-events-none absolute top-0 left-0 z-20 flex w-full items-center justify-center gap-2 px-3 pt-3 pb-1 sm:gap-4"
+    class="pointer-events-none absolute top-0 left-0 z-20 flex w-full items-center justify-center gap-4 px-2 pt-3 pb-1"
   >
-    <div class="pointer-events-auto flex items-center gap-2 sm:gap-4">
-      @if (
-        (displayedMediaItemIds().length > 1 || hasMore()) &&
-        !isOnLoadMoreSlide()
-      ) {
-        <div
-          data-testid="media-viewer-counter"
-          class="badge badge-neutral badge-sm font-medium whitespace-nowrap"
-        >
-          {{ counterText() }}
-        </div>
-      }
-
+    <div class="pointer-events-auto flex items-center gap-4">
       @if (mediaDetails | hasSucceeded) {
         <div
           data-testid="media-viewer-formatted-date-text"

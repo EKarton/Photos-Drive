@@ -91,17 +91,6 @@ export class MediaViewerComponent implements OnInit, AfterViewInit {
     () => this.displayedMediaItemIds().length + (this.hasMore() ? 1 : 0),
   );
 
-  readonly isOnLoadMoreSlide = computed(
-    () =>
-      this.hasMore() &&
-      this.activeIndex() === this.displayedMediaItemIds().length,
-  );
-
-  readonly counterText = computed(
-    () =>
-      `${this.activeIndex() + 1} / ${this.displayedMediaItemIds().length}${this.hasMore() ? '+' : ''}`,
-  );
-
   readonly hasPrevious = computed(() => this.activeIndex() > 0);
   readonly hasNext = computed(
     () => this.activeIndex() < this.totalSlides() - 1,

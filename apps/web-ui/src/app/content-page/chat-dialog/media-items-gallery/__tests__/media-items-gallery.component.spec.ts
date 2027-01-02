@@ -155,10 +155,15 @@ describe('MediaItemsGalleryComponent (with real store, mock API)', () => {
     fixture.detectChanges();
 
     expect(
-      fixture.nativeElement
-        .querySelector('[data-testid="media-viewer-counter"]')
-        .textContent.trim(),
-    ).toEqual('1 / 3');
+      fixture.nativeElement.querySelectorAll(
+        '[data-testid="media-viewer-slide"]',
+      ).length,
+    ).toBe(3);
+    expect(
+      fixture.nativeElement.querySelector(
+        '[data-testid="media-viewer-next-button"]',
+      ),
+    ).toBeTruthy();
 
     fixture.nativeElement
       .querySelector('[data-testid="media-viewer-close-button"]')
