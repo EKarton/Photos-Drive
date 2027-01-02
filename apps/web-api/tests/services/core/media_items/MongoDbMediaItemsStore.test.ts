@@ -85,6 +85,78 @@ describe('MongoDbMediaItemsStore', () => {
       });
     });
 
+    it('should return a Cloudinary-only media item when found', async () => {
+      await mongoClient1
+        .db('photos_drive')
+        .collection('media_items')
+        .insertOne({
+          _id: new ObjectId('507f1f77bcf86cd799439011'),
+          file_name: 'cloud_image.jpg',
+          cloudinary_client_id: 'cld_client_1',
+          cloudinary_media_item_id: 'image:pd_123',
+          album_id: '407f1f77bcf86cd799439001:407f1f77bcf86cd799439002',
+          width: 800,
+          height: 600,
+          date_taken: new Date(2024, 4, 4),
+          mime_type: 'image/jpeg'
+        });
+
+      const result = await mediaItemsRepo.getMediaItemById(mediaItemId);
+
+      expect(result).toEqual({
+        id: mediaItemId,
+        file_name: 'cloud_image.jpg',
+        cloudinary_client_id: 'cld_client_1',
+        cloudinary_media_item_id: 'image:pd_123',
+        album_id: {
+          clientId: '407f1f77bcf86cd799439001',
+          objectId: '407f1f77bcf86cd799439002'
+        },
+        width: 800,
+        height: 600,
+        date_taken: new Date(2024, 4, 4),
+        mime_type: 'image/jpeg'
+      });
+    });
+
+    it('should return both provider fields when a media item is stored redundantly', async () => {
+      await mongoClient1
+        .db('photos_drive')
+        .collection('media_items')
+        .insertOne({
+          _id: new ObjectId('507f1f77bcf86cd799439011'),
+          file_name: 'redundant_image.jpg',
+          gphotos_client_id: 'gphotos_client_1',
+          gphotos_media_item_id: 'media_item_1',
+          cloudinary_client_id: 'cld_client_1',
+          cloudinary_media_item_id: 'image:pd_123',
+          album_id: '407f1f77bcf86cd799439001:407f1f77bcf86cd799439002',
+          width: 800,
+          height: 600,
+          date_taken: new Date(2024, 4, 4),
+          mime_type: 'image/jpeg'
+        });
+
+      const result = await mediaItemsRepo.getMediaItemById(mediaItemId);
+
+      expect(result).toEqual({
+        id: mediaItemId,
+        file_name: 'redundant_image.jpg',
+        gphotos_client_id: 'gphotos_client_1',
+        gphotos_media_item_id: 'media_item_1',
+        cloudinary_client_id: 'cld_client_1',
+        cloudinary_media_item_id: 'image:pd_123',
+        album_id: {
+          clientId: '407f1f77bcf86cd799439001',
+          objectId: '407f1f77bcf86cd799439002'
+        },
+        width: 800,
+        height: 600,
+        date_taken: new Date(2024, 4, 4),
+        mime_type: 'image/jpeg'
+      });
+    });
+
     it('should return the media item correctly when width, height, and date_time is not set', async () => {
       await mongoClient1
         .db('photos_drive')

@@ -15,6 +15,10 @@ import {
   MediaItem,
   MediaItemId
 } from '../../services/core/media_items/MediaItems';
+import {
+  CloudinaryClientsRepository,
+  NoCloudinaryClientFoundError
+} from '../../services/core/storage/cloudinary/CloudinaryClientsRepository';
 import { MediaItem as GPhotosMediaItem } from '../../services/core/storage/gphotos/GMediaItems';
 import {
   GPhotosClientsRepository,
@@ -39,7 +43,8 @@ const getMediaItemUrlsParamsSchema = z.object({
 
 export default async function (
   mediaItemsRepo: MediaItemsStore,
-  gPhotoClientRepo: GPhotosClientsRepository
+  gPhotoClientRepo: GPhotosClientsRepository,
+  cloudinaryClientRepo: CloudinaryClientsRepository = new CloudinaryClientsRepository()
 ) {
   const router: Router = Router();
 
@@ -65,7 +70,11 @@ export default async function (
         const mediaItem = await mediaItemsRepo.getMediaItemById(mediaItemId, {
           abortController: req.abortController
         });
-        const urls = await resolveMediaItemUrls(mediaItem, gPhotoClientRepo);
+        const urls = await resolveMediaItemUrls(
+          mediaItem,
+          gPhotoClientRepo,
+          cloudinaryClientRepo
+        );
         if (!urls) {
           return res.status(404).json({ error: 'Media item not found' });
         }
@@ -87,23 +96,37 @@ function parseMediaItemId(rawMediaItemId: string): MediaItemId {
 
 async function resolveMediaItemUrls(
   mediaItem: MediaItem,
-  gPhotoClientRepo: GPhotosClientsRepository
+  gPhotoClientRepo: GPhotosClientsRepository,
+  cloudinaryClientRepo: CloudinaryClientsRepository
 ): Promise<MediaItemUrls | null> {
-  const client = gPhotoClientRepo.getGPhotosClientById(
-    mediaItem.gphotos_client_id
-  );
-  const gPhotosMediaItem = await client.getMediaItem(
-    mediaItem.gphotos_media_item_id
-  );
-  if (!gPhotosMediaItem.baseUrl) {
-    return null;
+  if (mediaItem.gphotos_client_id && mediaItem.gphotos_media_item_id) {
+    const client = gPhotoClientRepo.getGPhotosClientById(
+      mediaItem.gphotos_client_id
+    );
+    const gPhotosMediaItem = await client.getMediaItem(
+      mediaItem.gphotos_media_item_id
+    );
+    if (!gPhotosMediaItem.baseUrl) {
+      return null;
+    }
+
+    return buildGPhotosMediaItemUrls(
+      mediaItem,
+      gPhotosMediaItem,
+      gPhotosMediaItem.baseUrl
+    );
   }
 
-  return buildGPhotosMediaItemUrls(
-    mediaItem,
-    gPhotosMediaItem,
-    gPhotosMediaItem.baseUrl
-  );
+  if (mediaItem.cloudinary_client_id && mediaItem.cloudinary_media_item_id) {
+    const cloudinaryClient = cloudinaryClientRepo.getCloudinaryClientById(
+      mediaItem.cloudinary_client_id
+    );
+    return cloudinaryClient.getMediaItemUrls(
+      mediaItem.cloudinary_media_item_id
+    );
+  }
+
+  return null;
 }
 
 function buildGPhotosMediaItemUrls(
@@ -148,7 +171,10 @@ function handleMediaItemUrlsError(err: unknown, res: Response) {
     return res.status(404).json({ error: 'Media item not found' });
   }
 
-  if (err instanceof NoGPhotosClientFoundError) {
+  if (
+    err instanceof NoGPhotosClientFoundError ||
+    err instanceof NoCloudinaryClientFoundError
+  ) {
     return res.status(404).json({ error: 'Storage client not found' });
   }
 

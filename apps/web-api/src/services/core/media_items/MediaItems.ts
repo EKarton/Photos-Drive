@@ -41,11 +41,17 @@ export type MediaItem = {
   /** The GPS location of the media item. */
   location?: GpsLocation;
 
-  /** The ID of the Google Photos account that its stored on. */
-  gphotos_client_id: string;
+  /** The ID of the Google Photos account that it is stored on, if stored in Google Photos. */
+  gphotos_client_id?: string;
 
-  /** The ID of the media item that is stored in Google Photos. */
-  gphotos_media_item_id: string;
+  /** The ID of the media item stored in Google Photos, if stored in Google Photos. */
+  gphotos_media_item_id?: string;
+
+  /** The ID of the Cloudinary account that it is stored on, if stored in Cloudinary. */
+  cloudinary_client_id?: string;
+
+  /** The ID of the media item stored in Cloudinary, if stored in Cloudinary. */
+  cloudinary_media_item_id?: string;
 
   /** The album ID that this media item belongs to. */
   album_id: AlbumId;

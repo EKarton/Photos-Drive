@@ -9,6 +9,7 @@ import { AlbumId } from '../albums/Albums';
 import { DistributedLockFromFile } from '../locks/DistributedLockFromFile';
 import { GPhotosCredentials } from '../storage/gphotos/GPhotosClient';
 import {
+  CloudinaryConfig,
   CommitRefreshedCredentialsRequest,
   ConfigStore,
   GPhotosAuthStatus,
@@ -24,6 +25,7 @@ import {
 export enum SectionTypes {
   MONGODB_CONFIG = 'mongodb_config',
   GPHOTOS_CONFIG = 'gphotos_config',
+  CLOUDINARY_CONFIG = 'cloudinary_config',
   ROOT_ALBUM = 'root_album',
   MONGODB_VECTOR_STORE_CONFIG = 'mongodb_vector_store_config'
 }
@@ -82,6 +84,32 @@ export class ConfigStoreFromFile implements ConfigStore {
       }
 
       configs.push(this.parseGPhotosSection(sectionId, config[sectionId]));
+    }
+
+    return configs;
+  }
+
+  async getCloudinaryConfigs(): Promise<CloudinaryConfig[]> {
+    const config = this.readConfigFromDisk();
+    const configs: CloudinaryConfig[] = [];
+
+    for (const sectionId in config) {
+      if (config[sectionId].type !== SectionTypes.CLOUDINARY_CONFIG) {
+        continue;
+      }
+
+      const section = config[sectionId];
+      const rawReserved = section['reserved_credits'];
+      const parsedReserved =
+        rawReserved !== undefined ? Number.parseFloat(String(rawReserved)) : 5;
+      configs.push({
+        id: sectionId,
+        name: section['name'] as string,
+        cloudName: section['cloud_name'] as string,
+        apiKey: section['api_key'] as string,
+        apiSecret: section['api_secret'] as string,
+        reservedCredits: Number.isFinite(parsedReserved) ? parsedReserved : 5
+      });
     }
 
     return configs;
